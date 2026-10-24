@@ -37,7 +37,7 @@ cd roblox/nexus-telemetry && lune run tests/client.test.luau   # и events/serve
 cd apps/desktop && npx vitest run tests/e2e-app.test.ts        # требует build (out/)
 ```
 
-Установщик: `apps/desktop/release/NEXUS-Setup-0.1.0-x64.exe` (⚠️ собран ДО коллаб-редактора — см. TODO-1).
+Установщик: `apps/desktop/release/NEXUS-Setup-0.1.0-x64.exe` (пересобран 2026-10-25 02:00, включает коллаб-редактор и local-LiveOps; smoke PASS).
 
 ## 4. Текущее состояние тестов (проверено 2026-10-25)
 
@@ -48,6 +48,7 @@ cd apps/desktop && npx vitest run tests/e2e-app.test.ts        # требует 
 | apps/hub (unit) | **16/16** ✅ (+1 integration-сьют скипается без `HUB_TEST_DATABASE_URL`) |
 | apps/desktop (включая Playwright e2e 6, collab 4, local-liveops 4 агента) | **39/39** ✅ |
 | roblox telemetry (lune) | client **7/7**, server **15/15** ✅, events **⚠️ 2 проверки УПАЛИ** (см. §6-K1) |
+| apps/hub integration (embedded-PG) | **11/11** ✅ — автоматически поднимает встроенный PostgreSQL, Docker не нужен |
 
 Итого зелёных: 114 npm-тестов + 22 lune-проверки; 2 lune-проверки красные (зона параллельного агента).
 
@@ -75,8 +76,8 @@ cd apps/desktop && npx vitest run tests/e2e-app.test.ts        # требует 
 
 ### TODO (приоритизировано)
 
-1. **Пересобрать установщик.** Последний NSIS собран до коммита `1c60d62` (коллаб-редактор в него не попал). Команда: `pnpm --filter @nexus/desktop package:win`. После сборки — smoke: `node tests/smoke-launch.mjs` из apps/desktop.
-2. **Раскрыть gated hub-интеграционные сьюты через embedded-postgres.** Бинарники уже на месте (§5.2). Нужно: helper, который `initdb` во временный каталог, поднимает postgres на свободном порту, создаёт БД `nexus_test`, экспортирует `HUB_TEST_DATABASE_URL`, после тестов останавливает. Запустить `tests/integration.test.ts` (сейчас скипается), починить что вылезет.
+1. ~~Пересобрать установщик~~ — ✅ выполнено 2026-10-25 (включает коллаб-редактор).
+2. ~~Раскрыть gated hub-интеграционные сьюты~~ — ✅ выполнено (коммит 67a2eb4): `tests/integration.test.ts` сам поднимает embedded-postgres, 11/11; попутно исправлен обработчик pg-ошибок в `app.ts` (unwrap DrizzleQueryError.cause → 409) — правка в НЕЗАКОММИЧЕННОМ app.ts агента, закоммитится вместе с его работой.
 3. **Довести/проверить K1–K3** после того, как параллельный агент закоммитится (или спросить пользователя, если он завис).
 4. **Двухмашинная приёмка мультиплеера** (нужен человек + вторая машина): hub по `docs/TWO-PC-GUIDE.md`, обе машины в один workspace, Second Brain → один документ → реальное совместное редактирование + presence-чипы. Код готов и юнит-протестирован, живой прогон не выполнялся.
 5. **Vision-генерация UI end-to-end**: реальный скриншот → `analyzeWithVision` через реальный `claude` CLI → schema-valid дерево. Сейчас протестированы только парсер JSON и локальный анализатор (fallback). Кнопка «Vision agent» в UI Generator.
