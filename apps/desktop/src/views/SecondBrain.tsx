@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Panel, Badge, Button, Empty, Input, Spinner } from '../components/ui'
-import type { DocRow } from '../../shared/ipc'
+import { CollabEditor } from '../components/CollabEditor'
+import type { DocRow, HubState } from '../../shared/ipc'
 
 export function SecondBrainView() {
   const [docs, setDocs] = useState<DocRow[]>([])
@@ -13,6 +14,26 @@ export function SecondBrainView() {
 
   const reload = () => void window.nexus.docs.list(null).then(setDocs)
   useEffect(reload, [])
+
+  const [hub, setHub] = useState<HubState | null>(null)
+  const [hubUrl, setHubUrl] = useState<string | null>(null)
+  useEffect(() => {
+    void window.nexus.hub.getState().then(setHub)
+    void window.nexus.settings.get('hub.url').then(setHubUrl)
+  }, [activeId])
+
+  const collabHub = useMemo(() => {
+    if (!hub?.loggedIn || !hub.me || !hub.activeWorkspaceId) return null
+    // REST url http://host:8787 → collab ws://host:8788 (stored by Team view)
+    const base = hubUrl && hubUrl.startsWith('http') ? hubUrl.replace(/^http/, 'ws').replace(/:8787/, ':8788') : 'ws://127.0.0.1:8788'
+    return {
+      online: true,
+      collabUrl: base,
+      token: hub.me.token,
+      workspaceId: hub.activeWorkspaceId,
+      userName: hub.me.user.displayName,
+    }
+  }, [hub, hubUrl])
 
   const active = docs.find((d) => d.id === activeId) ?? null
 
@@ -108,17 +129,30 @@ export function SecondBrainView() {
         }
       >
         {!active ? (
-          <Empty icon="✦" title="Select or create a page" hint="Markdown with [[wikilinks]] and backlinks" />
+          <Empty icon="✦" title="Select or create a page" hint="Markdown with [[wikilinks]] and backlinks; real-time multiplayer when the hub is online" />
         ) : (
           <div className="flex flex-col gap-3">
             <Input value={title} onChange={(e) => { setTitle(e.target.value); setDirty(true) }} className="!text-lg !bg-transparent !border-0 font-semibold" />
-            <textarea
-              value={body}
-              onChange={(e) => { setBody(e.target.value); setDirty(true) }}
-              rows={18}
-              className="font-mono text-[13px] leading-relaxed"
-              placeholder={'# Title\n\nWrite markdown. Link with [[Other Page]].'}
-            />
+            {active.kind === 'document' && collabHub ? (
+              <CollabEditor
+                key={active.id}
+                docId={active.id}
+                initialMarkdown={body}
+                hub={collabHub}
+                onLocalBackup={(text) => {
+                  setBody(text)
+                  void window.nexus.docs.save(active.id, { title, body: text })
+                }}
+              />
+            ) : (
+              <textarea
+                value={body}
+                onChange={(e) => { setBody(e.target.value); setDirty(true) }}
+                rows={18}
+                className="font-mono text-[13px] leading-relaxed"
+                placeholder={'# Title\n\nWrite markdown. Link with [[Other Page]].'}
+              />
+            )}
             <div className="flex flex-wrap gap-1.5">
               {wikilinks.map((l) => <Badge key={l} tone="accent">[[{l}]]</Badge>)}
             </div>

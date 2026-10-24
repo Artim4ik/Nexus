@@ -160,3 +160,17 @@ kbd {
   background: var(--color-panel2);
   color: var(--color-dim);
 }
+
+/* collaborative editor prose */
+.prose-nexus { color: var(--color-text); font-size: 14px; }
+.prose-nexus h1 { font-size: 22px; font-weight: 700; margin: 18px 0 8px; font-family: var(--font-display); }
+.prose-nexus h2 { font-size: 18px; font-weight: 650; margin: 16px 0 6px; }
+.prose-nexus h3 { font-size: 15px; font-weight: 600; margin: 14px 0 4px; }
+.prose-nexus p { margin: 6px 0; }
+.prose-nexus ul { margin: 6px 0; padding-left: 22px; list-style: disc; }
+.prose-nexus li { margin: 3px 0; }
+.prose-nexus code { font-family: var(--font-mono); font-size: 12px; background: var(--color-panel3); padding: 1px 6px; border-radius: 6px; border: 1px solid var(--color-edge); }
+.prose-nexus strong { color: #fff; }
+.prose-nexus [data-wikilink] { color: #aab4ff; background: color-mix(in srgb, var(--color-accent) 12%, transparent); padding: 0 4px; border-radius: 6px; cursor: pointer; }
+.prose-nexus [data-wikilink]:hover { background: color-mix(in srgb, var(--color-accent) 25%, transparent); }
+.ProseMirror-selectednode { outline: 2px solid var(--color-accent); border-radius: 8px; }

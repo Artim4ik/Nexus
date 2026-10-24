@@ -24,6 +24,7 @@ export function TeamView() {
     setBusy(true)
     try {
       await window.nexus.hub.configure({ url: hubUrl, collabUrl: hubUrl.replace(/^http/, 'ws').replace('8787', '8788') })
+      await window.nexus.settings.set('hub.url', hubUrl)
       setState(mode === 'login'
         ? await window.nexus.hub.login(email, password)
         : await window.nexus.hub.register(email, password, displayName))

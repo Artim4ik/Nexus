@@ -57,7 +57,7 @@ export function mdToHtml(md: string): string {
     }
     closeList()
     if (line.trim() === '') continue
-    let html = line
+    const html = line
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/(^|\W)\*([^*]+)\*/g, '$1<em>$2</em>')
       .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -66,12 +66,6 @@ export function mdToHtml(md: string): string {
   }
   closeList()
   return out.join('')
-}
-
-export function EditorToText(html: string): string {
-  const div = document.createElement('div')
-  div.innerHTML = html
-  return div.textContent ?? ''
 }
 
 export function collabDocName(workspaceId: string, docId: string): string {
@@ -85,6 +79,7 @@ export function CollabEditor({ docId, initialMarkdown, hub, onLocalBackup }: Col
   const backupTimer = useRef<number | null>(null)
 
   const ydoc = useMemo(() => new Y.Doc(), [docId])
+  const seedRef = useRef(initialMarkdown)
 
   const provider = useMemo(() => {
     if (!hub.online) return null
@@ -99,50 +94,10 @@ export function CollabEditor({ docId, initialMarkdown, hub, onLocalBackup }: Col
     })
   }, [docId, hub.online, hub.collabUrl, hub.token, hub.workspaceId, ydoc])
 
-  // offline cache + bootstrap from local markdown when the shared doc is empty
-  useEffect(() => {
-    const idb = new IndexeddbPersistence(`nexus-doc-${docId}`, ydoc)
-    void idb.whenSynced.then(() => {
-      const text = ydoc.getText('bootstrap').toString()
-      void text
-      const fragmentEmpty = ydoc.getXmlFragment('default').length === 0 && !provider?.document
-      if (fragmentEmpty && initialMarkdown.trim()) {
-        // Only seed when both the local cache and the server copy are empty.
-        const yFragment = ydoc.getXmlFragment('default')
-        if (yFragment.length === 0 && idb.loaded && ydoc.getText('seeded').length === 0) {
-          ydoc.getText('seeded').insert(0, '1')
-          const proxy = document.createElement('div')
-          proxy.innerHTML = mdToHtml(initialMarkdown)
-          const { DOMParser } = require('@tiptap/pm/model') as typeof import('@tiptap/pm/model')
-          void DOMParser
-          // seed via editor below (after mount) using commands.setContent on empty doc
-          window.dispatchEvent(new CustomEvent('nexus:seed-doc', { detail: initialMarkdown }))
-        }
-      }
-    })
-    return () => { void idb.destroy() }
-  }, [docId, ydoc, initialMarkdown, provider])
-
-  // presence
-  useEffect(() => {
-    if (!provider) return
-    provider.setAwarenessField('user', { name: hub.userName, color: '#6f7dff' })
-    const onChange = (): void => {
-      const names: string[] = []
-      provider.awareness.getStates().forEach((state: Record<string, unknown>) => {
-        const u = state['user'] as { name?: string } | undefined
-        if (u?.name && u.name !== hub.userName && !names.includes(u.name)) names.push(u.name)
-      })
-      setPeers(names)
-    }
-    provider.awareness.on('change', onChange)
-    return () => { provider.awareness.off('change', onChange) }
-  }, [provider, hub.userName])
-
   const editor = useEditor(
     {
       extensions: [
-        StarterKit.configure({ history: false }),
+        StarterKit.configure({ undoRedo: false }),
         Collaboration.configure({ document: ydoc }),
       ],
       editorProps: {
@@ -160,17 +115,41 @@ export function CollabEditor({ docId, initialMarkdown, hub, onLocalBackup }: Col
     [ydoc],
   )
 
-  // seed empty shared doc from local markdown
+  // offline cache; once local state is loaded, seed an EMPTY shared doc from
+  // the local markdown row (first time this document goes multiplayer)
   useEffect(() => {
-    const seed = (ev: Event): void => {
-      const md = (ev as CustomEvent<string>).detail
-      if (editor && editor.state.doc.textContent.trim() === '' && md.trim()) {
-        editor.commands.setContent(mdToHtml(md))
+    const idb = new IndexeddbPersistence(`nexus-doc-${docId}`, ydoc)
+    let seededFlag = false
+    void idb.whenSynced.then(() => {
+      seededFlag = ydoc.getText('seeded').length > 0
+      if (!seededFlag && ydoc.getXmlFragment('default').length === 0 && seedRef.current.trim()) {
+        ydoc.getText('seeded').insert(0, '1')
+        if (editor && editor.state.doc.textContent.trim() === '') {
+          editor.commands.setContent(mdToHtml(seedRef.current))
+        }
       }
+    })
+    return () => { void idb.destroy() }
+  }, [docId, ydoc, editor])
+
+  // presence
+  useEffect(() => {
+    if (!provider) return
+    provider.setAwarenessField('user', { name: hub.userName, color: '#6f7dff' })
+    const onChange = (): void => {
+      const awareness = provider.awareness
+      if (!awareness) return
+      const names: string[] = []
+      awareness.getStates().forEach((state: Record<string, unknown>) => {
+        const u = state['user'] as { name?: string } | undefined
+        if (u?.name && u.name !== hub.userName && !names.includes(u.name)) names.push(u.name)
+      })
+      setPeers(names)
     }
-    window.addEventListener('nexus:seed-doc', seed)
-    return () => window.removeEventListener('nexus:seed-doc', seed)
-  }, [editor])
+    provider.on('awareness-update', onChange)
+    onChange()
+    return () => { provider.off('awareness-update', onChange) }
+  }, [provider, hub.userName])
 
   useEffect(() => () => { void provider?.destroy(); ydoc.destroy() }, [provider, ydoc])
 
@@ -192,7 +171,7 @@ export function CollabEditor({ docId, initialMarkdown, hub, onLocalBackup }: Col
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2 flex-wrap">
         {status === 'synced' && <Badge tone="ok">● синхронизировано</Badge>}
-        {status === 'connecting' && <Badge tone="accent"><Spinner /> подключение…</Badge>}
+        {status === 'connecting' && <Badge tone="accent">подключение…</Badge>}
         {status === 'offline' && <Badge tone="warn">оффлайн — правки кэшируются</Badge>}
         {peers.map((p) => <Badge key={p} tone="accent">{p} здесь</Badge>)}
         {saveHint && <span className="text-[11px] text-dim/60 ml-auto">{saveHint}</span>}
