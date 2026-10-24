@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { eq, desc, asc, and } from 'drizzle-orm'
 import type { DbBundle } from '../db/index.js'
 import type { AgentRegistry } from '../agents/registry.js'
-import { validateTaskGraph, readyTasks } from '@nexus/shared'
+import { validateTaskGraph } from '@nexus/shared'
 import type { AgentEvent, TaskRecord, TaskStatus, SubagentRole } from '@nexus/shared'
 import { buildTaskPrompt, ROLE_SPECS } from './prompts.js'
 import { createWorktree, isGitRepo, worktreePath } from './worktree.js'
@@ -166,7 +166,7 @@ export class Orchestrator extends EventEmitter {
     const rows = await this.db.select().from(settings)
     const pref = rows.find((r) => r.key === roleKey)?.value
     if (pref) return pref
-    const discovered = await this.deps.registry.discover()
+    const discovered = await this.deps.registry.discoverCached()
     const installed = discovered.filter((d) => d.installed)
     if (installed.length === 0) throw new Error('no installed agent CLI found (see Integrations)')
     // Prefer claude-code for interactive-ish roles, codex otherwise
@@ -189,13 +189,24 @@ export class Orchestrator extends EventEmitter {
         this.emit('error', new Error(err))
         return
       }
-      const eligible = readyTasks(all)
-      for (const task of eligible) {
-        if (task.needsApproval) {
+      const byId = new Map(all.map((t) => [t.id, t]))
+      const depsMet = (t: TaskRecord): boolean =>
+        t.dependsOn.every((dep) => {
+          const d = byId.get(dep)
+          return d !== undefined && (d.status === 'done' || d.status === 'rejected')
+        })
+      // Hold for human approval
+      for (const task of all) {
+        if (task.status === 'pending' && task.needsApproval && depsMet(task)) {
           await this.patchTask(task.id, { status: 'awaiting_approval' })
           await this.addEvent(task.id, 'approval', 'waiting for human approval')
-          continue
         }
+      }
+      // Launch: fresh pending tasks without gates + tasks approved to 'ready'
+      const eligible = all.filter(
+        (t) => depsMet(t) && ((t.status === 'pending' && !t.needsApproval) || t.status === 'ready'),
+      )
+      for (const task of eligible) {
         await this.patchTask(task.id, { status: 'ready' })
         await this.launch(task)
       }
@@ -303,7 +314,7 @@ export class Orchestrator extends EventEmitter {
     approvalGate?: boolean
   }): Promise<{ research: TaskRecord; implementation: TaskRecord; qa: TaskRecord }> {
     const base = {
-      projectId: input.projectId ?? null,
+      projectId: input.projectId,
       cwd: input.projectRoot,
     }
     const related = input.relatedNodes

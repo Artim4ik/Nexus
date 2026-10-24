@@ -5,7 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [externalizeDepsPlugin({ exclude: ['@nexus/shared', '@nexus/luau-analyzer'] })],
     resolve: {
       alias: {
         '@shared': resolve(__dirname, 'shared'),
@@ -19,7 +19,7 @@ export default defineConfig({
     },
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [externalizeDepsPlugin({ exclude: ['@nexus/shared'] })],
     resolve: {
       alias: {
         '@shared': resolve(__dirname, 'shared'),

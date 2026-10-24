@@ -23,6 +23,15 @@ export const AgentCapability = z.enum([
 ])
 export type AgentCapability = z.infer<typeof AgentCapability>
 
+/**
+ * Project policy: image/vision work (screenshot interpretation for the
+ * UI Generator, any image generation/analysis tasks) is owned by CODEX.
+ * Adapters that accept image attachments may change, but this constant is
+ * the single source of truth — dispatchers must route image tasks here and
+ * fall back to the deterministic local analyzer, never to another agent.
+ */
+export const VISION_AGENT_KIND = 'codex' as const
+
 export const AgentDiscoverInfo = z.object({
   kind: AgentKind,
   /** Human label, e.g. "Claude Code" */

@@ -1,0 +1,145 @@
+/**
+ * Preload: the ONLY bridge between the sandboxed renderer and the main
+ * process. Exposes a typed, minimal API — no node primitives leak.
+ */
+import { contextBridge, ipcRenderer } from 'electron'
+import type { NexusApi } from '../../shared/ipc.js'
+import type { AgentEvent, TaskRecord, StudioConnection, TeamNotification, Comment } from '@nexus/shared'
+
+function subscribe<T>(channel: string): (handler: (payload: T) => void) => () => void {
+  return (handler: (payload: T) => void) => {
+    const listener = (_e: unknown, payload: T): void => handler(payload)
+    ipcRenderer.on(channel, listener)
+    return () => ipcRenderer.off(channel, listener)
+  }
+}
+
+const api: NexusApi = {
+  appVersion: () => ipcRenderer.invoke('app:version'),
+  openPath: (p) => ipcRenderer.invoke('app:openPath', p),
+  pickDirectory: () => ipcRenderer.invoke('app:pickDirectory'),
+  pickFile: (filters) => ipcRenderer.invoke('app:pickFile', filters),
+
+  projects: {
+    list: () => ipcRenderer.invoke('projects:list'),
+    create: (name, rootPath) => ipcRenderer.invoke('projects:create', name, rootPath),
+    update: (id, patch) => ipcRenderer.invoke('projects:update', id, patch),
+    remove: (id) => ipcRenderer.invoke('projects:remove', id),
+    analyze: (id) => ipcRenderer.invoke('projects:analyze', id),
+    storeGraph: (id, graph) => ipcRenderer.invoke('projects:storeGraph', id, graph),
+    getGraph: (id) => ipcRenderer.invoke('projects:getGraph', id),
+  },
+
+  docs: {
+    list: (projectId) => ipcRenderer.invoke('docs:list', projectId),
+    create: (input) => ipcRenderer.invoke('docs:create', input),
+    get: (id) => ipcRenderer.invoke('docs:get', id),
+    save: (id, patch) => ipcRenderer.invoke('docs:save', id, patch),
+    remove: (id) => ipcRenderer.invoke('docs:remove', id),
+    search: (q, projectId) => ipcRenderer.invoke('docs:search', q, projectId),
+  },
+
+  agents: {
+    discover: () => ipcRenderer.invoke('agents:discover'),
+    run: (kind, spec) => ipcRenderer.invoke('agents:run', kind, spec),
+    cancel: (taskId) => ipcRenderer.invoke('agents:cancel', taskId),
+    result: (taskId) => ipcRenderer.invoke('agents:result', taskId),
+  },
+
+  tasks: {
+    list: () => ipcRenderer.invoke('tasks:list'),
+    events: (taskId) => ipcRenderer.invoke('tasks:events', taskId),
+    create: (input) => ipcRenderer.invoke('tasks:create', input),
+    approve: (id) => ipcRenderer.invoke('tasks:approve', id),
+    reject: (id) => ipcRenderer.invoke('tasks:reject', id),
+    cancel: (id) => ipcRenderer.invoke('tasks:cancel', id),
+    retry: (id) => ipcRenderer.invoke('tasks:retry', id),
+    tick: () => ipcRenderer.invoke('tasks:tick'),
+    agentLogs: (taskId) => ipcRenderer.invoke('tasks:agentLogs', taskId),
+  },
+
+  hub: {
+    getState: () => ipcRenderer.invoke('hub:getState'),
+    configure: (cfg) => ipcRenderer.invoke('hub:configure', cfg),
+    register: (email, password, displayName) => ipcRenderer.invoke('hub:register', email, password, displayName),
+    login: (email, password) => ipcRenderer.invoke('hub:login', email, password),
+    logout: () => ipcRenderer.invoke('hub:logout'),
+    createWorkspace: (name) => ipcRenderer.invoke('hub:createWorkspace', name),
+    setActiveWorkspace: (id) => ipcRenderer.invoke('hub:setActiveWorkspace', id),
+    createInvitation: (role) => ipcRenderer.invoke('hub:createInvitation', role),
+    acceptInvitation: (code) => ipcRenderer.invoke('hub:acceptInvitation', code),
+    refresh: () => ipcRenderer.invoke('hub:refresh'),
+    postActivity: (kind, summary) => ipcRenderer.invoke('hub:postActivity', kind, summary),
+    comments: (targetId) => ipcRenderer.invoke('hub:comments', targetId),
+    addComment: (targetId, targetType, body) => ipcRenderer.invoke('hub:addComment', targetId, targetType, body),
+    markNotificationRead: (id) => ipcRenderer.invoke('hub:markNotificationRead', id),
+    getIngestKey: () => ipcRenderer.invoke('hub:getIngestKey'),
+  },
+
+  studio: {
+    getStatus: () => ipcRenderer.invoke('studio:getStatus'),
+    connect: (url) => ipcRenderer.invoke('studio:connect', url),
+    disconnect: () => ipcRenderer.invoke('studio:disconnect'),
+    listTools: () => ipcRenderer.invoke('studio:listTools'),
+    getHierarchy: (path) => ipcRenderer.invoke('studio:getHierarchy', path),
+    getInstance: (path) => ipcRenderer.invoke('studio:getInstance', path),
+    callTool: (name, args) => ipcRenderer.invoke('studio:callTool', name, args),
+    prepareEdit: (plan) => ipcRenderer.invoke('studio:prepareEdit', plan),
+    applyEdit: (bundleToken) => ipcRenderer.invoke('studio:applyEdit', bundleToken, true),
+    rollback: (snapshotId) => ipcRenderer.invoke('studio:rollback', snapshotId),
+    listSnapshots: () => ipcRenderer.invoke('studio:listSnapshots'),
+  },
+
+  liveops: {
+    funnel: (funnelId) => ipcRenderer.invoke('liveops:funnel', funnelId),
+    events: (limit) => ipcRenderer.invoke('liveops:events', limit),
+    ingestDemo: (batch) => ipcRenderer.invoke('liveops:ingestDemo', batch),
+    investigations: {
+      list: () => ipcRenderer.invoke('liveops:investigations:list'),
+      create: (title, funnelStepEvent) => ipcRenderer.invoke('liveops:investigations:create', title, funnelStepEvent),
+      update: (id, patch) => ipcRenderer.invoke('liveops:investigations:update', id, patch),
+      remove: (id) => ipcRenderer.invoke('liveops:investigations:remove', id),
+    },
+    mapEvent: (event) => ipcRenderer.invoke('liveops:mapEvent', event),
+  },
+
+  uigen: {
+    create: (name, screenshotPath) => ipcRenderer.invoke('uigen:create', name, screenshotPath),
+    list: () => ipcRenderer.invoke('uigen:list'),
+    get: (id) => ipcRenderer.invoke('uigen:get', id),
+    saveTree: (id, tree) => ipcRenderer.invoke('uigen:saveTree', id, tree),
+    remove: (id) => ipcRenderer.invoke('uigen:remove', id),
+    analyze: (id, prefer) => ipcRenderer.invoke('uigen:analyze', id, prefer),
+    emitLuau: (id) => ipcRenderer.invoke('uigen:emitLuau', id),
+    pushToStudio: (id, parentPath) => ipcRenderer.invoke('uigen:pushToStudio', id, parentPath),
+  },
+
+  video: {
+    createProject: (name) => ipcRenderer.invoke('video:createProject', name),
+    listProjects: () => ipcRenderer.invoke('video:listProjects'),
+    getProject: (id) => ipcRenderer.invoke('video:getProject', id),
+    importAsset: (projectId, path) => ipcRenderer.invoke('video:importAsset', projectId, path),
+    detectScenes: (projectId, assetId, threshold) => ipcRenderer.invoke('video:detectScenes', projectId, assetId, threshold),
+    updateProject: (id, patch) => ipcRenderer.invoke('video:updateProject', id, patch),
+    addClip: (projectId, clip) => ipcRenderer.invoke('video:addClip', projectId, clip),
+    importCaptions: (projectId, srtPath) => ipcRenderer.invoke('video:importCaptions', projectId, srtPath),
+    transcribeStatus: () => ipcRenderer.invoke('video:transcribeStatus'),
+    export: (projectId, outPath) => ipcRenderer.invoke('video:export', projectId, outPath),
+  },
+
+  settings: {
+    get: (key) => ipcRenderer.invoke('settings:get', key),
+    set: (key, value) => ipcRenderer.invoke('settings:set', key, value),
+    all: () => ipcRenderer.invoke('settings:all'),
+  },
+}
+
+contextBridge.exposeInMainWorld('nexus', api)
+contextBridge.exposeInMainWorld('nexusEvents', {
+  onAgentEvent: subscribe<AgentEvent & { nexusTaskId: string }>('agent:event'),
+  onTaskChanged: subscribe<TaskRecord>('task:changed'),
+  onStudioChanged: subscribe<StudioConnection>('studio:changed'),
+  onNotification: subscribe<TeamNotification>('nexus:notification'),
+})
+
+export type { Comment }

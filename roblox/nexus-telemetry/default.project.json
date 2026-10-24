@@ -1,0 +1,18 @@
+{
+	"name": "nexus-telemetry",
+	"tree": {
+		"$className": "DataModel",
+		"ReplicatedStorage": {
+			"$className": "ReplicatedStorage",
+			"NexusTelemetry": {
+				"$path": "src"
+			}
+		},
+		"ServerScriptService": {
+			"$className": "ServerScriptService",
+			"NexusTelemetryBootstrap": {
+				"$path": "bootstrap.server.luau"
+			}
+		}
+	}
+}

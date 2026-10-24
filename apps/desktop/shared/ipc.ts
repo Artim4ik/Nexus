@@ -195,7 +195,7 @@ export interface NexusApi {
   /* liveops */
   liveops: {
     /** funnel from hub if connected, else from local synthetic/demo data */
-    funnel(funnelId: string): Promise<{ totalSessions: number; steps: Array<{ label: string; reached: number; droppedHere: number; dropRate: number }> } | null>
+    funnel(funnelId: string): Promise<{ totalSessions: number; steps: Array<{ index: number; event: string; label: string; reached: number; droppedHere: number; dropRate: number; conversionFromStart: number }> } | null>
     events(limit: number): Promise<Array<{ name: string; count: number }>>
     ingestDemo(batch: unknown): Promise<{ accepted: number; rejected: number; error?: string }>
     investigations: {

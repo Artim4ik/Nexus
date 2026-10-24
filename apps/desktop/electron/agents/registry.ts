@@ -41,9 +41,21 @@ export class AgentRegistry extends EventEmitter {
     return [...this.adapters.keys()]
   }
 
+  private discoverCache: { at: number; data: Array<AgentDiscoverInfo & { installed: boolean }> } | null = null
+  private static readonly DISCOVER_TTL_MS = 120_000
+
   async discover(): Promise<Array<AgentDiscoverInfo & { installed: boolean }>> {
     const results = await Promise.all([...this.adapters.values()].map((a) => a.discover()))
+    this.discoverCache = { at: Date.now(), data: results }
     return results
+  }
+
+  /** Cached discovery (refreshes after a TTL); used on hot paths like dispatch. */
+  async discoverCached(): Promise<Array<AgentDiscoverInfo & { installed: boolean }>> {
+    if (this.discoverCache && Date.now() - this.discoverCache.at < AgentRegistry.DISCOVER_TTL_MS) {
+      return this.discoverCache.data
+    }
+    return this.discover()
   }
 
   async run(kind: string, taskId: string, spec: AgentTaskSpec): Promise<AgentRunHandle> {
@@ -65,12 +77,13 @@ export class AgentRegistry extends EventEmitter {
       clearInterval(reap)
       this.running.delete(taskId)
     })
-    this.on('agent-event', function cleanup(payload: { taskId: string; ev: AgentEvent }) {
+    const cleanup = (payload: { taskId: string; ev: AgentEvent }): void => {
       if (payload.taskId === taskId && payload.ev.type === 'finished') {
         this.off('agent-event', cleanup)
         this.emit(`finished:${taskId}`)
       }
-    })
+    }
+    this.on('agent-event', cleanup)
     return handle
   }
 

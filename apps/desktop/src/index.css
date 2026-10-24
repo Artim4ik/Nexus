@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0b0d12;
+  --color-panel: #11141b;
+  --color-panel2: #171b24;
+  --color-edge: #232836;
+  --color-text: #e6e9f0;
+  --color-dim: #9aa3b2;
+  --color-accent: #5b8cff;
+  --color-accent2: #8b5bff;
+  --color-ok: #3ecf8e;
+  --color-warn: #ffb454;
+  --color-bad: #ff6b7a;
+  --font-sans: "Segoe UI", Inter, system-ui, sans-serif;
+  --font-mono: "Cascadia Code", Consolas, monospace;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  overflow: hidden;
+}
+
+* { box-sizing: border-box; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #2a3040; border-radius: 6px; border: 2px solid var(--color-bg); }
+::-webkit-scrollbar-track { background: transparent; }
+
+input, textarea, select, button { font-family: inherit; }
+input, textarea, select {
+  background: var(--color-panel2);
+  border: 1px solid var(--color-edge);
+  color: var(--color-text);
+  border-radius: 8px;
+  padding: 8px 10px;
+  outline: none;
+}
+input:focus, textarea:focus, select:focus { border-color: var(--color-accent); }
