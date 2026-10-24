@@ -119,4 +119,20 @@ CREATE TABLE graph_cache (
 );
 `,
   },
+  {
+    version: 2,
+    sql: `
+CREATE TABLE telemetry_events (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  player_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  data TEXT
+);
+CREATE INDEX idx_tel_name ON telemetry_events(name);
+CREATE INDEX idx_tel_session ON telemetry_events(session_id);
+`,
+  },
 ]

@@ -21,6 +21,8 @@ import {
   parseSrt, exportTimeline, transcribeStatus,
 } from '../video/ffmpeg.js'
 import { HubClient } from './hub-client.js'
+import { ingestLocal, localFunnel, localEventCounts, getGlossary, setGlossaryEntry, buildFocusPrompt } from './local-liveops.js'
+import { scanSkills, toggleSkill, readSkillBody, writeSkillBody, createSkill, type SkillItem } from './skills-manager.js'
 import type { NexusApi } from '../../shared/ipc.js'
 import type { EditPlan, UiElementTree, VideoProject, CodeGraph, TaskRecord, SubagentRole } from '@nexus/shared'
 import { analyzeProject } from '@nexus/luau-analyzer'
@@ -197,22 +199,67 @@ function registerIpc(): void {
         id: r.id, planId: r.planId ?? undefined, entries: readJsonColumn(r.entries, []), createdAt: r.createdAt, contentHash: r.contentHash,
       })))
 
-  /* ----- liveops ----- */
+  /* ----- liveops (local-first: works with no hub/Postgres at all) ----- */
   ipcMain.handle('liveops:funnel', async (_e, funnelId: string) => {
     const state = hubClient.getState()
-    if (!state.loggedIn || !state.activeWorkspaceId) return null
-    return hubClient.funnel(state.activeWorkspaceId, funnelId)
+    if (state.loggedIn && state.activeWorkspaceId) {
+      const remote = await hubClient.funnel(state.activeWorkspaceId, funnelId)
+      if (remote) return remote
+    }
+    return localFunnel(dbBundle, funnelId)
   })
   ipcMain.handle('liveops:events', async (_e, limit: number) => {
     const state = hubClient.getState()
-    if (!state.loggedIn || !state.activeWorkspaceId) return []
-    return hubClient.events(state.activeWorkspaceId, limit)
+    if (state.loggedIn && state.activeWorkspaceId) {
+      const remote = await hubClient.events(state.activeWorkspaceId, limit)
+      if (remote.length > 0) return remote
+    }
+    return localEventCounts(dbBundle, limit)
   })
   ipcMain.handle('liveops:ingestDemo', async (_e, batch: unknown) => {
     const state = hubClient.getState()
-    if (!state.loggedIn || !state.activeWorkspaceId) return { accepted: 0, rejected: 0, error: 'not connected to hub' }
-    return hubClient.ingestDemo(batch as { gameId: string; events: unknown[] })
+    const mirror = state.loggedIn && state.activeWorkspaceId
+      ? (b: { gameId: string; events: unknown[] }) => void hubClient.ingestDemo(b).catch(() => undefined)
+      : undefined
+    return ingestLocal(dbBundle, batch, mirror as never)
   })
+  ipcMain.handle('liveops:glossary:get', () => getGlossary(dbBundle))
+  ipcMain.handle('liveops:glossary:set', (_e, event: string, entry: { meaning: string; fixHint?: string } | null) =>
+    setGlossaryEntry(dbBundle, event, entry))
+  /** One-click AI diagnosis: compact focus context, never the whole game. */
+  ipcMain.handle('liveops:aiAnalyze', async (_e, event: string, stats: string) => {
+    const projects = await dbBundle.db.select().from(schema.projects).all()
+    const project = projects[0]
+    const graphs = await dbBundle.db.select().from(schema.graphCache).all()
+    const related: Array<{ name: string; kind: string; instancePath?: string }> = []
+    for (const g of graphs) {
+      const graph = g.graph as CodeGraph
+      for (const edge of graph.edges) {
+        if (edge.kind === 'tracks' && edge.to === `event:${event}`) {
+          const node = graph.nodes.find((n) => n.id === edge.from)
+          if (node) related.push({ name: node.name, kind: node.kind, instancePath: node.instancePath })
+        }
+      }
+    }
+    const prompt = await buildFocusPrompt({ dbBundle, event, stats, relatedScripts: related })
+    const task = await orchestrator.createTask({
+      title: `[AI Analyze] ${event}`,
+      role: 'research',
+      cwd: project?.rootPath ?? process.cwd(),
+      prompt,
+      description: `Focused diagnosis for ${event}`,
+      needsApproval: false,
+    })
+    return task
+  })
+
+  /* ----- skills / hooks manager (Claude Code, Codex, NEXUS) ----- */
+  ipcMain.handle('skills:list', () => scanSkills(join(app.getAppPath(), '..')))
+  ipcMain.handle('skills:toggle', (_e, item: SkillItem) => toggleSkill(item))
+  ipcMain.handle('skills:read', (_e, item: SkillItem) => readSkillBody(item))
+  ipcMain.handle('skills:write', (_e, item: SkillItem, body: string) => { writeSkillBody(item, body); return true })
+  ipcMain.handle('skills:create', (_e, source: SkillItem['source'], name: string, description: string) =>
+    createSkill(source, name, description))
   ipcMain.handle('liveops:investigations:list', () =>
     dbBundle.db.select().from(schema.investigations).orderBy(desc(schema.investigations.updatedAt)).all())
   ipcMain.handle('liveops:investigations:create', (_e, title: string, funnelStepEvent: string | null) => {

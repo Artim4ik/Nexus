@@ -75,57 +75,63 @@ export default function App() {
   return (
     <div className="flex h-full">
       {/* sidebar */}
-      <aside className={`bg-panel border-r border-edge flex flex-col transition-all ${collapsed ? 'w-14' : 'w-60'}`}>
-        <div className="flex items-center gap-2 px-4 h-[38px] border-b border-edge" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
-          <span className="text-accent font-bold text-sm tracking-widest">NEXUS</span>
-          {!collapsed && <span className="text-[10px] text-dim/60">AI Developer OS</span>}
+      <aside className={`relative flex flex-col border-r border-edge bg-bg2 transition-all duration-200 ${collapsed ? 'w-14' : 'w-60'}`}>
+        <div className="flex items-center gap-2.5 px-4 h-[44px] border-b border-edge/70 shrink-0" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+          <div className="grid size-6 place-items-center rounded-lg grad-accent text-[13px] font-black text-white shadow-[0_0_14px_rgba(111,125,255,.5)]">N</div>
+          {!collapsed && (
+            <span className="grad-text font-bold text-[15px] tracking-[0.18em]">NEXUS</span>
+          )}
         </div>
-        <nav className="flex-1 overflow-y-auto py-2 px-2">
+        <nav className="flex-1 overflow-y-auto py-3 px-2.5">
           {groups.map((group) => (
-            <div key={group} className="mb-2">
-              {!collapsed && <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-dim/50">{group}</div>}
+            <div key={group} className="mb-3">
+              {!collapsed && <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-dim/40">{group}</div>}
               {SECTIONS.filter((s) => s.group === group).map((s) => (
                 <button
                   key={s.id}
                   onClick={() => setView(s.id)}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-[13px] transition ${
-                    view === s.id ? 'bg-accent/15 text-accent font-medium' : 'text-dim hover:text-text hover:bg-panel2'
+                  className={`nav-item w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-[10px] text-left text-[13px] ${
+                    view === s.id ? 'active font-medium' : 'text-dim hover:text-text'
                   }`}
                   title={s.label}
                 >
-                  <span className="w-4 text-center">{s.icon}</span>
+                  <span className="w-4 text-center text-[13px] opacity-90">{s.icon}</span>
                   {!collapsed && <span className="truncate">{s.label}</span>}
                 </button>
               ))}
             </div>
           ))}
         </nav>
-        <div className="px-3 py-2.5 border-t border-edge flex flex-col gap-1.5 text-[11px]">
+        <div className="px-3.5 py-3 border-t border-edge/70 flex flex-col gap-2 text-[11px] shrink-0">
           <div className="flex items-center gap-2 text-dim">
-            <StatusDot color={studioState === 'connected' ? '#3ecf8e' : studioState === 'error' ? '#ff6b7a' : '#4a5264'} />
-            Studio {studioState}
+            <StatusDot color={studioState === 'connected' ? '#34d399' : studioState === 'error' ? '#fb7185' : '#fbbf24'} pulse={studioState === 'connected'} />
+            {!collapsed ? `Studio · ${studioState}` : ''}
           </div>
           <div className="flex items-center gap-2 text-dim">
-            <StatusDot color={hubState === 'online' ? '#3ecf8e' : '#4a5264'} />
-            Hub {hubState}
+            <StatusDot color={hubState === 'online' ? '#34d399' : '#fbbf24'} pulse={hubState === 'online'} />
+            {!collapsed ? `Hub · ${hubState}` : ''}
           </div>
         </div>
       </aside>
 
       {/* main */}
-      <main className="flex-1 flex flex-col min-w-0">
-        <header className="h-[38px] border-b border-edge flex items-center px-4 gap-3 text-[12px] text-dim" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
-          <span className="text-text font-medium">{active?.label}</span>
+      <main className="relative flex-1 flex flex-col min-w-0">
+        {/* ambient accent glow */}
+        <div className="pointer-events-none absolute -top-32 right-0 size-[420px] rounded-full opacity-[0.07] blur-3xl grad-accent" />
+        <header className="h-[44px] shrink-0 border-b border-edge/70 flex items-center px-5 gap-3 text-[12px] text-dim" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+          <span className="text-[13px] text-text font-medium">{active?.label}</span>
+          <span className="text-dim/40">/</span>
+          <span className="text-dim/70">NEXUS</span>
           <div className="flex-1" />
           <button
             onClick={() => setPaletteOpen(true)}
-            className="px-2 py-0.5 rounded-md border border-edge bg-panel2 text-[11px] text-dim hover:text-text"
+            className="flex items-center gap-2 px-2.5 py-1 rounded-lg border border-edge bg-panel2/60 text-[11px] text-dim hover:text-text hover:border-edge2 transition"
             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           >
-            Ctrl+K
+            Search… <kbd>Ctrl K</kbd>
           </button>
         </header>
-        <div className="flex-1 overflow-y-auto p-5">
+        <div key={view} className="flex-1 overflow-y-auto p-5 rise">
           {view === 'dashboard' && <DashboardView onNavigate={setView} />}
           {view === 'command' && <CommandCenterView />}
           {view === 'projects' && <ProjectsView />}
@@ -142,38 +148,44 @@ export default function App() {
 
       {/* command palette */}
       {paletteOpen && (
-        <div className="fixed inset-0 bg-black/50 flex items-start justify-center pt-24 z-50" onClick={() => setPaletteOpen(false)}>
-          <div className="w-[480px] bg-panel border border-edge rounded-xl shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
-            <input
-              autoFocus
-              value={paletteQuery}
-              onChange={(e) => setPaletteQuery(e.target.value)}
-              placeholder="Go to…"
-              className="w-full !bg-transparent !border-0 border-b border-edge !rounded-none px-4 py-3"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && filtered[0]) {
-                  setView(filtered[0].id)
-                  setPaletteOpen(false)
-                  setPaletteQuery('')
-                }
-              }}
-            />
-            <ul className="max-h-72 overflow-y-auto py-1">
+        <div className="fixed inset-0 bg-black/55 backdrop-blur-[2px] flex items-start justify-center pt-28 z-50" onClick={() => setPaletteOpen(false)}>
+          <div className="w-[480px] bg-panel border border-edge2 rounded-2xl shadow-[0_24px_80px_-12px_rgba(0,0,0,.7)] overflow-hidden rise" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-3 px-4 border-b border-edge/70">
+              <span className="text-dim/50">⌕</span>
+              <input
+                autoFocus
+                value={paletteQuery}
+                onChange={(e) => setPaletteQuery(e.target.value)}
+                placeholder="Перейти к…"
+                className="flex-1 !bg-transparent !border-0 !shadow-none !px-0 !py-3.5"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && filtered[0]) {
+                    setView(filtered[0].id)
+                    setPaletteOpen(false)
+                    setPaletteQuery('')
+                  }
+                }}
+              />
+              <kbd>Esc</kbd>
+            </div>
+            <ul className="max-h-72 overflow-y-auto py-1.5">
               {filtered.map((s) => (
                 <li key={s.id}>
                   <button
-                    className="w-full text-left px-4 py-2 text-[13px] text-dim hover:bg-panel2 hover:text-text flex items-center gap-3"
+                    className="w-full text-left px-4 py-2 text-[13px] text-dim hover:bg-panel3 hover:text-text flex items-center gap-3 transition"
                     onClick={() => {
                       setView(s.id)
                       setPaletteOpen(false)
                       setPaletteQuery('')
                     }}
                   >
-                    <span>{s.icon}</span> {s.label}
+                    <span className="w-4 text-center">{s.icon}</span> {s.label}
+                    <span className="flex-1" />
+                    <span className="text-[10px] text-dim/40 uppercase tracking-wider">{s.group}</span>
                   </button>
                 </li>
               ))}
-              {filtered.length === 0 && <li className="px-4 py-3 text-dim text-[13px]">No matches</li>}
+              {filtered.length === 0 && <li className="px-4 py-3 text-dim text-[13px]">Нет совпадений</li>}
             </ul>
           </div>
         </div>

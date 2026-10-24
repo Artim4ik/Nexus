@@ -101,6 +101,19 @@ const api: NexusApi = {
       remove: (id) => ipcRenderer.invoke('liveops:investigations:remove', id),
     },
     mapEvent: (event) => ipcRenderer.invoke('liveops:mapEvent', event),
+    glossary: {
+      get: () => ipcRenderer.invoke('liveops:glossary:get'),
+      set: (event, entry) => ipcRenderer.invoke('liveops:glossary:set', event, entry),
+    },
+    aiAnalyze: (event, stats) => ipcRenderer.invoke('liveops:aiAnalyze', event, stats),
+  },
+
+  skills: {
+    list: () => ipcRenderer.invoke('skills:list'),
+    toggle: (item) => ipcRenderer.invoke('skills:toggle', item),
+    read: (item) => ipcRenderer.invoke('skills:read', item),
+    write: (item, body) => ipcRenderer.invoke('skills:write', item, body),
+    create: (source, name, description) => ipcRenderer.invoke('skills:create', source, name, description),
   },
 
   uigen: {

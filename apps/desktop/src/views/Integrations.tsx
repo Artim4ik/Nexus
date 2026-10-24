@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Panel, Badge, Button, Empty, Input, Spinner } from '../components/ui'
+import { Panel, Badge, Button, Empty, Input, Spinner, Field, Select } from '../components/ui'
 import type { AgentDiscoverInfo, SnapshotRecord, StudioConnection } from '@nexus/shared'
+import { SkillsManager } from '../components/SkillsManager'
 
 export function IntegrationsView() {
   const [agents, setAgents] = useState<AgentDiscoverInfo[]>([])
@@ -77,6 +78,8 @@ export function IntegrationsView() {
           </p>
         </div>
       </Panel>
+
+      <SkillsManager />
 
       <Panel title={`Edit snapshots (${snapshots.length})`} actions={<Button variant="ghost" onClick={reload}>Refresh</Button>}>
         {snapshots.length === 0 ? <Empty icon="⧉" title="No snapshots yet" hint="Snapshots are captured automatically before any consequential Studio edit" /> : (

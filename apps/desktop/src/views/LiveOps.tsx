@@ -12,9 +12,40 @@ export function LiveOpsView() {
   const [investigations, setInvestigations] = useState<InvestigationRow[]>([])
   const [newTitle, setNewTitle] = useState('')
   const [mapped, setMapped] = useState<Record<string, Array<{ nodeId: string; name: string; kind: string; instancePath?: string }>>>({})
+  const [glossary, setGlossary] = useState<Record<string, { meaning: string; fixHint?: string }>>({})
+  const [analyzing, setAnalyzing] = useState<string | null>(null)
+  const [analysis, setAnalysis] = useState<Record<string, { taskId: string; result?: string; status?: string }>>({})
 
   const reload = () => void window.nexus.liveops.investigations.list().then(setInvestigations)
   useEffect(reload, [])
+  useEffect(() => {
+    void window.nexus.liveops.glossary.get().then(setGlossary)
+    const off = window.nexusEvents.onTaskChanged((t) => {
+      setAnalysis((prev) => {
+        const entry = Object.entries(prev).find(([, v]) => v.taskId === t.id)
+        if (!entry) return prev
+        return { ...prev, [entry[0]]: { ...entry[1], status: t.status, result: t.resultText ?? entry[1].result } }
+      })
+    })
+    return off
+  }, [])
+
+  const saveGlossary = async (event: string, meaning: string, fixHint: string) => {
+    const next = await window.nexus.liveops.glossary.set(event, meaning.trim() ? { meaning: meaning.trim(), fixHint: fixHint.trim() || undefined } : null)
+    setGlossary(next)
+  }
+
+  const aiAnalyze = async (event: string, stats: string) => {
+    setAnalyzing(event)
+    try {
+      const task = await window.nexus.liveops.aiAnalyze(event, stats)
+      setAnalysis((prev) => ({ ...prev, [event]: { taskId: task.id, status: 'running' } }))
+    } catch (e) {
+      alert(String(e))
+    } finally {
+      setAnalyzing(null)
+    }
+  }
 
   const loadFunnel = async () => {
     setFunnelLoading(true)
@@ -93,23 +124,45 @@ export function LiveOpsView() {
             <Empty icon="◭" title="No funnel data yet" hint="Connect the hub with telemetry (Team Workspace) and load" />
           ) : (
             <div className="flex flex-col gap-2">
-              {funnel.steps.map((s) => (
-                <div key={s.index} className="flex items-center gap-2">
-                  <div className="w-32 text-[12px] text-dim truncate">{s.label}</div>
-                  <div className="flex-1 h-5 bg-panel2 rounded overflow-hidden">
-                    <div
-                      className="h-full rounded"
-                      style={{
-                        width: `${Math.max(s.conversionFromStart * 100, 2)}%`,
-                        background: s.dropRate > 0.5 ? 'linear-gradient(90deg,#ffb454,#ff6b7a)' : 'linear-gradient(90deg,#5b8cff,#3ecf8e)',
-                      }}
-                    />
+              {funnel.steps.map((s) => {
+                const stats = `${s.label}: ${s.reached} reached, ${s.droppedHere} dropped here (${(s.dropRate * 100).toFixed(0)}% drop rate)`
+                const entry = glossary[s.event]
+                const result = analysis[s.event]
+                return (
+                  <div key={s.index} className="flex flex-col gap-1.5 border border-edge rounded-lg p-2 bg-panel2/40">
+                    <div className="flex items-center gap-2">
+                      <div className="w-32 text-[12px] text-dim truncate" title={s.event}>{s.label}</div>
+                      <div className="flex-1 h-5 bg-panel2 rounded overflow-hidden">
+                        <div
+                          className="h-full rounded bar-fill"
+                          style={{
+                            width: `${Math.max(s.conversionFromStart * 100, 2)}%`,
+                            background: s.dropRate > 0.5 ? 'linear-gradient(90deg,#ffb454,#ff6b7a)' : 'linear-gradient(90deg,#5b8cff,#3ecf8e)',
+                          }}
+                        />
+                      </div>
+                      <div className="w-24 text-right text-[11px] text-dim">
+                        {s.reached} · {(s.dropRate * 100).toFixed(0)}% drop
+                      </div>
+                      <Button
+                        variant={s.dropRate > 0.3 ? 'primary' : 'default'}
+                        disabled={analyzing === s.event || s.index === 0}
+                        title={entry ? 'Glossary set — AI knows this event' : 'Add a glossary meaning below for best results'}
+                        onClick={() => void aiAnalyze(s.event, stats)}
+                      >
+                        {analyzing === s.event ? '…' : '🤖 AI'}
+                      </Button>
+                    </div>
+                    <GlossaryRow event={s.event} entry={entry} onSave={saveGlossary} />
+                    {result && (
+                      <div className="text-[11px] bg-bg rounded-lg border border-edge p-2 max-h-40 overflow-y-auto whitespace-pre-wrap">
+                        <span className="text-dim">[{result.status}] </span>
+                        {result.result ?? 'AI is analyzing this step with focused context (glossary + linked scripts + funnel stats)…'}
+                      </div>
+                    )}
                   </div>
-                  <div className="w-24 text-right text-[11px] text-dim">
-                    {s.reached} · {(s.dropRate * 100).toFixed(0)}% drop
-                  </div>
-                </div>
-              ))}
+                )
+              })}
               <div className="text-[11px] text-dim mt-1">{funnel.totalSessions} sessions analyzed</div>
             </div>
           )}
@@ -158,6 +211,41 @@ export function LiveOpsView() {
           </ul>
         )}
       </Panel>
+    </div>
+  )
+}
+
+
+function GlossaryRow({ event, entry, onSave }: {
+  event: string
+  entry?: { meaning: string; fixHint?: string }
+  onSave: (event: string, meaning: string, fixHint: string) => Promise<void>
+}) {
+  const [meaning, setMeaning] = useState(entry?.meaning ?? '')
+  const [fixHint, setFixHint] = useState(entry?.fixHint ?? '')
+  const [dirty, setDirty] = useState(false)
+  useEffect(() => {
+    setMeaning(entry?.meaning ?? '')
+    setFixHint(entry?.fixHint ?? '')
+    setDirty(false)
+  }, [event, entry?.meaning, entry?.fixHint])
+  return (
+    <div className="flex items-center gap-1.5">
+      <Input
+        value={meaning}
+        onChange={(e) => { setMeaning(e.target.value); setDirty(true) }}
+        placeholder={`что такое «${event}» в этой игре (напр.: бассейн — мини-игра с прыжком, 3-й шаг туториала)`}
+        className="flex-1 !text-[11px]"
+      />
+      <Input
+        value={fixHint}
+        onChange={(e) => { setFixHint(e.target.value); setDirty(true) }}
+        placeholder="подсказка для фикса (необязательно)"
+        className="w-52 !text-[11px]"
+      />
+      {dirty && (
+        <Button variant="ok" onClick={() => void onSave(event, meaning, fixHint)}>✓</Button>
+      )}
     </div>
   )
 }

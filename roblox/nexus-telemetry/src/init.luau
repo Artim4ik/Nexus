@@ -207,4 +207,19 @@ function NexusTelemetry.flushNow(): ()
 	pcall(flushInternal)
 end
 
+-- Deep activity tracking (client-only). Returns the AutoInstrument module;
+-- nil on the server (server scripts must not call start()).
+function NexusTelemetry.autoInstrument()
+	if game:GetService("RunService"):IsServer() then
+		return nil
+	end
+	local ok, mod = pcall(function()
+		return (script :: Instance).Parent:WaitForChild("autoinstrument.client")
+	end)
+	if ok and mod then
+		return require(mod :: ModuleScript)
+	end
+	return nil
+end
+
 return NexusTelemetry

@@ -206,6 +206,25 @@ export interface NexusApi {
     }
     /** map an analytics event name to graph nodes (event→scripts) */
     mapEvent(event: string): Promise<Array<{ nodeId: string; kind: string; name: string; instancePath?: string }>>
+    glossary: {
+      get(): Promise<Record<string, { meaning: string; fixHint?: string }>>
+      set(event: string, entry: { meaning: string; fixHint?: string } | null): Promise<Record<string, { meaning: string; fixHint?: string }>>
+    }
+    /** one-click focused AI diagnosis; returns the created research task */
+    aiAnalyze(event: string, stats: string): Promise<{ id: string; title: string }>
+  }
+
+  /* ---------- skills / prompts / hooks manager ---------- */
+  skills: {
+    list(): Promise<{
+      items: Array<{ id: string; source: 'claude-skills' | 'codex-prompts' | 'nexus-skills' | 'claude-hooks'; name: string; path: string; enabled: boolean; description: string }>
+      hooks: Array<{ event: string; summary: string }>
+      roots: Record<string, string>
+    }>
+    toggle(item: { id: string; source: 'claude-skills' | 'codex-prompts' | 'nexus-skills' | 'claude-hooks'; name: string; path: string; enabled: boolean; description: string }): Promise<{ enabled: boolean; path: string }>
+    read(item: { id: string; source: 'claude-skills' | 'codex-prompts' | 'nexus-skills' | 'claude-hooks'; name: string; path: string; enabled: boolean; description: string }): Promise<string>
+    write(item: { id: string; source: 'claude-skills' | 'codex-prompts' | 'nexus-skills' | 'claude-hooks'; name: string; path: string; enabled: boolean; description: string }, body: string): Promise<boolean>
+    create(source: 'claude-skills' | 'codex-prompts' | 'nexus-skills', name: string, description: string): Promise<{ id: string; name: string; path: string; enabled: boolean }>
   }
 
   /* ui generator */

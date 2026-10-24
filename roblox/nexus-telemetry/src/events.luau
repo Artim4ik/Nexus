@@ -32,6 +32,21 @@ local CANONICAL: { { string } } = {
 	{ "purchase_interact" },
 	{ "client_error" },
 	{ "server_error" },
+
+	-- Deep player-action tracking (full activity taxonomy)
+	{ "ui_click" }, -- every button press: data = {element, screen}
+	{ "input_action" }, -- notable key/gamepad/touch actions: data = {action}
+	{ "zone_enter" }, -- map zone reached: data = {zone, method}
+	{ "distance_milestone" }, -- walked N meters: data = {meters}
+	{ "friend_invite" }, -- invited a friend: data = {context}
+	{ "thumbnail_click" }, -- CTA/thumbnail clicked (store/portal cards)
+	{ "mechanic_use" }, -- any game mechanic touched: data = {mechanic, count}
+	{ "world_visit" }, -- entered a world: data = {world, visitNumber}
+	{ "donate_prompt" }, -- donation UI shown/interacted: data = {sku, phase}
+	{ "purchase_complete" }, -- completed purchase: data = {sku, robux}
+	{ "session_heartbeat" }, -- periodic time-in-game ping: data = {minutes}
+	{ "idle_timeout" }, -- went AFK / kicked for idle
+	{ "social_open" }, -- opened friends/social panel
 }
 
 local Events = {}
