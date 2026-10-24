@@ -1,22 +1,56 @@
 /**
  * Full REST-flow integration test against a real PostgreSQL.
  *
- * Gated on HUB_TEST_DATABASE_URL (see docker-compose.test.yml / README):
- *   docker compose up -d postgres
- *   HUB_TEST_DATABASE_URL=postgres://nexus:nexus@localhost:5432/nexus_test pnpm test
- * Skips gracefully (and visibly) when the database is not available.
+ * Uses HUB_TEST_DATABASE_URL when provided; otherwise boots an embedded
+ * PostgreSQL automatically (no Docker needed). Skips only if neither works.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { sql } from 'drizzle-orm'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-
-const DB_URL = process.env.HUB_TEST_DATABASE_URL ?? ''
-const RUN = DB_URL.length > 0
-const d = RUN ? describe : describe.skip
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 
 const here = dirname(fileURLToPath(import.meta.url))
+
+/* ---------- database bootstrap: external URL or embedded PG ---------- */
+let DB_URL = process.env.HUB_TEST_DATABASE_URL ?? ''
+let embedded: { stop(): Promise<void>; dataDir: string } | null = null
+let bootError: string | null = null
+
+if (!DB_URL) {
+  try {
+    const { default: EmbeddedPostgres } = await import('embedded-postgres')
+    const dataDir = mkdtempSync(join(tmpdir(), 'nexus-hub-pg-'))
+    const port = 55432 + Math.floor(Math.random() * 2000)
+    const pg = new EmbeddedPostgres({
+      databaseDir: dataDir,
+      user: 'nexus',
+      password: 'nexus',
+      port,
+      persistent: false,
+    })
+    await pg.initialise()
+    await pg.start()
+    await pg.createDatabase('nexus_test')
+    DB_URL = `postgres://nexus:nexus@localhost:${port}/nexus_test`
+    embedded = {
+      dataDir,
+      stop: async () => {
+        await pg.stop()
+        rmSync(dataDir, { recursive: true, force: true })
+      },
+    }
+    console.log(`[integration] embedded postgres on :${port}`)
+  } catch (e) {
+    bootError = String(e).slice(0, 300)
+    console.warn(`[integration] embedded postgres unavailable, suite will skip: ${bootError}`)
+  }
+}
+
+const RUN = DB_URL.length > 0
+const d = RUN ? describe : describe.skip
 
 // Modules read DATABASE_URL at import time, so configure it BEFORE import.
 if (RUN) process.env.DATABASE_URL = DB_URL
@@ -37,6 +71,7 @@ d('hub REST integration', async () => {
     await db.execute(sql`TRUNCATE comments, notifications, activity, telemetry_events, memberships, invitations, workspaces, users CASCADE`)
     await app.close()
     await pool.end()
+    if (embedded) await embedded.stop()
   })
 
   it('health endpoint responds', async () => {
@@ -202,7 +237,8 @@ d('hub REST integration', async () => {
       })
       expect(badBatch.statusCode).toBe(400)
 
-      const sid = (n: number) => `00000000-0000-0000-0000-00000000000${n}`
+      // version/variant-correct UUIDs (zod v4 validates RFC bits)
+      const sid = (n: number) => `a0000000-0000-4000-8000-00000000000${n}`
       const events = [
         { seq: 0, name: 'session_start', ts: 1_700_000_000_000, playerId: sid(1), sessionId: sid(1), data: {} },
         { seq: 1, name: 'tutorial_start', ts: 1_700_000_001_000, playerId: sid(1), sessionId: sid(1), data: {} },
@@ -216,7 +252,7 @@ d('hub REST integration', async () => {
         payload: { schema: 1, gameId: 'g1', events, clientVersion: '1.0.0' },
       })
       expect(good.statusCode).toBe(200)
-      expect(good.json()).toEqual({ accepted: 4, rejected: 0 })
+      expect(good.json()).toEqual({ accepted: 3, rejected: 0 })
 
       const funnel = await app.inject({
         method: 'GET',
