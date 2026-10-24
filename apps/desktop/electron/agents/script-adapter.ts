@@ -1,0 +1,86 @@
+/**
+ * ScriptAdapter — runs an executable (or `node <script>`) that mimics an agent
+ * CLI's stdout protocol. Used by tests to exercise the full spawn/parse path
+ * and by demos when no real CLI is available. Never used unless explicitly
+ * injected or NEXUS_FAKE_AGENT is set.
+ */
+import { spawn, type ChildProcess } from 'node:child_process'
+import { killTree, type AgentAdapter, type AgentRunHandle } from './types.js'
+import type { AgentDiscoverInfo, AgentEvent, AgentTaskSpec } from '@nexus/shared'
+
+export class ScriptAdapter implements AgentAdapter {
+  constructor(
+    readonly kind: string,
+    private label: string,
+    private scriptPath: string,
+  ) {}
+
+  async discover(): Promise<AgentDiscoverInfo & { installed: boolean }> {
+    return {
+      kind: this.kind as AgentDiscoverInfo['kind'],
+      label: this.label,
+      command: this.scriptPath,
+      installed: true,
+      version: 'test-script',
+      authenticated: true,
+      capabilities: ['headless-task', 'streaming', 'patches', 'cancel'],
+      notes: ['Script-driven adapter (testing/demo)'],
+    }
+  }
+
+  async run(
+    taskId: string,
+    spec: AgentTaskSpec,
+    onEvent: (ev: AgentEvent) => void,
+  ): Promise<AgentRunHandle> {
+    // Contract: `node script -- <jsonSpec>` ; script prints JSONL AgentEvents.
+    const isJs = this.scriptPath.endsWith('.js') || this.scriptPath.endsWith('.mjs')
+    const cmdLine = isJs
+      ? `node ${JSON.stringify(this.scriptPath)}`
+      : JSON.stringify(this.scriptPath)
+    const child: ChildProcess = spawn(cmdLine, {
+      shell: true,
+      windowsHide: true,
+      cwd: spec.cwd,
+      env: { ...process.env, NEXUS_SPEC: JSON.stringify(spec), NEXUS_SUBAGENT: taskId },
+    })
+
+    let killed = false
+    const timer = setTimeout(() => {
+      killed = true
+      killTree(child)
+    }, spec.timeoutMs)
+
+    onEvent({ type: 'started', ts: Date.now() })
+    let buffered = ''
+    child.stdout?.on('data', (chunk: Buffer) => {
+      buffered += chunk.toString()
+      let idx: number
+      while ((idx = buffered.indexOf('\n')) !== -1) {
+        const line = buffered.slice(0, idx).trim()
+        buffered = buffered.slice(idx + 1)
+        if (!line) continue
+        try {
+          onEvent(JSON.parse(line) as AgentEvent)
+        } catch {
+          onEvent({ type: 'stdout', text: line, ts: Date.now() })
+        }
+      }
+    })
+    let stderr = ''
+    child.stderr?.on('data', (c: Buffer) => (stderr += c.toString()))
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      if (killed) onEvent({ type: 'error', message: 'timeout', ts: Date.now() })
+      if (stderr.trim()) onEvent({ type: 'stdout', text: stderr.trim(), ts: Date.now() })
+      onEvent({ type: 'finished', ok: code === 0 && !killed, exitCode: code, ts: Date.now() })
+    })
+    child.on('error', (err) => {
+      clearTimeout(timer)
+      onEvent({ type: 'error', message: String(err), ts: Date.now() })
+      onEvent({ type: 'finished', ok: false, exitCode: null, ts: Date.now() })
+    })
+
+    return { taskId, cancel: async () => { killed = true; killTree(child) } }
+  }
+}

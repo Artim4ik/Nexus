@@ -1,0 +1,52 @@
+import { resolve } from 'node:path'
+import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
+
+export default defineConfig({
+  main: {
+    plugins: [externalizeDepsPlugin()],
+    resolve: {
+      alias: {
+        '@shared': resolve(__dirname, 'shared'),
+        '@nexus/shared': resolve(__dirname, '../../packages/shared/src'),
+        '@nexus/luau-analyzer': resolve(__dirname, '../../packages/luau-analyzer/src'),
+      },
+    },
+    build: {
+      outDir: 'out/main',
+      lib: { entry: resolve(__dirname, 'electron/main/index.ts') },
+    },
+  },
+  preload: {
+    plugins: [externalizeDepsPlugin()],
+    resolve: {
+      alias: {
+        '@shared': resolve(__dirname, 'shared'),
+        '@nexus/shared': resolve(__dirname, '../../packages/shared/src'),
+      },
+    },
+    build: {
+      outDir: 'out/preload',
+      lib: { entry: resolve(__dirname, 'electron/preload/index.ts') },
+    },
+  },
+  renderer: {
+    root: resolve(__dirname, 'src'),
+    plugins: [react(), tailwindcss()],
+    resolve: {
+      alias: {
+        '@': resolve(__dirname, 'src'),
+        '@shared': resolve(__dirname, 'shared'),
+        '@nexus/shared': resolve(__dirname, '../../packages/shared/src'),
+        '@nexus/luau-analyzer': resolve(__dirname, '../../packages/luau-analyzer/src'),
+      },
+    },
+    build: {
+      outDir: 'out/renderer',
+      rollupOptions: {
+        input: resolve(__dirname, 'src/index.html'),
+      },
+    },
+  },
+})

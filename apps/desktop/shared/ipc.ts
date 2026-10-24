@@ -1,0 +1,253 @@
+/**
+ * Typed IPC contract between the Electron main process, preload bridge and
+ * the React renderer. Both sides import from this file.
+ */
+import type {
+  ActivityItem,
+  AgentDiscoverInfo,
+  AgentEvent,
+  AgentTaskSpec,
+  CodeGraph,
+  Comment,
+  EditPlan,
+  Invitation,
+  Member,
+  SnapshotRecord,
+  StudioConnection,
+  TaskEvent,
+  TaskRecord,
+  TeamNotification,
+  UiElementTree,
+  VideoProject,
+  WorkspaceSummary,
+} from '@nexus/shared'
+
+export interface IpcError {
+  message: string
+  code?: string
+}
+
+/* ---------- Projects ---------- */
+export interface ProjectRow {
+  id: string
+  name: string
+  rootPath: string
+  /** e.g. place name read from Rojo project if present */
+  placeName: string | null
+  createdAt: string
+}
+
+/* ---------- Documents (Second Brain) ---------- */
+export interface DocRow {
+  id: string
+  projectId: string | null
+  parentId: string | null
+  kind: 'document' | 'kanban' | 'folder'
+  title: string
+  body: string
+  createdAt: string
+  updatedAt: string
+}
+
+/* ---------- UI generation ---------- */
+export interface UiProjectRow {
+  id: string
+  name: string
+  screenshotPath: string | null
+  tree: UiElementTree | null
+  createdAt: string
+  updatedAt: string
+}
+
+/* ---------- Investigations (LiveOps) ---------- */
+export interface InvestigationRow {
+  id: string
+  projectId: string | null
+  title: string
+  funnelStepEvent: string | null
+  status: 'open' | 'diagnosing' | 'fix_ready' | 'verified' | 'closed'
+  summary: string
+  /** linked TaskRecord ids produced by the orchestrator */
+  taskIds: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+/* ---------- Hub (collaboration) ---------- */
+export interface HubConfig {
+  url: string
+  collabUrl: string
+}
+export interface HubMe {
+  user: { id: string; email: string; displayName: string }
+  token: string
+}
+export interface HubState {
+  configured: boolean
+  loggedIn: boolean
+  me: HubMe | null
+  workspaces: Array<WorkspaceSummary & { role: string }>
+  activeWorkspaceId: string | null
+  members: Member[]
+  invitations: Invitation[]
+  activity: ActivityItem[]
+  notifications: TeamNotification[]
+  error: string | null
+}
+
+/* ---------- Studio (Roblox MCP) ---------- */
+export interface StudioSnapshotBundle {
+  snapshot: SnapshotRecord
+  plan: EditPlan
+  /** classification result for UI display */
+  safety: { cls: 'benign' | 'consequential' | 'forbidden'; reasons: string[] }
+}
+
+/* ---------- The full API surface exposed over the preload bridge ---------- */
+export interface NexusApi {
+  /* app */
+  appVersion(): Promise<string>
+  openPath(path: string): Promise<void>
+  pickDirectory(): Promise<string | null>
+  pickFile(filters: Array<{ name: string; extensions: string[] }>): Promise<string | null>
+
+  /* projects */
+  projects: {
+    list(): Promise<ProjectRow[]>
+    create(name: string, rootPath: string): Promise<ProjectRow>
+    update(id: string, patch: Partial<Pick<ProjectRow, 'name' | 'rootPath' | 'placeName'>>): Promise<ProjectRow>
+    remove(id: string): Promise<void>
+    /** index the project's Luau sources into a CodeGraph */
+    analyze(id: string): Promise<CodeGraph>
+    storeGraph(id: string, graph: CodeGraph): Promise<void>
+    getGraph(id: string): Promise<CodeGraph | null>
+  }
+
+  /* documents */
+  docs: {
+    list(projectId: string | null): Promise<DocRow[]>
+    create(input: { title: string; kind: DocRow['kind']; projectId: string | null; parentId: string | null; body?: string }): Promise<DocRow>
+    get(id: string): Promise<DocRow | null>
+    save(id: string, patch: Partial<Pick<DocRow, 'title' | 'body'>>): Promise<DocRow>
+    remove(id: string): Promise<void>
+    search(query: string, projectId: string | null): Promise<DocRow[]>
+  }
+
+  /* agents */
+  agents: {
+    discover(): Promise<AgentDiscoverInfo[]>
+    run(agentKind: string, spec: AgentTaskSpec): Promise<{ taskId: string }>
+    cancel(taskId: string): Promise<void>
+    /** resolve after finish: returns final AgentEvent */
+    result(taskId: string): Promise<AgentEvent | null>
+  }
+
+  /* orchestration */
+  tasks: {
+    list(): Promise<TaskRecord[]>
+    events(taskId: string): Promise<TaskEvent[]>
+    create(input: Partial<TaskRecord> & { title: string; role: TaskRecord['role'] }): Promise<TaskRecord>
+    approve(id: string): Promise<TaskRecord>
+    reject(id: string): Promise<TaskRecord>
+    cancel(id: string): Promise<TaskRecord>
+    retry(id: string): Promise<TaskRecord>
+    /** run the scheduler tick manually (also runs automatically) */
+    tick(): Promise<void>
+    agentLogs(taskId: string): Promise<AgentEvent[]>
+  }
+
+  /* hub */
+  hub: {
+    getState(): Promise<HubState>
+    configure(cfg: HubConfig): Promise<HubState>
+    register(email: string, password: string, displayName: string): Promise<HubState>
+    login(email: string, password: string): Promise<HubState>
+    logout(): Promise<HubState>
+    createWorkspace(name: string): Promise<HubState>
+    setActiveWorkspace(id: string): Promise<HubState>
+    createInvitation(role: string): Promise<HubState>
+    acceptInvitation(code: string): Promise<HubState>
+    refresh(): Promise<HubState>
+    postActivity(kind: string, summary: string): Promise<void>
+    comments(targetId: string): Promise<Comment[]>
+    addComment(targetId: string, targetType: Comment['targetType'], body: string): Promise<Comment>
+    markNotificationRead(id: string): Promise<HubState>
+    getIngestKey(): Promise<string | null>
+  }
+
+  /* studio MCP */
+  studio: {
+    getStatus(): Promise<StudioConnection>
+    connect(url?: string): Promise<StudioConnection>
+    disconnect(): Promise<StudioConnection>
+    /** list tools actually exposed by Studio */
+    listTools(): Promise<string[]>
+    getHierarchy(path?: string): Promise<unknown>
+    getInstance(path: string): Promise<unknown>
+    callTool(name: string, args: Record<string, unknown>): Promise<unknown>
+    /** safe pipeline: snapshot → classify → (approval in UI) → apply */
+    prepareEdit(plan: EditPlan): Promise<StudioSnapshotBundle>
+    applyEdit(bundleToken: string): Promise<{ applied: boolean; error?: string }>
+    rollback(snapshotId: string): Promise<{ restored: number }>
+    listSnapshots(): Promise<SnapshotRecord[]>
+  }
+
+  /* liveops */
+  liveops: {
+    /** funnel from hub if connected, else from local synthetic/demo data */
+    funnel(funnelId: string): Promise<{ totalSessions: number; steps: Array<{ label: string; reached: number; droppedHere: number; dropRate: number }> } | null>
+    events(limit: number): Promise<Array<{ name: string; count: number }>>
+    ingestDemo(batch: unknown): Promise<{ accepted: number; rejected: number; error?: string }>
+    investigations: {
+      list(): Promise<InvestigationRow[]>
+      create(title: string, funnelStepEvent: string | null): Promise<InvestigationRow>
+      update(id: string, patch: Partial<InvestigationRow>): Promise<InvestigationRow>
+      remove(id: string): Promise<void>
+    }
+    /** map an analytics event name to graph nodes (event→scripts) */
+    mapEvent(event: string): Promise<Array<{ nodeId: string; kind: string; name: string; instancePath?: string }>>
+  }
+
+  /* ui generator */
+  uigen: {
+    create(name: string, screenshotPath: string): Promise<UiProjectRow>
+    list(): Promise<UiProjectRow[]>
+    get(id: string): Promise<UiProjectRow | null>
+    saveTree(id: string, tree: UiElementTree): Promise<UiProjectRow>
+    remove(id: string): Promise<void>
+    /** run analysis: vision agent when available, local analyzer otherwise */
+    analyze(id: string, prefer: 'agent-vision' | 'local-analyzer'): Promise<UiProjectRow>
+    emitLuau(id: string): Promise<{ source: string }>
+    /** optional: build instances directly in Studio via MCP (approval-gated) */
+    pushToStudio(id: string, parentPath: string): Promise<{ created: boolean; error?: string }>
+  }
+
+  /* video */
+  video: {
+    createProject(name: string): Promise<VideoProject>
+    listProjects(): Promise<VideoProject[]>
+    getProject(id: string): Promise<VideoProject | null>
+    importAsset(projectId: string, path: string): Promise<{ project: VideoProject; asset: { id: string; path: string; durationSec: number; width: number; height: number; fps: number; hasAudio: boolean } }>
+    detectScenes(projectId: string, assetId: string, threshold: number): Promise<VideoProject>
+    updateProject(id: string, patch: Partial<VideoProject>): Promise<VideoProject>
+    addClip(projectId: string, clip: { assetId: string; startSec: number; endSec: number; kind?: 'keep' | 'cut' | 'highlight'; zoom?: number }): Promise<VideoProject>
+    importCaptions(projectId: string, srtPath: string): Promise<VideoProject>
+    transcribeStatus(): Promise<{ available: boolean; engine: string | null }>
+    export(projectId: string, outPath: string): Promise<{ ok: boolean; path?: string; error?: string; durationMs?: number }>
+  }
+
+  /* settings */
+  settings: {
+    get(key: string): Promise<string | null>
+    set(key: string, value: string): Promise<void>
+    all(): Promise<Record<string, string>>
+  }
+}
+
+/** Push events from main → renderer. */
+export interface NexusEvents {
+  onAgentEvent(handler: (ev: AgentEvent & { nexusTaskId: string }) => void): () => void
+  onTaskChanged(handler: (task: TaskRecord) => void): () => void
+  onStudioChanged(handler: (state: StudioConnection) => void): () => void
+  onNotification(handler: (n: TeamNotification) => void): () => void
+}

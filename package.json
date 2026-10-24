@@ -1,0 +1,26 @@
+{
+  "name": "nexus-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "NEXUS — Collaborative AI Developer OS for Roblox teams",
+  "packageManager": "pnpm@12.15.0",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "electron-winstaller",
+      "better-sqlite3",
+      "electron"
+    ]
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @nexus/desktop dev",
+    "dev:hub": "pnpm --filter @nexus/hub dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "package:win": "pnpm --filter @nexus/desktop package:win"
+  }
+}

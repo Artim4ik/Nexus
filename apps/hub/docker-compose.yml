@@ -1,0 +1,29 @@
+# Local PostgreSQL for the NEXUS hub.
+# Run from apps/hub: docker compose up -d postgres
+# Optional DB admin UI:     docker compose --profile admin up -d
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: nexus-hub-postgres
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: nexus
+      POSTGRES_DB: nexus
+    ports:
+      - "5432:5432"
+    volumes:
+      - nexus-hub-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexus -d nexus"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  adminer:
+    image: adminer:5
+    profiles: ["admin"]
+    ports:
+      - "8080:8080"
+
+volumes:
+  nexus-hub-pgdata:
