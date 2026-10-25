@@ -6,7 +6,10 @@
 import type { HubConfig, HubMe, HubState } from '../../shared/ipc.js'
 import type { ActivityItem, Comment, Invitation, Member, TeamNotification, WorkspaceSummary } from '@nexus/shared'
 
-const DEFAULT: HubConfig = { url: 'http://127.0.0.1:8787', collabUrl: 'ws://127.0.0.1:8788' }
+const DEFAULT: HubConfig = {
+  url: process.env['NEXUS_HUB_URL'] ?? 'http://127.0.0.1:8787',
+  collabUrl: process.env['NEXUS_COLLAB_URL'] ?? 'ws://127.0.0.1:8788',
+}
 
 export class HubClient {
   private cfg: HubConfig = DEFAULT
@@ -21,9 +24,11 @@ export class HubClient {
 
   private async api<T>(path: string, init: RequestInit = {}, auth = true): Promise<T> {
     const headers: Record<string, string> = {
-      'content-type': 'application/json',
       ...((init.headers as Record<string, string>) ?? {}),
     }
+    // bodyless POSTs (accept-invite, logout, mark-read) must NOT claim a json
+    // content-type — Fastify rejects an empty body declared as json
+    if (init.body) headers['content-type'] = 'application/json'
     if (auth && this.me) headers['authorization'] = `Bearer ${this.me.token}`
     let res: Response
     try {
@@ -244,5 +249,138 @@ export class HubClient {
     } catch (e) {
       return { accepted: 0, rejected: 0, error: String(e) }
     }
+  }
+
+  /* ============ multiplayer sync transport (SyncService adapter) ============ */
+
+  private async syncFetch<T>(path: string, init?: RequestInit): Promise<{ status: number; body: T | Record<string, unknown> }> {
+    const headers: Record<string, string> = {}
+    // bodyless GETs must not declare a json content-type — Fastify rejects an
+    // empty body declared as json (same rule as api())
+    if (init?.body) headers['content-type'] = 'application/json'
+    if (this.me) headers['authorization'] = `Bearer ${this.me.token}`
+    const res = await fetch(`${this.cfg.url}${path}`, { ...init, headers: { ...headers, ...((init?.headers as Record<string, string>) ?? {}) } })
+    const body = (await res.json().catch(() => ({}))) as T | Record<string, unknown>
+    return { status: res.status, body }
+  }
+
+  async getRecords(workspaceId: string, types?: string[]): Promise<{ records: Array<import('../sync/sync-service.js').SharedRecordDTO>; cursor: number }> {
+    const q = types && types.length > 0 ? `?types=${types.join(',')}` : ''
+    const { body } = await this.syncFetch(`/api/workspaces/${workspaceId}/records${q}`)
+    return body as { records: Array<import('../sync/sync-service.js').SharedRecordDTO>; cursor: number }
+  }
+
+  async putRecord(workspaceId: string, req: import('../sync/sync-service.js').PutRecordRequest): Promise<import('../sync/sync-service.js').PutRecordResult> {
+    try {
+      const { status, body } = await this.syncFetch(`/api/workspaces/${workspaceId}/records`, {
+        method: 'POST',
+        body: JSON.stringify(req),
+      })
+      const b = body as { record?: import('../sync/sync-service.js').SharedRecordDTO; dedup?: boolean; error?: string; current?: { version: number; payload?: Record<string, unknown>; updatedAt?: string; updatedBy?: string | null } | null }
+      if (status === 409) {
+        // hub conflict payloads are partial — rebuild a full DTO from request context
+        const current: import('../sync/sync-service.js').SharedRecordDTO = {
+          recordType: req.recordType,
+          recordId: req.recordId,
+          projectId: req.projectId ?? null,
+          version: b.current?.version ?? 0,
+          payload: b.current?.payload ?? {},
+          updatedBy: b.current?.updatedBy ?? null,
+          updatedAt: b.current?.updatedAt ?? '',
+        }
+        return { ok: false, kind: 'conflict', current }
+      }
+      if (status === 404) return { ok: false, kind: 'gone' }
+      if (status >= 400) return { ok: false, kind: 'network', error: `HTTP ${status}` }
+      if (!b.record) return { ok: false, kind: 'network', error: 'malformed hub response' }
+      return { ok: true, record: b.record, dedup: b.dedup }
+    } catch (e) {
+      return { ok: false, kind: 'network', error: String(e) }
+    }
+  }
+
+  async deleteRecord(workspaceId: string, recordType: string, recordId: string, baseVersion: number, mutationId: string): Promise<import('../sync/sync-service.js').PutRecordResult> {
+    try {
+      const { status, body } = await this.syncFetch(`/api/workspaces/${workspaceId}/records/${encodeURIComponent(recordType)}/${encodeURIComponent(recordId)}`, {
+        method: 'DELETE',
+        body: JSON.stringify({ baseVersion, mutationId }),
+      })
+      const b = body as { deleted?: boolean; dedup?: boolean; error?: string; current?: { version: number } | null }
+      if (status === 409) {
+        const current: import('../sync/sync-service.js').SharedRecordDTO = {
+          recordType, recordId, projectId: null,
+          version: b.current?.version ?? 0, payload: {}, updatedBy: null, updatedAt: '',
+        }
+        return { ok: false, kind: 'conflict', current }
+      }
+      if (status === 404) return { ok: true, record: { recordType, recordId, projectId: null, version: 0, payload: {}, updatedBy: null, updatedAt: '' } }
+      if (status >= 400) return { ok: false, kind: 'network', error: `HTTP ${status}` }
+      return { ok: true, record: { recordType, recordId, projectId: null, version: 0, payload: {}, updatedBy: null, updatedAt: '' } }
+    } catch (e) {
+      return { ok: false, kind: 'network', error: String(e) }
+    }
+  }
+
+  async getEvents(workspaceId: string, sinceEventId: number, limit = 500): Promise<{ events: Array<import('../sync/sync-service.js').WorkspaceEventDTO> }> {
+    const { body } = await this.syncFetch(`/api/workspaces/${workspaceId}/events?sinceEventId=${sinceEventId}&limit=${limit}`)
+    return body as { events: Array<import('../sync/sync-service.js').WorkspaceEventDTO> }
+  }
+
+  async agentEvent(workspaceId: string, req: { kind: string; title: string; body: string; link?: string; mutationId: string }): Promise<{ ok: boolean; eventId?: number; dedup?: boolean; error?: string }> {
+    try {
+      const { status, body } = await this.syncFetch(`/api/workspaces/${workspaceId}/agent-events`, { method: 'POST', body: JSON.stringify(req) })
+      if (status === 409 || (body as { dedup?: boolean }).dedup) return { ok: true, dedup: true }
+      if (status >= 400) return { ok: false, error: `HTTP ${status}` }
+      return { ok: true, eventId: (body as { eventId: number }).eventId }
+    } catch (e) {
+      return { ok: false, error: String(e) }
+    }
+  }
+
+  async listPatches(workspaceId: string): Promise<Array<Record<string, unknown>>> {
+    const { body } = await this.syncFetch(`/api/workspaces/${workspaceId}/patches`)
+    return (body as { patches?: Array<Record<string, unknown>> }).patches ?? []
+  }
+
+  async getPatch(workspaceId: string, patchId: string): Promise<Record<string, unknown> | null> {
+    const { status, body } = await this.syncFetch(`/api/workspaces/${workspaceId}/patches/${patchId}`)
+    return status === 200 ? (body as Record<string, unknown>) : null
+  }
+
+  async uploadPatch(workspaceId: string, req: {
+    recordId: string
+    repoIdentity: { remote?: string; name: string }
+    baseCommitSha: string
+    manifest: Array<{ path: string; additions: number; deletions: number }>
+    diff: string
+    mutationId: string
+  }): Promise<{ ok: boolean; id?: string; error?: string }> {
+    const { createHash } = await import('node:crypto')
+    const checksum = createHash('sha256').update(req.diff, 'utf8').digest('hex')
+    try {
+      const { status, body } = await this.syncFetch(`/api/workspaces/${workspaceId}/patches`, {
+        method: 'POST',
+        body: JSON.stringify({ ...req, checksum }),
+      })
+      if (status >= 400) return { ok: false, error: `HTTP ${status}: ${JSON.stringify(body).slice(0, 200)}` }
+      return { ok: true, id: (body as { id?: string }).id }
+    } catch (e) {
+      return { ok: false, error: String(e) }
+    }
+  }
+
+  /** Events WebSocket URL for the main-process SyncService (token in query). */
+  wsUrl(workspaceId: string, sinceEventId: number): string | null {
+    if (!this.me || !this.activeWorkspaceId) return null
+    return `${this.cfg.url.replace(/^http/, 'ws')}/api/ws?workspaceId=${workspaceId}&sinceEventId=${sinceEventId}&token=${encodeURIComponent(this.me.token)}`
+  }
+
+  token(): string | null {
+    return this.me?.token ?? null
+  }
+
+  /** Expose read-only config for the collab editor (renderer). */
+  collabEndpoint(): { url: string; token: string | null } {
+    return { url: this.cfg.collabUrl, token: this.me?.token ?? null }
   }
 }

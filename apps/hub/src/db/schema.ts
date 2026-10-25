@@ -16,6 +16,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uuid,
 } from 'drizzle-orm/pg-core'
 import type { MemberRole } from '@nexus/shared'
@@ -145,3 +146,107 @@ export const comments = pgTable('comments', {
   body: text('body').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+// ---------------------------------------------------------------------------
+// Multiplayer sync backbone: replicated client records, the workspace event
+// log (reconnect replay + realtime fan-out) and verified patch artifacts.
+
+/** Record types replicated through `shared_records` (mirrored in routes/sync.ts). */
+export const SHARED_RECORD_TYPES = [
+  'agent_task',
+  'investigation',
+  'ai_report',
+  'graph_snapshot',
+  'graph_annotation',
+  'video_project',
+  'patch',
+  'review',
+] as const
+
+export type SharedRecordType = (typeof SHARED_RECORD_TYPES)[number]
+
+/** Repository identity attached to a patch artifact. */
+export interface RepoIdentity {
+  remote?: string
+  name: string
+}
+
+/** One file entry of a patch manifest. */
+export interface PatchManifestEntry {
+  path: string
+  additions: number
+  deletions: number
+}
+
+/**
+ * A record replicated between desktop clients (and agents) of a workspace.
+ * Optimistic concurrency: writes must carry the `version` they were based on.
+ */
+export const sharedRecords = pgTable(
+  'shared_records',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    recordType: text('record_type').$type<SharedRecordType>().notNull(),
+    recordId: text('record_id').notNull(),
+    /** Client-side project key (never an absolute filesystem path). */
+    projectId: text('project_id'),
+    version: integer('version').notNull().default(1),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+    /** Idempotency key of the write that produced the current version. */
+    mutationId: uuid('mutation_id').notNull().unique(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('shared_records_ws_type_record_unique').on(t.workspaceId, t.recordType, t.recordId),
+    index('shared_records_ws_type_updated_idx').on(t.workspaceId, t.recordType, t.updatedAt),
+  ],
+)
+
+/**
+ * Append-only workspace event log. `dedupKey` (the writer's mutationId)
+ * makes retries idempotent; bigserial `eventId` is the replay cursor.
+ */
+export const workspaceEvents = pgTable(
+  'workspace_events',
+  {
+    eventId: bigserial('event_id', { mode: 'number' }).primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    payload: jsonb('payload').$type<Record<string, unknown>>(),
+    actorId: uuid('actor_id'),
+    /** Unique idempotency key (usually the producing mutationId). */
+    dedupKey: text('dedup_key').unique(),
+    ts: timestamp('ts', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('workspace_events_ws_event_idx').on(t.workspaceId, t.eventId)],
+)
+
+/** Stored diff of a patch, checksum-verified on write and on read. */
+export const patchArtifacts = pgTable(
+  'patch_artifacts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    /** Matches the `recordId` of the corresponding `patch` shared record. */
+    recordId: text('record_id').notNull(),
+    repoIdentity: jsonb('repo_identity').$type<RepoIdentity>().notNull(),
+    baseCommitSha: text('base_commit_sha').notNull(),
+    manifest: jsonb('manifest').$type<PatchManifestEntry[]>().notNull(),
+    diff: text('diff').notNull(),
+    /** sha256 hex of the utf-8 diff. */
+    checksum: text('checksum').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    uploadedBy: uuid('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('patch_artifacts_ws_idx').on(t.workspaceId)],
+)

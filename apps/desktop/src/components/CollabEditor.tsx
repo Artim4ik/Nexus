@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Collaboration from '@tiptap/extension-collaboration'
+import { CollaborationCaret } from '@tiptap/extension-collaboration-caret'
 import { HocuspocusProvider } from '@hocuspocus/provider'
 import { IndexeddbPersistence } from 'y-indexeddb'
 import * as Y from 'yjs'
@@ -94,11 +95,20 @@ export function CollabEditor({ docId, initialMarkdown, hub, onLocalBackup }: Col
     })
   }, [docId, hub.online, hub.collabUrl, hub.token, hub.workspaceId, ydoc])
 
+  const userColor = '#6f7dff'
   const editor = useEditor(
     {
       extensions: [
         StarterKit.configure({ undoRedo: false }),
         Collaboration.configure({ document: ydoc }),
+        ...(provider
+          ? [
+              CollaborationCaret.configure({
+                provider,
+                user: { name: hub.userName, color: userColor },
+              }),
+            ]
+          : []),
       ],
       editorProps: {
         attributes: { class: 'prose-nexus outline-none min-h-[420px] leading-relaxed' },
@@ -135,7 +145,7 @@ export function CollabEditor({ docId, initialMarkdown, hub, onLocalBackup }: Col
   // presence
   useEffect(() => {
     if (!provider) return
-    provider.setAwarenessField('user', { name: hub.userName, color: '#6f7dff' })
+    provider.setAwarenessField('user', { name: hub.userName, color: userColor })
     const onChange = (): void => {
       const awareness = provider.awareness
       if (!awareness) return
@@ -146,9 +156,10 @@ export function CollabEditor({ docId, initialMarkdown, hub, onLocalBackup }: Col
       })
       setPeers(names)
     }
-    provider.on('awareness-update', onChange)
+    // hocuspocus emits camelCase 'awarenessUpdate' (not 'awareness-update')
+    provider.on('awarenessUpdate', onChange)
     onChange()
-    return () => { provider.off('awareness-update', onChange) }
+    return () => { provider.off('awarenessUpdate', onChange) }
   }, [provider, hub.userName])
 
   useEffect(() => () => { void provider?.destroy(); ydoc.destroy() }, [provider, ydoc])
@@ -169,6 +180,12 @@ export function CollabEditor({ docId, initialMarkdown, hub, onLocalBackup }: Col
 
   return (
     <div className="flex flex-col gap-3">
+      {/* remote caret styling (CollaborationCaret) */}
+      <style>{`
+        .collab-carets { position: relative; }
+        .collab-caret { position: relative; border-left: 2px solid; border-right: 2px solid; margin-left: -2px; margin-right: -2px; pointer-events: none; box-sizing: border-box; }
+        .collab-caret-label { position: absolute; top: -1.35em; left: -2px; font-size: 10px; font-weight: 600; line-height: normal; padding: 1px 5px; border-radius: 4px 4px 4px 0; white-space: nowrap; user-select: none; color: #fff; }
+      `}</style>
       <div className="flex items-center gap-2 flex-wrap">
         {status === 'synced' && <Badge tone="ok">● синхронизировано</Badge>}
         {status === 'connecting' && <Badge tone="accent">подключение…</Badge>}

@@ -9,6 +9,7 @@
 import fastifyCors from '@fastify/cors'
 import fastifyJwt from '@fastify/jwt'
 import fastifyRateLimit from '@fastify/rate-limit'
+import websocket from '@fastify/websocket'
 import {
   computeFunnel,
   DEFAULT_FUNNELS,
@@ -40,6 +41,7 @@ import {
   workspaces,
 } from './db/schema.js'
 import { env } from './env.js'
+import { registerSyncRoutes } from './routes/sync.js'
 
 // ---------------------------------------------------------------------------
 // Validation helpers
@@ -141,6 +143,9 @@ export async function buildApp(): Promise<FastifyInstance> {
     max: 200,
     timeWindow: '1 minute',
   })
+  // WebSocket support (GET /api/ws) — must be registered before any
+  // websocket routes; the sync routes register theirs further down.
+  await app.register(websocket)
 
   app.setErrorHandler((error: FastifyError | Error, request, reply) => {
     if (error instanceof ZodError) {
@@ -152,7 +157,17 @@ export async function buildApp(): Promise<FastifyInstance> {
     if (typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500) {
       return reply.code(statusCode).send({ error: error.message })
     }
-    const pgCode = (error as { code?: string }).code
+    // drizzle wraps driver errors in DrizzleQueryError — unwrap the `cause` chain
+    let cursor: unknown = error
+    let pgCode: string | undefined
+    for (let depth = 0; depth < 4 && cursor; depth++) {
+      const code = (cursor as { code?: string }).code
+      if (code === '23505' || code === '22P02') {
+        pgCode = code
+        break
+      }
+      cursor = (cursor as { cause?: unknown }).cause
+    }
     if (pgCode === '23505') {
       return reply.code(409).send({ error: 'Already exists' })
     }
@@ -766,6 +781,12 @@ export async function buildApp(): Promise<FastifyInstance> {
       return reply.code(200).send({ ingestKey })
     },
   )
+
+  // -------------------------------------------------------------------------
+  // Multiplayer sync backbone (shared records, event log, agent events,
+  // patch artifacts + the /api/ws realtime fan-out)
+
+  registerSyncRoutes(app)
 
   await app.ready()
   return app

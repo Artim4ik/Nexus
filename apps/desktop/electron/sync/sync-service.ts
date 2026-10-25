@@ -12,10 +12,20 @@ import { and, eq, lt, inArray } from 'drizzle-orm'
 import type { DbBundle } from '../db/index.js'
 import { outbox, sharedCache, syncState } from '../db/schema.js'
 
-/** Sync trace logging, off unless NEXUS_DEBUG_SYNC=1. */
+/** Sync trace logging: NEXUS_DEBUG_SYNC=1 → console, NEXUS_SYNC_DEBUG=file path. */
 const DEBUG_SYNC = process.env['NEXUS_DEBUG_SYNC'] === '1'
+const DEBUG_SYNC_FILE = process.env['NEXUS_SYNC_DEBUG']
 function dbg(msg: string): void {
   if (DEBUG_SYNC) console.log(`[sync] ${msg}`)
+  if (DEBUG_SYNC_FILE) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('node:fs').appendFileSync(DEBUG_SYNC_FILE, `sync: ${msg}
+`)
+    } catch {
+      /* debug file unavailable */
+    }
+  }
 }
 
 /* ---------- DTO shapes (mirror hub routes/sync.ts) ---------- */
@@ -351,6 +361,16 @@ export class SyncService extends EventEmitter {
       .run()
   }
 
+  /** Coalesced re-fetch after record events (announcements carry no body). */
+  private refreshTimer: ReturnType<typeof setTimeout> | null = null
+  private scheduleRecordRefresh(): void {
+    if (this.refreshTimer) clearTimeout(this.refreshTimer)
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = null
+      void this.pull().catch(() => undefined)
+    }, 250)
+  }
+
   /** Initial load / reconciliation: pull records + backlog events. */
   async pull(): Promise<void> {
     const api = this.deps.api()
@@ -393,10 +413,13 @@ export class SyncService extends EventEmitter {
       if (ev.kind === 'record.created' || ev.kind === 'record.updated') {
         const rec = p['record'] as SharedRecordDTO | undefined
         if (rec) this.applyRecord(ws, rec)
+        // hub events announce changes without the body — reconcile soon after
+        this.scheduleRecordRefresh()
       } else if (ev.kind === 'record.deleted') {
         const rt = p['recordType'] as string | undefined
         const rid = p['recordId'] as string | undefined
         if (rt && rid) this.removeRecord(ws, rt, rid)
+        this.scheduleRecordRefresh()
       }
       this.emit('event', ev)
     }
@@ -501,14 +524,6 @@ export class SyncService extends EventEmitter {
   /** Start the sync loop (called after hub login / workspace selection). */
   start(): void {
     this.stop()
-    const dbg = (line: string): void => {
-      if (process.env['NEXUS_SYNC_DEBUG']) {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports
-        require('node:fs').appendFileSync(process.env['NEXUS_SYNC_DEBUG'], `sync: ${line}
-`)
-      }
-    }
-    ;(this as unknown as { dbgFn?: (line: string) => void }).dbgFn = dbg
     dbg('start()')
     void this.pull().then(() => dbg('pull done')).catch((e) => dbg(`pull FAILED ${String(e).slice(0, 200)}`))
     this.connectWs()

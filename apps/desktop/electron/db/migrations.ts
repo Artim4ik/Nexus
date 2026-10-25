@@ -135,4 +135,40 @@ CREATE INDEX idx_tel_name ON telemetry_events(name);
 CREATE INDEX idx_tel_session ON telemetry_events(session_id);
 `,
   },
+  {
+    version: 3,
+    sql: `
+CREATE TABLE outbox (
+  mutation_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  op TEXT NOT NULL,
+  record_type TEXT NOT NULL,
+  record_id TEXT NOT NULL,
+  project_id TEXT,
+  payload TEXT,
+  base_version INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_outbox_status ON outbox(status);
+CREATE TABLE shared_cache (
+  workspace_id TEXT NOT NULL,
+  record_type TEXT NOT NULL,
+  record_id TEXT NOT NULL,
+  project_id TEXT,
+  version INTEGER NOT NULL,
+  payload TEXT NOT NULL,
+  updated_by TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (workspace_id, record_type, record_id)
+);
+CREATE TABLE sync_state (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+`,
+  },
 ]

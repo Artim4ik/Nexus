@@ -61,6 +61,9 @@ export class CodexAdapter implements AgentAdapter {
       '-C', spec.cwd,
     ]
     if (spec.resumeSessionId) args.push('resume', spec.resumeSessionId)
+    // --image=PATH (not `-i PATH`): -i is variadic and would swallow the
+    // positional prompt as another image file
+    for (const image of spec.images) args.push(`--image=${image}`)
     for (const extra of spec.extraArgs) args.push(extra)
     args.push(spec.prompt)
 
