@@ -81,10 +81,14 @@ describe.skipIf(!existsSync(runtime.python))('Graphify (managed runtime)', () =>
     mkdirSync(root, { recursive: true })
     writeFileSync(join(root, 'Tutorial.luau'), LUAU)
     writeFileSync(join(root, 'Types.luau'), 'local Types = {}\nfunction Types.log(msg: string): ()\n\tprint(msg)\nend\nreturn Types\n')
+    // a file NEXUS skips as secret: Graphify still parses it, the served graph must not reveal it
+    writeFileSync(join(root, 'Deploy.luau'), '-- -----BEGIN RSA PRIVATE KEY-----\nlocal Deploy = {}\nfunction Deploy.uploadWithKey()\nend\nreturn Deploy\n')
     const before = tree(join(tmp, 'luau'))
     const folder = await connectFolder(join(tmp, 'luau'))
     const row = await buildFolderGraph(store, runtime, folder, graphs, '0.9.95')
     expect(tree(join(tmp, 'luau'))).toEqual(before) // no graphify-out, no edits
+    expect(readGraph(join(graphs, folder.id))!.nodes.some((n) => n.label.startsWith('Deploy.uploadWithKey'))).toBe(true)
+    expect(readGraph(join(graphs, folder.id), 'graph.nexus.json')!.nodes.some((n) => n.source_file?.includes('Deploy'))).toBe(false)
     expect(row.status).toBe('partial')
     expect(JSON.parse(row.warnings).join('\n')).toMatch(/partially extracted|syntax error/i)
     const gaps = JSON.parse(row.gaps) as Array<{ name: string }>
@@ -95,7 +99,7 @@ describe.skipIf(!existsSync(runtime.python))('Graphify (managed runtime)', () =>
       { filePath: 'src/shared/Tutorial.luau', source: LUAU, instancePath: 'src/shared/Tutorial', kind: 'module' },
       { filePath: 'src/shared/Types.luau', source: readFileSync(join(root, 'Types.luau'), 'utf8'), instancePath: 'src/shared/Types', kind: 'module' },
     ])
-    const view = combinedView(native, readGraph(join(graphs, folder.id))!)
+    const view = combinedView(native, readGraph(join(graphs, folder.id), 'graph.nexus.json')!)
     expect(view.nodes.some((n) => n.source === 'both')).toBe(true)
     expect(view.edges.some((e) => e.provenance === 'EXTRACTED')).toBe(true)
     expect(view.conflicts.join('\n')).toMatch(/unresolved/)
@@ -111,13 +115,13 @@ describe.skipIf(!existsSync(runtime.python))('Graphify (managed runtime)', () =>
 
     writeFileSync(join(root, 'src', 'extra.ts'), 'import { analyzeProject } from "./index"\nexport function brandNewEntry() { return analyzeProject([]) }\n')
     const second = await buildFolderGraph(store, runtime, folder, graphs, '0.9.95')
-    const g2 = readGraph(join(graphs, folder.id))!
+    const g2 = readGraph(join(graphs, folder.id), 'graph.nexus.json')!
     expect(g2.nodes.some((n) => n.label.startsWith('brandNewEntry'))).toBe(true)
     expect(second.nodes).toBeGreaterThan(first.nodes)
 
     unlinkSync(join(root, 'src', 'extra.ts'))
     await buildFolderGraph(store, runtime, folder, graphs, '0.9.95')
-    expect(readGraph(join(graphs, folder.id))!.nodes.some((n) => n.label.startsWith('brandNewEntry'))).toBe(false)
+    expect(readGraph(join(graphs, folder.id), 'graph.nexus.json')!.nodes.some((n) => n.label.startsWith('brandNewEntry'))).toBe(false)
   }, 300_000)
 
   it('NEXUS MCP serves graph evidence with provenance, freshness and gaps', async () => {

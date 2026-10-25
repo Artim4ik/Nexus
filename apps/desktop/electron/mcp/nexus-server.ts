@@ -5,7 +5,7 @@
  * accepted (secrets/excluded files never enter the index, so they can't be read).
  */
 import { readFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { basename, dirname } from 'node:path'
 import { readGraph } from '../graphify/runtime.js'
 import { neighborhood } from '../graphify/adapter.js'
 import { PromptRegistry } from '../knowledge/prompt-registry.js'
@@ -164,7 +164,7 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     for (const f of folders) {
       const g = store.getGraph(workspaceId, f.id)
       if (!g) { results.push({ folderId: f.id, label: f.label, graph: 'not built' }); continue }
-      const graph = readGraph(dirname(g.graph_path))
+      const graph = readGraph(dirname(g.graph_path), basename(g.graph_path))
       if (!graph) { results.push({ folderId: f.id, label: f.label, graph: 'unavailable', status: g.status, error: g.error }); continue }
       const sub = neighborhood(graph, query, depth)
       const files = new Set(sub.matches.map((n) => n.source_file))

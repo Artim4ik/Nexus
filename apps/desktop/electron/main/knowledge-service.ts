@@ -5,7 +5,7 @@
  * MCP server so the app itself (and every agent run) talks to the same tools.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { hostname } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import type { Server } from 'node:http'
@@ -382,7 +382,7 @@ export class KnowledgeService {
     ipcMain.handle('graphify:view', async (_e, projectId: string, mode: 'graphify' | 'combined') => {
       const folder = this.store.listFolders(ws()).find((f) => f.project_id === projectId)
       const row = folder ? this.store.getGraph(ws(), folder.id) : undefined
-      const g = row ? readGraph(join(row.graph_path, '..')) : null
+      const g = row ? readGraph(join(row.graph_path, '..'), basename(row.graph_path)) : null
       if (!folder || !row || !g) return { available: false, reason: !folder ? 'No connected folder is linked to this project (set it in Connected Folders)' : 'Graphify graph not built yet' }
       const native = mode === 'combined' ? await this.nativeGraph(projectId) : null
       const view = mode === 'combined' && native ? combinedView(native, g) : graphifyView(g)

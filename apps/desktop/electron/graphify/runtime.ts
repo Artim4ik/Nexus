@@ -5,7 +5,7 @@
  * via GRAPHIFY_OUT, never into the user's source folder.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const GRAPHIFY_VERSION = '0.9.95'
@@ -57,7 +57,7 @@ export class GraphifyRuntime {
 
   async detect(): Promise<GraphifyInfo> {
     if (!existsSync(this.python)) return { installed: false, version: null, python: this.python, mcp: false }
-    const r = await run(this.python, ['-c', 'import importlib.metadata as m, importlib.util as u; print(m.version("graphifyy")); print(bool(u.find_spec("mcp")))'], { timeoutMs: 60_000 })
+    const r = await run(this.python, ['-I', '-c', 'import importlib.metadata as m, importlib.util as u; print(m.version("graphifyy")); print(bool(u.find_spec("mcp")))'], { timeoutMs: 60_000 })
     if (r.code !== 0) return { installed: false, version: null, python: this.python, mcp: false, error: r.out.trim().slice(-500) }
     const [version, mcp] = r.out.trim().split(/\r?\n/)
     return { installed: true, version: version ?? null, python: this.python, mcp: mcp === 'True' }
@@ -76,7 +76,7 @@ export class GraphifyRuntime {
       }
       if (!made) throw new Error('No usable Python 3.10+ found. Install Python from python.org (tick "Add to PATH"), then retry.')
     }
-    const r = await run(this.python, ['-m', 'pip', 'install', '--disable-pip-version-check', `graphifyy[mcp]==${GRAPHIFY_VERSION}`], { onLine, timeoutMs: 900_000 })
+    const r = await run(this.python, ['-I', '-m', 'pip', 'install', '--disable-pip-version-check', `graphifyy[mcp]==${GRAPHIFY_VERSION}`], { onLine, timeoutMs: 900_000 })
     if (r.code !== 0) throw new Error(`pip install failed:\n${r.out.slice(-2000)}`)
     return await this.detect()
   }
@@ -84,9 +84,12 @@ export class GraphifyRuntime {
   /** Structural (AST) build/refresh of one folder's graph; incremental via Graphify's own cache in outDir. */
   async update(root: string, outDir: string, opts: { force?: boolean } = {}): Promise<GraphifyBuild> {
     const t0 = Date.now()
-    const args = ['-m', 'graphify', 'update', root]
+    // -I + cwd outside the user's folder: `python -m` puts the cwd first on sys.path, so a connected
+    // repo containing e.g. json.py or graphify/ would otherwise run as code
+    const args = ['-I', '-m', 'graphify', 'update', root]
     if (opts.force) args.push('--force')
-    const r = await run(this.python, args, { cwd: root, env: { GRAPHIFY_OUT: outDir } })
+    mkdirSync(outDir, { recursive: true })
+    const r = await run(this.python, args, { cwd: outDir, env: { GRAPHIFY_OUT: outDir } })
     const warnings = r.out.split(/\r?\n/).filter((l) => /warning/i.test(l)).map((l) => l.trim())
     const graph = readGraph(outDir)
     if (r.code !== 0 || !graph) {
@@ -97,7 +100,7 @@ export class GraphifyRuntime {
 
   /** Graphify's own MCP server over stdio for one graph. */
   mcpLaunch(graphPath: string): { command: string; args: string[]; env: Record<string, string> } {
-    return { command: this.python, args: ['-m', 'graphify.serve', graphPath], env: { PYTHONIOENCODING: 'utf-8' } }
+    return { command: this.python, args: ['-I', '-m', 'graphify.serve', graphPath], env: { PYTHONIOENCODING: 'utf-8' } }
   }
 }
 
@@ -121,10 +124,10 @@ export interface GraphifyLink {
 }
 export interface GraphifyGraph { nodes: GraphifyNode[]; links: GraphifyLink[]; built_at_commit?: string | null }
 
-/** Parse graph.json; null if missing or corrupt (e.g. interrupted write) — callers mark the graph unavailable. */
-export function readGraph(outDir: string): GraphifyGraph | null {
+/** Parse a graph file (default Graphify's graph.json); null if missing or corrupt — callers mark the graph unavailable. */
+export function readGraph(outDir: string, file = 'graph.json'): GraphifyGraph | null {
   try {
-    const g = JSON.parse(readFileSync(join(outDir, 'graph.json'), 'utf8')) as GraphifyGraph
+    const g = JSON.parse(readFileSync(join(outDir, file), 'utf8')) as GraphifyGraph
     return Array.isArray(g.nodes) && Array.isArray(g.links) ? g : null
   } catch {
     return null
