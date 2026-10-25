@@ -104,3 +104,18 @@ cd apps/desktop && npx vitest run tests/e2e-app.test.ts        # требует 
 - Каждая фича — с тестами; после фичи: `pnpm -r test` + typecheck + electron-vite build + smoke-launch.
 - Git-коммиты после каждого завершённого куска (user.name "NEXUS Build").
 - Врать о статусе нельзя: если что-то не проверено — это явно фиксируется как непроверенное.
+
+## 9. Knowledge / MCP / Graphify — handoff (branch `feature/knowledge-mcp`, worktree `E:\Nexus-knowledge`)
+
+Commits (oldest → newest): `0b817e3` index + stdio MCP · `b07706b` app wiring + Connected Folders · `9b0c844` external clients + HTTP · `5244c1e` Graphify · `0c1100c` prompt registry + classes + DOCX · `ae0cf49` merge main · `f1527aa` Hub sharing + SyncService deletion fix · `2c4fa0f` graph build queue · packaged e2e · docs.
+
+Where things are: `electron/knowledge/*` (store, indexer, policy, docx, prompt-registry, share), `electron/graphify/*`, `electron/mcp/nexus-{server,stdio,http}.ts`, `electron/main/{knowledge-service,mcp-clients}.ts`, `src/views/ConnectedFolders.tsx`, `src/components/{GraphifyPanel,AgentPrompts}.tsx`. Docs: `ARCHITECTURE.md`, `MCP.md`, `GRAPHIFY.md`, `AGENT_HARNESS.md`.
+
+Environment gotchas:
+- Graphify dev venv: `%LOCALAPPDATA%\NEXUS-dev\graphify-venv` (inside the Claude desktop sandbox this is redirected under `...\Packages\Claude_*\LocalCache\Local\`). Tests use `NEXUS_GRAPHIFY_VENV` or that default and skip if absent.
+- MCP stdio tests run the TS entry through `apps/hub/node_modules/tsx`.
+- Opt-in model-calling tests: `NEXUS_E2E_AGENTS=1` (uses the local Claude Code login).
+- Rebuild before app e2e: `npx electron-vite build`; packaged test needs `npx electron-builder --win nsis`.
+- Windows releases temp dirs a few seconds after Electron exits — tests retry cleanup.
+
+Next steps, in order: merge this branch into `main` once the other session commits its in-flight `ipc.ts` (`sync` types) · publish Graphify snapshots as `graph_snapshot` · PDF text (needs a parser dependency decision) · task/artifact MCP tools on top of the orchestrator · real two-PC check.
