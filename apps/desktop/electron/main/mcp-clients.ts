@@ -4,7 +4,7 @@
  * (`claude mcp add/get/remove --scope user`, `codex mcp add/get/remove`),
  * so their config files are edited by their owners and unrelated servers stay untouched.
  */
-import { execCapture } from '../agents/types.js'
+import { execCapture, shellQuote } from '../agents/types.js'
 import type { McpLaunch } from './knowledge-service.js'
 
 export type ExternalClientKind = 'claude-code' | 'codex'
@@ -25,10 +25,7 @@ const CLIENTS: Record<ExternalClientKind, { label: string; command: string }> = 
 }
 
 /** execCapture uses shell:true on Windows, so every argument must be quoted. */
-function q(arg: string): string {
-  if (process.platform !== 'win32') return `'${arg.replaceAll("'", `'\\''`)}'`
-  return `"${arg.replaceAll('"', '""')}"`
-}
+const q = shellQuote
 
 const run = (kind: ExternalClientKind, args: string[], timeoutMs = 60_000) =>
   execCapture(CLIENTS[kind].command, args.map(q), { timeoutMs })

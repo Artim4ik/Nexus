@@ -6,16 +6,12 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { killTree, type AgentAdapter, type AgentRunHandle } from './types.js'
-import { execCapture } from './types.js'
+import { execCapture, shellQuote } from './types.js'
 import type { AgentCapability, AgentDiscoverInfo, AgentEvent, AgentTaskSpec } from '@nexus/shared'
 
 const COMMAND = 'claude'
 
-/** Quote an argument for a Windows shell:true command line. */
-function q(arg: string): string {
-  if (process.platform !== 'win32') return `'${arg.replaceAll("'", `'\\''`)}'`
-  return `"${arg.replaceAll('"', '""')}"`
-}
+const q = shellQuote
 
 export class ClaudeCodeAdapter implements AgentAdapter {
   readonly kind = 'claude-code'

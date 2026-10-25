@@ -57,6 +57,18 @@ export function killTree(child: { pid?: number | undefined; kill: (signal?: Node
   }
 }
 
+/**
+ * Quote one argument for a `shell: true` command line.
+ * Windows/cmd.exe: trailing backslashes are doubled so they cannot escape the
+ * closing quote, and `%` is refused — cmd expands %VAR% even inside quotes and
+ * it cannot be escaped there. Untrusted text (prompts) must go via stdin, not argv.
+ */
+export function shellQuote(arg: string): string {
+  if (process.platform !== 'win32') return `'${arg.replaceAll("'", `'\\''`)}'`
+  if (arg.includes('%')) throw new Error(`refusing to pass an argument containing '%' through cmd.exe: ${arg.slice(0, 80)}`)
+  return `"${arg.replaceAll('"', '""').replace(/(\\+)$/, '$1$1')}"`
+}
+
 /** Run a command, capture stdout+stderr, enforce a timeout. */
 export function execCapture(
   command: string,

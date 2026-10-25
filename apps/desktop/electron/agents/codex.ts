@@ -6,15 +6,12 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { killTree, type AgentAdapter, type AgentRunHandle } from './types.js'
-import { execCapture } from './types.js'
+import { execCapture, shellQuote } from './types.js'
 import type { AgentCapability, AgentDiscoverInfo, AgentEvent, AgentTaskSpec } from '@nexus/shared'
 
 const COMMAND = 'codex'
 
-function q(arg: string): string {
-  if (process.platform !== 'win32') return `'${arg.replaceAll("'", `'\\''`)}'`
-  return `"${arg.replaceAll('"', '""')}"`
-}
+const q = shellQuote
 
 export class CodexAdapter implements AgentAdapter {
   readonly kind = 'codex'
@@ -65,18 +62,20 @@ export class CodexAdapter implements AgentAdapter {
     // positional prompt as another image file
     for (const image of spec.images) args.push(`--image=${image}`)
     for (const extra of spec.extraArgs) args.push(extra)
-    args.push(spec.prompt)
 
     const cmdLine = [COMMAND, ...args.map(q)].join(' ')
     const child: ChildProcess = spawn(cmdLine, {
       shell: true,
       windowsHide: true,
       cwd: spec.cwd,
-      // stdin MUST be closed/empty: `codex exec` blocks forever reading
-      // "additional input from stdin" when a pipe stays open
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env, NEXUS_SUBAGENT: taskId },
     })
+    // The prompt goes on stdin (codex exec reads it when no positional prompt is given):
+    // prompts may carry task/teammate text, and cmd.exe would expand %VAR% in argv.
+    // stdin is ended right away — an open pipe makes codex wait for more input.
+    child.stdin?.on('error', () => undefined)
+    child.stdin?.end(spec.prompt)
 
     let killed = false
     let lastAssistant = ''
