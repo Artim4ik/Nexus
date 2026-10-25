@@ -1,0 +1,331 @@
+/**
+ * Natural-language video editing bridge.
+ *
+ * Two paths, both ending in a VALIDATED timeline (never partial application):
+ *  1. Deterministic intent parser (no AI): a fixed set of high-confidence
+ *     commands in Russian and English applied to a VideoProject.
+ *  2. Agent path: the request + current timeline are sent to a local
+ *     headless agent CLI; the agent must return a strict JSON array of
+ *     clips, which is zod-validated, asset-checked and timeline-checked.
+ */
+import { z } from 'zod'
+import { validateTimeline } from '@nexus/shared'
+import type { TimelineClip, VideoAsset, VideoProject } from '@nexus/shared'
+
+export interface NlEditResult {
+  ok: boolean
+  /** true when the request changed the project */
+  changed: boolean
+  /** human-readable refusal reason when ok === false */
+  reason?: string
+  /** human-readable descriptions of what was applied */
+  applied: string[]
+  project: VideoProject
+}
+
+/** Minimal agent surface (satisfied by AgentRegistry handles and ScriptAdapter). */
+export interface NlAgentLike {
+  run(
+    taskId: string,
+    spec: { prompt: string; cwd: string; images?: string[]; timeoutMs?: number; extraArgs?: string[]; sandbox?: 'read-only' | 'workspace-write' },
+    onEvent: (ev: { type: string; resultText?: string; text?: string }) => void,
+  ): Promise<{ taskId: string; cancel(): Promise<void> }>
+}
+
+/* ------------------------------------------------------------------ */
+/* deterministic parser                                                */
+/* ------------------------------------------------------------------ */
+
+const ZOOM_DEFAULT = 1.4
+
+/** Keep only the first `seconds` of the timeline (clips run back-to-back). */
+function trimTimelineStart(clips: TimelineClip[], seconds: number): { clips: TimelineClip[]; note: string } | null {
+  let acc = 0
+  const out: TimelineClip[] = []
+  for (const c of clips) {
+    const dur = c.endSec - c.startSec
+    if (acc + dur <= seconds + 1e-6) {
+      out.push(c)
+      acc += dur
+      continue
+    }
+    const keep = Math.max(seconds - acc, 0.05)
+    if (keep > 0.05) out.push({ ...c, endSec: c.startSec + keep })
+    acc += dur
+    break
+  }
+  if (out.length === 0) return null
+  return { clips: out, note: `таймлайн обрезан до первых ${seconds} сек` }
+}
+
+/** Drop the clip(s) overlapping scene N (1-based) — or clip N when scenes are absent. */
+function removeScene(project: VideoProject, sceneNumber: number): { clips: TimelineClip[]; note: string } | null {
+  const active = project.clips.filter((c) => c.kind !== 'cut')
+  if (sceneNumber < 1) return null
+  if (project.scenes.length > 0) {
+    const scene = project.scenes[sceneNumber - 1]
+    if (!scene) return null
+    const tol = 0.05
+    const kept = active.filter(
+      (c) => c.endSec <= scene.startSec + tol || c.startSec >= scene.endSec - tol,
+    )
+    if (kept.length === active.length) return null
+    return { clips: kept, note: `удалена сцена ${sceneNumber} (${scene.startSec.toFixed(1)}–${scene.endSec.toFixed(1)} сек)` }
+  }
+  // no scene map: treat the request as "remove clip N" of the active timeline
+  if (sceneNumber > active.length) return null
+  const kept = active.filter((_, i) => i !== sceneNumber - 1)
+  return { clips: kept, note: `удалён клип ${sceneNumber}` }
+}
+
+interface Intent {
+  re: RegExp
+  apply(project: VideoProject, arg?: number): { patch?: Partial<VideoProject>; clips?: TimelineClip[]; note: string } | null
+}
+
+const INTENTS: Intent[] = [
+  {
+    // «первые 30 секунд», «обрежь до 30 сек», «keep the first 30 seconds», «first 30s»
+    re: /(?:первые\s+(\d+(?:[.,]\d+)?)\s*(?:сек|секунд[а-яё]*|с)|обреж[а-яё]*\s+до\s+(\d+(?:[.,]\d+)?)\s*(?:сек|секунд[а-яё]*|с)|first\s+(\d+(?:[.,]\d+)?)\s*(?:seconds?|s)\b|keep\s+the\s+first\s+(\d+(?:[.,]\d+)?)\s*(?:seconds?|s)\b|trim\s+to\s+(\d+(?:[.,]\d+)?)\s*(?:seconds?|s)\b)/i,
+    apply(project, arg) {
+      const seconds = arg ?? 0
+      if (seconds <= 0) return null
+      const active = project.clips.filter((c) => c.kind !== 'cut')
+      const res = trimTimelineStart(active, seconds)
+      return res ? { clips: res.clips, note: res.note } : null
+    },
+  },
+  {
+    // «убери сцену 2», «удали сцену №2», «delete scene 2», «remove the 2nd scene»
+    re: /(?:убер[а-яё]+|удал[а-яё]+)\s+сцену\s*№?\s*(\d+)|(?:delete|remove|drop)\s+(?:the\s+)?(\d+)(?:st|nd|rd|th)?\s+scene|(?:delete|remove|drop)\s+(?:the\s+)?scene\s*№?\s*(\d+)/i,
+    apply(project, arg) {
+      const n = arg ?? 0
+      if (n <= 0) return null
+      const res = removeScene(project, n)
+      return res ? { clips: res.clips, note: res.note } : null
+    },
+  },
+  {
+    // «зум на последнем клипе», «zoom (in) on the last clip»
+    re: /зум[а-яё]*(?:\s+на)?\s+последн[а-яё]+\s+клип[а-яё]*|zoom(?:\s+in)?\s+on\s+the\s+last\s+clip/i,
+    apply(project) {
+      const active = project.clips.filter((c) => c.kind !== 'cut')
+      const last = active[active.length - 1]
+      if (!last) return null
+      const clips = active.map((c, i) => (i === active.length - 1 ? { ...c, zoom: ZOOM_DEFAULT } : c))
+      return { clips, note: `зум ×${ZOOM_DEFAULT} на последнем клипе (${last.id.slice(0, 6)}…)` }
+    },
+  },
+  {
+    // «вертикальный формат», «сделай 9:16», «vertical format», «make it 9:16»
+    re: /вертикальн[а-яё]*\s*(?:формат|видео|формат)?|9\s*[:x×]\s*16|vertical\s*(?:format|video)?|make\s+it\s+(?:vertical|9\s*[:x×]\s*16)/i,
+    apply() {
+      return { patch: { exportFormat: 'tiktok' as const }, note: 'формат: вертикальный 1080×1920' }
+    },
+  },
+]
+
+/** Extract the (first) numeric argument for an intent from the matched text. */
+function intentArg(match: RegExpExecArray): number | undefined {
+  for (const g of match.slice(1)) {
+    if (g !== undefined) return Number(g.replace(',', '.'))
+  }
+  return undefined
+}
+
+/**
+ * Apply deterministic NL commands to a project. Returns ok:false when
+ * nothing recognizable was requested or validation failed — the input
+ * project is returned untouched in both cases.
+ */
+export function applyNlEdit(
+  project: VideoProject,
+  assets: Map<string, VideoAsset>,
+  request: string,
+): NlEditResult {
+  const text = request.toLowerCase()
+  let clips: TimelineClip[] | undefined
+  let exportFormat: VideoProject['exportFormat'] | undefined
+  const applied: string[] = []
+
+  for (const intent of INTENTS) {
+    const re = new RegExp(intent.re.source, 'i')
+    const m = re.exec(text)
+    if (!m) continue
+    const result = intent.apply(project, intentArg(m))
+    if (!result) continue
+    if (result.clips) clips = result.clips
+    if (result.patch?.exportFormat) exportFormat = result.patch.exportFormat
+    applied.push(result.note)
+  }
+
+  if (applied.length === 0) {
+    return { ok: false, changed: false, reason: 'не распознал инструкцию — попробуй: «первые 30 секунд», «убери сцену 2», «зум на последнем клипе», «вертикальный формат»', applied, project }
+  }
+
+  const nextClips = clips ?? project.clips
+  const errors = validateTimeline(nextClips, assets)
+  if (errors.length > 0) {
+    return { ok: false, changed: false, reason: `результат не прошёл валидацию таймлайна: ${errors[0]}`, applied, project }
+  }
+
+  return {
+    ok: true,
+    changed: true,
+    applied,
+    project: { ...project, clips: nextClips, exportFormat: exportFormat ?? project.exportFormat, updatedAt: new Date().toISOString() },
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* agent path                                                          */
+/* ------------------------------------------------------------------ */
+
+const AgentClip = z.object({
+  id: z.string().optional(),
+  assetId: z.string().min(1),
+  startSec: z.number().nonnegative(),
+  endSec: z.number().positive(),
+  kind: z.enum(['keep', 'cut', 'highlight']).default('keep'),
+  zoom: z.number().min(1).max(3).default(1),
+  label: z.string().optional(),
+})
+const AgentClips = z.array(AgentClip).min(1).max(200)
+
+/** Extract the first balanced top-level JSON array from free text. */
+export function extractJsonArray(text: string): string | null {
+  const start = text.indexOf('[')
+  if (start === -1) return null
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]!
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (ch === '\\') {
+      escaped = true
+      continue
+    }
+    if (ch === '"') inString = !inString
+    if (inString) continue
+    if (ch === '[') depth++
+    if (ch === ']') {
+      depth--
+      if (depth === 0) return text.slice(start, i + 1)
+    }
+  }
+  return null
+}
+
+function summarizeProject(project: VideoProject, assets: Map<string, VideoAsset>): string {
+  const assetLines = [...assets.values()]
+    .map((a) => `- assetId=${a.id} path=${JSON.stringify(a.path)} duration=${a.durationSec.toFixed(2)}s`)
+    .join('\n')
+  const clipLines = project.clips
+    .filter((c) => c.kind !== 'cut')
+    .map((c) => `- { assetId: ${JSON.stringify(c.assetId)}, startSec: ${c.startSec.toFixed(2)}, endSec: ${c.endSec.toFixed(2)}, kind: ${JSON.stringify(c.kind)}, zoom: ${c.zoom} }`)
+    .join('\n')
+  return [
+    `Timeline clips (in order):`,
+    clipLines || '(empty)',
+    `Available assets:`,
+    assetLines,
+    `Export format: ${project.exportFormat}`,
+  ].join('\n')
+}
+
+const AGENT_SYSTEM = [
+  'You are NEXUS/VideoEditor. You translate a natural-language editing request into a new timeline.',
+  'Respond with ONLY a JSON array of clips (no markdown, no commentary). Each element:',
+  '{ "assetId": string (must be one of the available assets), "startSec": number, "endSec": number, "kind": "keep"|"cut"|"highlight", "zoom": number 1..3 }',
+  'Rules: keep clips ordered and non-overlapping per asset; endSec > startSec; endSec within asset duration;',
+  'omitted parts of the timeline mean deletion. Never invent assetIds.',
+].join('\n')
+
+export async function nlEditWithAgent(input: {
+  request: string
+  project: VideoProject
+  assets: Map<string, VideoAsset>
+  agent: NlAgentLike
+  cwd: string
+  timeoutMs?: number
+}): Promise<NlEditResult> {
+  const { request, project, assets, agent, cwd } = input
+  const timeoutMs = input.timeoutMs ?? 120_000
+  const taskId = `nl-video-${Date.now()}`
+
+  const prompt = [AGENT_SYSTEM, '', '--- CURRENT STATE ---', summarizeProject(project, assets), '', '--- REQUEST ---', request].join('\n')
+
+  let resultText: string | undefined
+  let failure: string | undefined
+  const handle = await agent.run(taskId, { prompt, cwd, timeoutMs, extraArgs: [], sandbox: 'read-only' }, (ev) => {
+    if (ev.type === 'finished') {
+      resultText = ev.resultText
+      if (!ev.resultText) failure = 'агент завершился без результата'
+    }
+    if (ev.type === 'error' && ev.text) failure = ev.text
+  })
+
+  const deadline = Date.now() + timeoutMs
+  while (resultText === undefined && failure === undefined) {
+    if (Date.now() > deadline) {
+      await handle.cancel().catch(() => undefined)
+      return { ok: false, changed: false, reason: `агент не уложился в ${Math.round(timeoutMs / 1000)} сек — правка не применена`, applied: [], project }
+    }
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  await handle.cancel().catch(() => undefined)
+
+  if (resultText === undefined) {
+    return { ok: false, changed: false, reason: `агент не вернул таймлайн: ${failure ?? 'нет данных'}`, applied: [], project }
+  }
+
+  const json = extractJsonArray(resultText)
+  if (!json) {
+    return { ok: false, changed: false, reason: 'в ответе агента нет JSON-массива клипов — правка не применена', applied: [], project }
+  }
+
+  let parsed: z.infer<typeof AgentClips>
+  try {
+    const raw: unknown = JSON.parse(json)
+    const check = AgentClips.safeParse(raw)
+    if (!check.success) {
+      return { ok: false, changed: false, reason: `JSON агента не соответствует схеме: ${check.error.issues[0]?.message ?? 'unknown'}`, applied: [], project }
+    }
+    parsed = check.data
+  } catch {
+    return { ok: false, changed: false, reason: 'JSON агента не распарсился — правка не применена', applied: [], project }
+  }
+
+  for (const clip of parsed) {
+    const asset = assets.get(clip.assetId)
+    if (!asset) {
+      return { ok: false, changed: false, reason: `агент ссылается на неизвестный assetId ${clip.assetId} — правка не применена`, applied: [], project }
+    }
+  }
+
+  const clips: TimelineClip[] = parsed.map((c, i) => ({
+    id: c.id ?? `nl-${taskId}-${i}`,
+    assetId: c.assetId,
+    startSec: c.startSec,
+    endSec: c.endSec,
+    kind: c.kind,
+    zoom: c.zoom,
+    label: c.label,
+  }))
+
+  const errors = validateTimeline(clips, assets)
+  if (errors.length > 0) {
+    return { ok: false, changed: false, reason: `таймлайн агента невалиден: ${errors[0]} — правка не применена`, applied: [], project }
+  }
+
+  return {
+    ok: true,
+    changed: true,
+    applied: [`AI-монтаж: ${clips.length} клип(ов) из запроса «${request.slice(0, 60)}»`],
+    project: { ...project, clips, updatedAt: new Date().toISOString() },
+  }
+}
