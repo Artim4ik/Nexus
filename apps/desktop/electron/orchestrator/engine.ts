@@ -19,6 +19,8 @@ type TaskRow = typeof tasks.$inferSelect
 export interface OrchestratorDeps {
   dbBundle: DbBundle
   registry: AgentRegistry
+  /** NEXUS knowledge: compact context for new runs + CLI args attaching the NEXUS MCP server. */
+  knowledge?: { contextPreamble(): string; agentArgs(kind: string): string[] }
 }
 
 function rowToRecord(row: TaskRow): TaskRecord {
@@ -255,15 +257,15 @@ export class Orchestrator extends EventEmitter {
     })
     await this.addEvent(task.id, 'status', `dispatched to ${agentKind} (${role.title})${worktree ? ' [worktree]' : ''}`)
 
-    const prompt = buildTaskPrompt(task.role, task.prompt)
-    const { registry } = this.deps
+    const { registry, knowledge } = this.deps
+    const prompt = buildTaskPrompt(task.role, task.prompt, knowledge?.contextPreamble())
     try {
       await registry.run(agentKind, task.id, {
         prompt,
         cwd,
         images: [],
         timeoutMs: 20 * 60_000,
-        extraArgs: [],
+        extraArgs: knowledge?.agentArgs(agentKind) ?? [],
         sandbox: role.sandbox,
       })
       // completion handled via agent-event finished (see constructor forward)

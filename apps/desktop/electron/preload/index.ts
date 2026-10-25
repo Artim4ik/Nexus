@@ -145,6 +145,25 @@ const api: NexusApi = {
     set: (key, value) => ipcRenderer.invoke('settings:set', key, value),
     all: () => ipcRenderer.invoke('settings:all'),
   },
+
+  knowledge: {
+    listFolders: () => ipcRenderer.invoke('knowledge:listFolders'),
+    addFolder: (rootPath, opts) => ipcRenderer.invoke('knowledge:addFolder', rootPath, opts),
+    removeFolder: (id) => ipcRenderer.invoke('knowledge:removeFolder', id),
+    reindex: (id) => ipcRenderer.invoke('knowledge:reindex', id),
+    pause: (id) => ipcRenderer.invoke('knowledge:pause', id),
+    resume: (id) => ipcRenderer.invoke('knowledge:resume', id),
+    updateFolder: (id, patch) => ipcRenderer.invoke('knowledge:updateFolder', id, patch),
+    problems: (id) => ipcRenderer.invoke('knowledge:problems', id),
+    status: () => ipcRenderer.invoke('knowledge:status'),
+    search: (q, limit) => ipcRenderer.invoke('knowledge:search', q, limit),
+    readSource: (folderId, path) => ipcRenderer.invoke('knowledge:readSource', folderId, path),
+    saveEntry: (input) => ipcRenderer.invoke('knowledge:saveEntry', input),
+    mcpHealth: () => ipcRenderer.invoke('knowledge:mcpHealth'),
+    mcpReconnect: () => ipcRenderer.invoke('knowledge:mcpReconnect'),
+    onProgress: subscribe('knowledge:progress'),
+    onMcp: subscribe('knowledge:mcp'),
+  },
 }
 
 contextBridge.exposeInMainWorld('nexus', api)

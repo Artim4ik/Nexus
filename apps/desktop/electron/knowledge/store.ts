@@ -21,6 +21,7 @@ export interface FolderRow {
   created_at: string
   last_indexed_at: string | null
   last_error: string | null
+  project_id: string | null
 }
 
 export interface FileRow {
@@ -54,7 +55,11 @@ export interface SearchHit {
   snippet: string
 }
 
-const SCHEMA_VERSION = 1
+/** Append-only: MIGRATIONS[n-1] upgrades schema version n → n+1. */
+const MIGRATIONS = [
+  `ALTER TABLE folders ADD COLUMN project_id TEXT;`,
+]
+const SCHEMA_VERSION = MIGRATIONS.length + 1
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS folders (
   id TEXT PRIMARY KEY,
@@ -128,10 +133,10 @@ export class KnowledgeStore {
     this.raw.pragma('journal_mode = WAL')
     this.raw.pragma('busy_timeout = 5000')
     this.raw.pragma('foreign_keys = ON')
-    if ((this.raw.pragma('user_version', { simple: true }) as number) < SCHEMA_VERSION) {
-      this.raw.exec(SCHEMA)
-      this.raw.pragma(`user_version = ${SCHEMA_VERSION}`)
-    }
+    const version = this.raw.pragma('user_version', { simple: true }) as number
+    if (version < 1) this.raw.exec(SCHEMA)
+    for (let v = Math.max(version, 1); v < SCHEMA_VERSION; v++) this.raw.exec(MIGRATIONS[v - 1]!)
+    if (version < SCHEMA_VERSION) this.raw.pragma(`user_version = ${SCHEMA_VERSION}`)
     // An interrupted run leaves folders marked "indexing"; the next scan fixes the data.
     this.raw.prepare(`UPDATE folders SET status = 'idle' WHERE status = 'indexing'`).run()
   }
@@ -141,13 +146,13 @@ export class KnowledgeStore {
   }
 
   // ── folders ────────────────────────────────────────────────────────────
-  addFolder(workspaceId: string, rootPath: string, opts: { label?: string; syncPolicy?: SyncPolicy; excludes?: string[] } = {}): FolderRow {
+  addFolder(workspaceId: string, rootPath: string, opts: { label?: string; syncPolicy?: SyncPolicy; excludes?: string[]; projectId?: string | null } = {}): FolderRow {
     const existing = this.raw.prepare(`SELECT * FROM folders WHERE workspace_id = ? AND root_path = ?`).get(workspaceId, rootPath) as FolderRow | undefined
     if (existing) return existing
     const id = randomUUID()
     this.raw.prepare(
-      `INSERT INTO folders (id, workspace_id, root_path, label, sync_policy, excludes, machine_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, workspaceId, rootPath, opts.label ?? rootPath.split(/[\\/]/).filter(Boolean).pop() ?? rootPath, opts.syncPolicy ?? 'local', JSON.stringify(opts.excludes ?? []), this.machineId, new Date().toISOString())
+      `INSERT INTO folders (id, workspace_id, root_path, label, sync_policy, excludes, machine_id, created_at, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, workspaceId, rootPath, opts.label ?? rootPath.split(/[\\/]/).filter(Boolean).pop() ?? rootPath, opts.syncPolicy ?? 'local', JSON.stringify(opts.excludes ?? []), this.machineId, new Date().toISOString(), opts.projectId ?? null)
     return this.getFolder(workspaceId, id)!
   }
 
@@ -159,6 +164,31 @@ export class KnowledgeStore {
     return this.raw.prepare(
       `SELECT f.*, (SELECT COUNT(*) FROM files WHERE folder_id = f.id) AS file_count FROM folders f WHERE workspace_id = ? ORDER BY created_at`,
     ).all(workspaceId) as (FolderRow & { file_count: number })[]
+  }
+
+  /** Every folder on this machine, all workspaces — only for restoring watchers at startup. */
+  allFolders(): FolderRow[] {
+    return this.raw.prepare(`SELECT * FROM folders ORDER BY created_at`).all() as FolderRow[]
+  }
+
+  updateFolder(workspaceId: string, folderId: string, patch: { syncPolicy?: SyncPolicy; excludes?: string[]; projectId?: string | null; label?: string }): FolderRow | undefined {
+    const f = this.getFolder(workspaceId, folderId)
+    if (!f) return undefined
+    this.raw.prepare(`UPDATE folders SET sync_policy = ?, excludes = ?, project_id = ?, label = ? WHERE id = ?`).run(
+      patch.syncPolicy ?? f.sync_policy,
+      patch.excludes ? JSON.stringify(patch.excludes) : f.excludes,
+      patch.projectId === undefined ? f.project_id : patch.projectId,
+      patch.label ?? f.label,
+      folderId,
+    )
+    return this.getFolder(workspaceId, folderId)
+  }
+
+  problemFiles(workspaceId: string, folderId: string, limit = 200): Pick<FileRow, 'rel_path' | 'status' | 'error' | 'kind'>[] {
+    return this.raw.prepare(
+      `SELECT fi.rel_path, fi.status, fi.error, fi.kind FROM files fi JOIN folders fo ON fo.id = fi.folder_id
+       WHERE fo.workspace_id = ? AND fi.folder_id = ? AND fi.status IN ('error', 'skipped-secret') ORDER BY fi.rel_path LIMIT ?`,
+    ).all(workspaceId, folderId, limit) as Pick<FileRow, 'rel_path' | 'status' | 'error' | 'kind'>[]
   }
 
   removeFolder(workspaceId: string, folderId: string): boolean {

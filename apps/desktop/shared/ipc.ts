@@ -21,6 +21,7 @@ import type {
   VideoProject,
   WorkspaceSummary,
 } from '@nexus/shared'
+import type { KnowledgeApi } from './knowledge-ipc.js'
 
 export interface IpcError {
   message: string
@@ -110,6 +111,9 @@ export interface NexusApi {
   openPath(path: string): Promise<void>
   pickDirectory(): Promise<string | null>
   pickFile(filters: Array<{ name: string; extensions: string[] }>): Promise<string | null>
+
+  /* knowledge index + NEXUS MCP */
+  knowledge: KnowledgeApi
 
   /* projects */
   projects: {
