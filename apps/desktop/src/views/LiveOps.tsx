@@ -5,6 +5,7 @@ type FunnelView = {
   steps: Array<{ index: number; event: string; label: string; reached: number; droppedHere: number; dropRate: number; conversionFromStart: number }>
 }
 import type { InvestigationRow } from '../../shared/ipc'
+import { AnalyticsSetupPanel } from './AnalyticsSetup'
 
 export function LiveOpsView() {
   const [funnel, setFunnel] = useState<FunnelView | null>(null)
@@ -211,6 +212,8 @@ export function LiveOpsView() {
           </ul>
         )}
       </Panel>
+
+      <AnalyticsSetupPanel />
     </div>
   )
 }

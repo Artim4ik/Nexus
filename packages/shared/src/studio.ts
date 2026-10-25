@@ -19,6 +19,8 @@ export const StudioConnection = z.object({
   tools: z.array(z.string()).default([]),
   lastError: z.string().optional(),
   placeName: z.string().optional(),
+  /** which transport is in use: stdio mcp.bat bridge or legacy http */
+  transport: z.enum(['stdio', 'http']).optional(),
 })
 export type StudioConnection = z.infer<typeof StudioConnection>
 

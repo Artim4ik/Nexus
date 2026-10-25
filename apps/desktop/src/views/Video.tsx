@@ -117,6 +117,23 @@ export function VideoView() {
     }
   }
 
+  /** Полностью автономно: сами снимаем в Studio (если нет footage), сами монтируем. */
+  const autoDirect = async (useAgent: boolean) => {
+    if (!activeId || busy || !nlRequest.trim()) return
+    setBusy(true)
+    setNlStatus(useAgent ? '🎬 Снимаем в игре и монтируем с агентом… (до пары минут)' : '🎬 Снимаем в игре и монтируем…')
+    try {
+      const result = await window.nexus.video.autodirect(activeId, nlRequest.trim(), useAgent)
+      const parts = [...result.applied, result.captured ? `футаж ${result.captured.durationSec.toFixed(1)}с из ${result.captured.frames} кадров` : null, result.reason].filter(Boolean)
+      setNlStatus(parts.join(' · ') || (result.ok ? 'Готово' : 'Не выполнено'))
+      if (result.ok) await window.nexus.video.listProjects().then(setProjects)
+    } catch (e) {
+      setNlStatus(`Автосъёмка не выполнена: ${String(e)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="grid grid-cols-[280px_1fr] gap-4 max-w-6xl">
       <div className="flex flex-col gap-4">
@@ -165,9 +182,11 @@ export function VideoView() {
             <Panel title="AI-монтаж" className="mb-3">
               <div className="flex flex-col gap-2">
                 <Input aria-label="Запрос AI-монтажа" value={nlRequest} onChange={(e) => setNlRequest(e.target.value)} placeholder="первые 30 секунд; вертикальный формат" disabled={busy} />
-                <div className="flex gap-2">
+                <div className="flex gap-2 flex-wrap">
                   <Button variant="primary" onClick={() => void nlEdit('deterministic')} disabled={busy || !nlRequest.trim()}>Применить</Button>
                   <Button onClick={() => void nlEdit('agent')} disabled={busy || !nlRequest.trim()}>Спросить агента</Button>
+                  <Button onClick={() => void autoDirect(false)} disabled={busy || !nlRequest.trim()} title="Сами снимаем геймплей в Roblox Studio через MCP, затем монтируем по запросу">🎬 Снять в игре и смонтировать</Button>
+                  <Button onClick={() => void autoDirect(true)} disabled={busy || !nlRequest.trim()} title="Съёмка + AI-монтаж через агента (Claude/Codex)">🎬 Снять и смонтировать с AI</Button>
                 </div>
                 <div role="status" className="text-[12px] text-dim">{nlStatus}</div>
               </div>

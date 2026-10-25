@@ -219,6 +219,16 @@ export class HubClient {
     return res?.workspace?.ingestKey ?? null
   }
 
+  /** Owner-only: rotate the workspace telemetry ingest key. */
+  async regenerateIngestKey(workspaceId: string): Promise<string | null> {
+    try {
+      const res = await this.api<{ ingestKey: string }>(`/api/workspaces/${workspaceId}/regenerate-ingest-key`, { method: 'POST' })
+      return res.ingestKey
+    } catch {
+      return null
+    }
+  }
+
   /* telemetry reads */
   async funnel(workspaceId: string, funnelId: string): Promise<{ totalSessions: number; steps: Array<{ index: number; event: string; label: string; reached: number; droppedHere: number; dropRate: number; conversionFromStart: number }> } | null> {
     return this.api<{ totalSessions: number; steps: Array<{ index: number; event: string; label: string; reached: number; droppedHere: number; dropRate: number; conversionFromStart: number }> }>(

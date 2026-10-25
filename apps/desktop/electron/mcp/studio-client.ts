@@ -69,6 +69,7 @@ export class StudioMcpClient {
       serverName: this.client ? 'Roblox Studio MCP' : undefined,
       tools: this.tools,
       lastError: this.lastError,
+      transport: this.transportKind ?? undefined,
     }
   }
 

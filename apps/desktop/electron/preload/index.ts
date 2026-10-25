@@ -74,11 +74,14 @@ const api: NexusApi = {
     addComment: (targetId, targetType, body) => ipcRenderer.invoke('hub:addComment', targetId, targetType, body),
     markNotificationRead: (id) => ipcRenderer.invoke('hub:markNotificationRead', id),
     getIngestKey: () => ipcRenderer.invoke('hub:getIngestKey'),
+    regenerateIngestKey: () => ipcRenderer.invoke('hub:regenerateIngestKey'),
   },
 
   studio: {
     getStatus: () => ipcRenderer.invoke('studio:getStatus'),
     connect: (url) => ipcRenderer.invoke('studio:connect', url),
+    connectStdio: () => ipcRenderer.invoke('studio:connectStdio'),
+    bridgeInfo: () => ipcRenderer.invoke('studio:bridgeInfo'),
     disconnect: () => ipcRenderer.invoke('studio:disconnect'),
     listTools: () => ipcRenderer.invoke('studio:listTools'),
     getHierarchy: (path) => ipcRenderer.invoke('studio:getHierarchy', path),
@@ -135,6 +138,7 @@ const api: NexusApi = {
     detectScenes: (projectId, assetId, threshold) => ipcRenderer.invoke('video:detectScenes', projectId, assetId, threshold),
     updateProject: (id, patch) => ipcRenderer.invoke('video:updateProject', id, patch),
     nlEdit: (projectId, request, mode) => ipcRenderer.invoke('video:nlEdit', projectId, request, mode),
+    autodirect: (projectId, request, useAgent) => ipcRenderer.invoke('video:autodirect', projectId, request, useAgent),
     addClip: (projectId, clip) => ipcRenderer.invoke('video:addClip', projectId, clip),
     importCaptions: (projectId, srtPath) => ipcRenderer.invoke('video:importCaptions', projectId, srtPath),
     transcribeStatus: () => ipcRenderer.invoke('video:transcribeStatus'),

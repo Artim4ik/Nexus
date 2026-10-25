@@ -177,12 +177,18 @@ export interface NexusApi {
     addComment(targetId: string, targetType: Comment['targetType'], body: string): Promise<Comment>
     markNotificationRead(id: string): Promise<HubState>
     getIngestKey(): Promise<string | null>
+    /** owner-only: rotate the workspace ingest key */
+    regenerateIngestKey(): Promise<string | null>
   }
 
   /* studio MCP */
   studio: {
     getStatus(): Promise<StudioConnection>
     connect(url?: string): Promise<StudioConnection>
+    /** connect over the real Roblox Studio mcp.bat stdio bridge */
+    connectStdio(): Promise<StudioConnection>
+    /** path of the local mcp.bat bridge + whether it exists */
+    bridgeInfo(): Promise<{ path: string; exists: boolean }>
     disconnect(): Promise<StudioConnection>
     /** list tools actually exposed by Studio */
     listTools(): Promise<string[]>
@@ -254,6 +260,8 @@ export interface NexusApi {
     detectScenes(projectId: string, assetId: string, threshold: number): Promise<VideoProject>
     updateProject(id: string, patch: Partial<VideoProject>): Promise<VideoProject>
     nlEdit(projectId: string, request: string, mode: 'deterministic' | 'agent'): Promise<{ ok: boolean; changed: boolean; applied: string[]; reason?: string }>
+    /** Fully autonomous: capture in Studio if needed, then edit per the request */
+    autodirect(projectId: string, request: string, useAgent: boolean): Promise<{ ok: boolean; changed: boolean; applied: string[]; reason?: string; captured?: { assetId: string; frames: number; durationSec: number } }>
     addClip(projectId: string, clip: { assetId: string; startSec: number; endSec: number; kind?: 'keep' | 'cut' | 'highlight'; zoom?: number }): Promise<VideoProject>
     importCaptions(projectId: string, srtPath: string): Promise<VideoProject>
     transcribeStatus(): Promise<{ available: boolean; engine: string | null }>
