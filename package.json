@@ -6,6 +6,8 @@
   "packageManager": "pnpm@12.15.0",
   "pnpm": {
     "onlyBuiltDependencies": [
+      "@embedded-postgres/windows-x64",
+      "embedded-postgres",
       "esbuild",
       "electron-winstaller",
       "better-sqlite3",
@@ -22,5 +24,8 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "package:win": "pnpm --filter @nexus/desktop package:win"
+  },
+  "devDependencies": {
+    "embedded-postgres": "18.4.0-beta.17"
   }
 }

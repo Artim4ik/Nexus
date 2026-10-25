@@ -186,6 +186,19 @@ const api: NexusApi = {
     onProgress: subscribe('knowledge:progress'),
     onMcp: subscribe('knowledge:mcp'),
   },
+
+  sync: {
+    status: () => ipcRenderer.invoke('sync:status'),
+    records: (recordType, projectId) => ipcRenderer.invoke('sync:records', recordType, projectId),
+    conflicts: () => ipcRenderer.invoke('sync:conflicts'),
+    resolve: (mutationId, strategy) => ipcRenderer.invoke('sync:resolve', mutationId, strategy),
+    enqueue: (input) => ipcRenderer.invoke('sync:enqueue', input),
+    pull: () => ipcRenderer.invoke('sync:pull'),
+    patches: () => ipcRenderer.invoke('sync:patches'),
+    patch: (patchId) => ipcRenderer.invoke('sync:patch', patchId),
+    notifications: () => ipcRenderer.invoke('sync:notifications'),
+    markRead: (id) => ipcRenderer.invoke('sync:markRead', id),
+  },
 }
 
 contextBridge.exposeInMainWorld('nexus', api)
@@ -194,6 +207,8 @@ contextBridge.exposeInMainWorld('nexusEvents', {
   onTaskChanged: subscribe<TaskRecord>('task:changed'),
   onStudioChanged: subscribe<StudioConnection>('studio:changed'),
   onNotification: subscribe<TeamNotification>('nexus:notification'),
+  onSyncEvent: subscribe<{ kind: string; payload?: Record<string, unknown> }>('sync:event'),
+  onSyncConflict: subscribe<unknown>('sync:conflict'),
 })
 
 export type { Comment }

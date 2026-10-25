@@ -134,3 +134,38 @@ export const telemetryEvents = sqliteTable(
   },
   (t) => [index('idx_tel_name').on(t.name), index('idx_tel_session').on(t.sessionId)],
 )
+
+/** Retry-safe mutation queue for hub sync (Priority 7: idempotent outbox). */
+export const outbox = sqliteTable('outbox', {
+  mutationId: text('mutation_id').primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  op: text('op').notNull().$type<'upsert' | 'delete'>(),
+  recordType: text('record_type').notNull(),
+  recordId: text('record_id').notNull(),
+  projectId: text('project_id'),
+  payload: json<unknown>('payload'),
+  baseVersion: integer('base_version').notNull().default(0),
+  status: text('status').notNull().$type<'pending' | 'sent' | 'conflict' | 'failed'>(),
+  attempts: integer('attempts').notNull().default(0),
+  lastError: text('last_error'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+})
+
+/** Local mirror of hub shared records (canonical state lives in the hub). */
+export const sharedCache = sqliteTable('shared_cache', {
+  workspaceId: text('workspace_id').notNull(),
+  recordType: text('record_type').notNull(),
+  recordId: text('record_id').notNull(),
+  projectId: text('project_id'),
+  version: integer('version').notNull(),
+  payload: json<unknown>('payload').notNull(),
+  updatedBy: text('updated_by'),
+  updatedAt: text('updated_at').notNull(),
+}, (t) => [index('pk_shared').on(t.workspaceId, t.recordType, t.recordId)])
+
+/** Sync bookkeeping (event cursors, ws state). */
+export const syncState = sqliteTable('sync_state', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+})

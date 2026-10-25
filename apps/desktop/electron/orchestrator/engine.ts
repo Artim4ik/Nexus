@@ -11,7 +11,7 @@ import type { AgentRegistry } from '../agents/registry.js'
 import { validateTaskGraph } from '@nexus/shared'
 import type { AgentEvent, TaskRecord, TaskStatus, SubagentRole } from '@nexus/shared'
 import { buildTaskPrompt, ROLE_SPECS } from './prompts.js'
-import { createWorktree, isGitRepo, worktreePath } from './worktree.js'
+import { createWorktree, gitToplevel, isGitRepo, worktreePath } from './worktree.js'
 import { tasks, taskEvents, agentLogs, settings } from '../db/schema.js'
 
 type TaskRow = typeof tasks.$inferSelect
@@ -56,6 +56,28 @@ export class Orchestrator extends EventEmitter {
       void this.logAgentEvent(payload.taskId, payload.ev)
       this.emit('agent-event', payload)
     })
+    void this.recoverInterruptedTasks()
+  }
+
+  /**
+   * Crash recovery: tasks found in 'running' at startup were executing when
+   * the app died — their agent processes are gone. Park them as 'failed'
+   * with an explicit reason (retry is the resume path); the persisted event
+   * log and agent output act as the checkpoint for post-mortem.
+   */
+  async recoverInterruptedTasks(): Promise<number> {
+    const all = await this.listTasks()
+    const stuck = all.filter((t) => t.status === 'running')
+    for (const task of stuck) {
+      await this.addEvent(task.id, 'status', 'app restarted while task was running — agent process lost, marked failed (retry to resume)')
+      await this.patchTask(task.id, {
+        status: 'failed',
+        errorText: 'NEXUS restarted while this task was running; the agent process was lost. Retry to re-run it.',
+        finishedAt: new Date().toISOString(),
+      })
+    }
+    if (stuck.length > 0) this.emit('recovered', { count: stuck.length })
+    return stuck.length
   }
 
   private get db() {
@@ -230,7 +252,10 @@ export class Orchestrator extends EventEmitter {
       const isRepo = await isGitRepo(cwd)
       if (isRepo) {
         try {
-          const wt = await createWorktree(cwd, task.id)
+          // task.cwd may BE a stale worktree (retry after crash) — worktrees
+          // always hang off the main repository top-level, never nested
+          const repoRoot = await gitToplevel(cwd)
+          const wt = await createWorktree(repoRoot, task.id)
           worktree = wt.path
           cwd = wt.path
           await this.addEvent(task.id, 'status', `isolated worktree ${wt.branch}`)

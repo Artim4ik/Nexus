@@ -1,34 +1,64 @@
 /**
  * Roblox Studio MCP client.
  *
- * Talks to Studio's built-in MCP server (Streamable HTTP on localhost).
- * Tool names can drift between Studio versions, so operations resolve
- * against the server's ACTUAL tool list with candidate fallbacks and fail
- * loudly (never guesses blindly at destructive operations).
+ * Two transports:
+ *  - stdio (DEFAULT): spawns the REAL Roblox Studio bridge via
+ *    `%LOCALAPPDATA%\Roblox\mcp.bat` (cmd.exe /c, JSON-RPC over stdio).
+ *  - legacy Streamable HTTP (any http://… argument), kept for custom bridges.
+ *
+ * Tool names drift between Studio versions, so operations resolve against
+ * the server's ACTUAL tool list (live-discovered first, legacy names as
+ * fallback) and arguments are adapted per real tool shape. Unknown
+ * operations fail loudly — never guessed.
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { StudioConnection } from '@nexus/shared'
+import { join } from 'node:path'
 
 export const DEFAULT_STUDIO_MCP_URL = 'http://127.0.0.1:43111/mcp'
 
-/** Operation → candidate Studio tool names, most preferred first. */
+/** Path of the real Studio MCP bridge (verified on this machine). */
+export function studioMcpBatPath(): string {
+  return join(process.env['LOCALAPPDATA'] ?? '', 'Roblox', 'mcp.bat')
+}
+
+/** Operation → candidate Studio tool names, most preferred first.
+ *  The first names in each list are the REAL tools of the live Studio MCP
+ *  bridge (discovered by probes on 2026-10-25); legacy names stay as
+ *  fallback for other bridges. */
 const TOOL_CANDIDATES = {
-  getHierarchy: ['get_hierarchy', 'get_data_model', 'list_children'],
-  getInstance: ['get_instance', 'get_instance_details', 'read_instance'],
-  getSource: ['get_script_source', 'read_script', 'get_instance_source'],
-  setSource: ['replace_script_source', 'set_script_source', 'edit_script'],
+  getHierarchy: ['search_game_tree', 'get_studio_state', 'list_roblox_studios', 'get_hierarchy', 'get_data_model', 'list_children'],
+  getInstance: ['inspect_instance', 'get_instance', 'get_instance_details', 'read_instance'],
+  getSource: ['script_read', 'get_script_source', 'read_script', 'get_instance_source'],
+  setSource: ['multi_edit', 'replace_script_source', 'set_script_source', 'edit_script'],
   setProperty: ['set_instance_properties', 'set_property', 'update_instance'],
-  createInstance: ['create_instance'],
+  createInstance: ['create_instance', 'insert_asset'],
   deleteInstance: ['delete_instance'],
 } as const
 
 export type StudioOperation = keyof typeof TOOL_CANDIDATES
 
+/** 'ServerScriptService.Main' → 'game.ServerScriptService.Main' (dot notation). */
+function toGamePath(path: string): string {
+  return path.startsWith('game.') ? path : `game.${path}`
+}
+
+/** script_read returns 'L12: code' lines — strip the prefixes for raw source. */
+function stripLineNumbers(text: string): string {
+  return text
+    .split('\n')
+    .map((l) => l.replace(/^L\d+:\s?/, ''))
+    .join('\n')
+}
+
 export class StudioMcpClient {
   private client: Client | null = null
   private tools: string[] = []
-  private url: string = DEFAULT_STUDIO_MCP_URL
+  private url: string | null = null
+  private transportKind: 'stdio' | 'http' | null = null
+  private studioId: string | undefined
   private lastError: string | undefined
 
   get connection(): StudioConnection {
@@ -40,17 +70,37 @@ export class StudioMcpClient {
     }
   }
 
-  async connect(url: string = DEFAULT_STUDIO_MCP_URL): Promise<StudioConnection> {
+  /**
+   * Connect. No argument (or anything non-http) → REAL Studio via stdio
+   * mcp.bat. An http://… argument selects the legacy Streamable HTTP branch.
+   */
+  async connect(target: string = 'stdio'): Promise<StudioConnection> {
     await this.disconnect()
-    this.url = url
+
+    let transport
+    if (target.startsWith('http')) {
+      this.url = target
+      this.transportKind = 'http'
+      transport = new StreamableHTTPClientTransport(new URL(target))
+    } else {
+      this.url = null
+      this.transportKind = 'stdio'
+      transport = new StdioClientTransport({
+        command: 'cmd.exe',
+        args: ['/c', studioMcpBatPath()],
+        stderr: 'pipe',
+      })
+    }
+
     const client = new Client({ name: 'nexus-desktop', version: '0.1.0' })
-    const transport = new StreamableHTTPClientTransport(new URL(url))
     try {
-      await client.connect(transport)
+      await client.connect(transport, { timeout: 25_000 })
       const list = await client.listTools()
       this.tools = (list.tools ?? []).map((t) => t.name)
       this.client = client
       this.lastError = undefined
+      console.log(`[studio-mcp] transport=${this.transportKind} tools(${this.tools.length}): ${this.tools.join(', ')}`)
+      await this.discoverStudioId()
     } catch (e) {
       this.lastError = String(e)
       try {
@@ -58,19 +108,42 @@ export class StudioMcpClient {
       } catch {
         /* already failed */
       }
-      throw new Error(
-        `Cannot connect to Roblox Studio MCP at ${url}. ` +
-          'Ensure Roblox Studio is running with the MCP server enabled ' +
-          '(File → Preferences → Studio → Enable MCP Server). Details: ' +
-          this.lastError,
-      )
+      const hint =
+        this.transportKind === 'stdio'
+          ? `Cannot connect to the Roblox Studio MCP bridge (stdio: ${studioMcpBatPath()}). ` +
+            'Ensure the bridge exists and Roblox Studio is running. Details: '
+          : `Cannot connect to Roblox Studio MCP at ${target}. ` +
+            'Ensure Roblox Studio is running with the MCP server enabled. Details: '
+      throw new Error(hint + this.lastError)
     }
     return this.connection
   }
 
+  /** Pick the first running Studio instance id when the bridge exposes one. */
+  private async discoverStudioId(): Promise<void> {
+    if (!this.tools.includes('list_roblox_studios')) return
+    try {
+      const res = await this.requireClient().callTool({ name: 'list_roblox_studios', arguments: {} })
+      const text = this.contentToText(res.content)
+      // bridge returns either JSON or human text; parse leniently
+      try {
+        const parsed = JSON.parse(text) as unknown
+        const arr = Array.isArray(parsed) ? parsed : ((parsed as { studios?: unknown[] }).studios ?? [])
+        const first = arr[0] as { id?: string; studio_id?: string } | undefined
+        this.studioId = first?.id ?? first?.studio_id
+      } catch {
+        const m = /"id"\s*:\s*"([^"]+)"/.exec(text) ?? /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(text)
+        this.studioId = m?.[1]
+      }
+      console.log(`[studio-mcp] studio_id=${this.studioId ?? '(not reported)'}`)
+    } catch {
+      this.studioId = undefined
+    }
+  }
+
   /**
    * Adopt an already-connected Client (used by tests that connect over an
-   * in-memory transport instead of HTTP).
+   * in-memory transport instead of stdio/http).
    */
   async adopt(client: Client): Promise<StudioConnection> {
     const list = await client.listTools()
@@ -90,6 +163,7 @@ export class StudioMcpClient {
     }
     this.client = null
     this.tools = []
+    this.studioId = undefined
     return this.connection
   }
 
@@ -110,6 +184,16 @@ export class StudioMcpClient {
     return this.client
   }
 
+  private contentToText(content: unknown): string {
+    if (Array.isArray(content)) {
+      return content
+        .filter((c) => (c as { type?: string }).type === 'text')
+        .map((c) => (c as { text?: string }).text ?? '')
+        .join('\n')
+    }
+    return ''
+  }
+
   async callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
     const client = this.requireClient()
     const result = await client.callTool({ name, arguments: args })
@@ -126,16 +210,34 @@ export class StudioMcpClient {
 
   async getHierarchy(path?: string): Promise<unknown> {
     const tool = this.resolveTool('getHierarchy')
+    if (tool === 'search_game_tree') {
+      return this.callTool(tool, {
+        datamodel_type: 'Edit',
+        head_limit: 200,
+        ...(path ? { search_term: path } : {}),
+      })
+    }
     return this.callTool(tool, path ? StudioMcpClient.pathArgs(path) : {})
   }
 
   async getInstance(path: string): Promise<unknown> {
     const tool = this.resolveTool('getInstance')
+    if (tool === 'inspect_instance') {
+      return this.callTool(tool, { path: toGamePath(path) })
+    }
     return this.callTool(tool, StudioMcpClient.pathArgs(path))
   }
 
   async getScriptSource(path: string): Promise<string | undefined> {
     const tool = this.resolveTool('getSource')
+    if (tool === 'script_read') {
+      const content = await this.callTool(tool, {
+        target_file: toGamePath(path),
+        studio_id: this.studioId,
+        should_read_entire_file: true,
+      })
+      return stripLineNumbers(this.contentToText(content))
+    }
     const content = (await this.callTool(tool, StudioMcpClient.pathArgs(path))) as
       | Array<{ type: string; text?: string }>
       | undefined
@@ -145,8 +247,24 @@ export class StudioMcpClient {
     return undefined
   }
 
-  async setScriptSource(path: string, source: string): Promise<void> {
+  /**
+   * Replace a script's whole source.
+   * Real bridge (multi_edit) replaces old→new; when the caller does not know
+   * the previous source, it is fetched first (the safe-edit pipeline always
+   * has a snapshot, but this keeps the client usable standalone).
+   */
+  async setScriptSource(path: string, source: string, oldSource?: string): Promise<void> {
     const tool = this.resolveTool('setSource')
+    if (tool === 'multi_edit') {
+      const previous = oldSource !== undefined ? oldSource : await this.getScriptSource(path).catch(() => '')
+      await this.callTool(tool, {
+        file_path: toGamePath(path),
+        datamodel_type: 'Edit',
+        studio_id: this.studioId,
+        edits: [{ old_string: previous ?? '', new_string: source }],
+      })
+      return
+    }
     await this.callTool(tool, { ...StudioMcpClient.pathArgs(path), source, newSource: source, content: source })
   }
 
@@ -162,6 +280,12 @@ export class StudioMcpClient {
 
   async createInstance(parent: string, className: string, name: string, properties: Record<string, unknown> = {}): Promise<void> {
     const tool = this.resolveTool('createInstance')
+    if (tool === 'insert_asset') {
+      throw new Error(
+        'The live Studio bridge exposes insert_asset (asset ids), not generic instance creation. ' +
+          'Use multi_edit (script creation) or execute_luau for structural changes.',
+      )
+    }
     await this.callTool(tool, { ...StudioMcpClient.pathArgs(parent), className, name, properties })
   }
 

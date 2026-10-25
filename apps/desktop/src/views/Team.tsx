@@ -73,6 +73,9 @@ export function TeamView() {
     <div className="grid grid-cols-2 gap-4 max-w-5xl">
       <Panel title={`Signed in — ${state.me?.user.displayName ?? ''}`} actions={<Button variant="ghost" onClick={() => void window.nexus.hub.logout().then(setState)}>Sign out</Button>}>
         <div className="flex flex-col gap-3">
+          {state.error && (
+            <div className="text-[12px] text-bad bg-bad/10 border border-bad/30 rounded-lg px-3 py-2">{state.error}</div>
+          )}
           <Field label="Active workspace">
             <select
               value={state.activeWorkspaceId ?? ''}
@@ -81,6 +84,13 @@ export function TeamView() {
               {state.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.role})</option>)}
             </select>
           </Field>
+          <div className="flex gap-2">
+            <Input placeholder="Invite code…" id="invite-code" className="flex-1" />
+            <Button onClick={() => {
+              const el = document.getElementById('invite-code') as HTMLInputElement | null
+              if (el?.value.trim()) void window.nexus.hub.acceptInvitation(el.value.trim()).then((s) => { el.value = ''; setState(s) })
+            }}>Join</Button>
+          </div>
           <div className="flex gap-2">
             <Input placeholder="New workspace name…" id="ws-name" />
             <Button onClick={() => {
@@ -145,6 +155,94 @@ export function TeamView() {
           )}
         </Panel>
       </div>
+      <div className="col-span-2">
+        <SharedWorkspaceData />
+      </div>
+    </div>
+  )
+}
+
+/** Shared records surface: tasks, patch reviews, version conflicts. */
+function SharedWorkspaceData() {
+  const [tasks, setTasks] = useState<Array<{ recordId: string; version: number; payload: Record<string, unknown>; updatedBy: string | null; updatedAt: string }>>([])
+  const [reports, setReports] = useState<Array<{ recordId: string; payload: Record<string, unknown> }>>([])
+  const [patches, setPatches] = useState<Array<Record<string, unknown>>>([])
+  const [conflicts, setConflicts] = useState<Array<{ mutationId: string; recordType: string; recordId: string }>>([])
+  const [patchDiff, setPatchDiff] = useState<{ id: string; diff: string } | null>(null)
+
+  const reload = () => {
+    void window.nexus.sync.records('agent_task').then(setTasks)
+    void window.nexus.sync.records('ai_report').then(setReports)
+    void window.nexus.sync.patches().then((p) => setPatches(p as never))
+    void window.nexus.sync.conflicts().then((c) => setConflicts(c as never))
+  }
+  useEffect(reload, [])
+  useEffect(() => {
+    const off = window.nexusEvents.onSyncEvent(() => reload())
+    return off
+  }, [])
+
+  return (
+    <div className="flex flex-col gap-4">
+      {conflicts.length > 0 && (
+        <Panel title={`Конфликты версий (${conflicts.length})`}>
+          <ul className="flex flex-col gap-2">
+            {conflicts.map((c) => (
+              <li key={c.mutationId} className="bg-bad/10 border border-bad/30 rounded-lg px-3 py-2 flex items-center gap-3 text-[13px]">
+                <span className="flex-1">{c.recordType} · {c.recordId.slice(0, 8)}… — обе стороны меняли запись</span>
+                <Button variant="ok" onClick={() => void window.nexus.sync.resolve(c.mutationId, 'theirs').then(reload)}>Чужое</Button>
+                <Button variant="primary" onClick={() => void window.nexus.sync.resolve(c.mutationId, 'mine').then(reload)}>Моё</Button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+      <div className="grid grid-cols-2 gap-4">
+        <Panel title={`Общие задачи (${tasks.length})`} actions={<Button variant="ghost" onClick={reload}>↻</Button>}>
+          {tasks.length === 0 ? <Empty icon="⌘" title="Нет общих задач" hint="Запусти сабагента — статусы появятся у напарника в реальном времени" /> : (
+            <ul className="flex flex-col gap-1.5 max-h-56 overflow-y-auto">
+              {tasks.map((t) => (
+                <li key={t.recordId} className="bg-panel2 rounded-lg px-3 py-1.5 text-[12px] flex items-center gap-2">
+                  <Badge tone={t.payload['status'] === 'done' ? 'ok' : t.payload['status'] === 'failed' ? 'bad' : 'accent'}>{String(t.payload['status'] ?? '?')}</Badge>
+                  <span className="flex-1 truncate">{String(t.payload['title'] ?? t.recordId.slice(0, 8))}</span>
+                  <span className="text-dim/60">v{t.version}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+        <Panel title={`Патчи на ревью (${patches.length})`} actions={<Button variant="ghost" onClick={reload}>↻</Button>}>
+          {patchDiff ? (
+            <div className="flex flex-col gap-2">
+              <pre className="font-mono text-[11px] bg-bg border border-edge rounded-lg p-2 max-h-40 overflow-auto whitespace-pre-wrap">{patchDiff.diff}</pre>
+              <Button variant="ghost" onClick={() => setPatchDiff(null)}>← к списку</Button>
+            </div>
+          ) : patches.length === 0 ? <Empty icon="❐" title="Нет патчей" hint="Диффы implementation-задач попадают сюда автоматически" /> : (
+            <ul className="flex flex-col gap-1.5 max-h-56 overflow-y-auto">
+              {patches.map((p) => (
+                <li key={String(p['id'])} className="bg-panel2 rounded-lg px-3 py-1.5 text-[12px] flex items-center gap-2">
+                  <Badge tone="warn">base {(String(p['baseCommitSha']) || '').slice(0, 7)}</Badge>
+                  <span className="flex-1 truncate">{String((p['repoIdentity'] as { name?: string } | undefined)?.name ?? 'repo')}</span>
+                  <span className="text-dim/60">{Array.isArray(p['manifest']) ? (p['manifest'] as unknown[]).length : 0} файлов</span>
+                  <Button variant="ghost" onClick={() => void window.nexus.sync.patch(String(p['id'])).then((d) => setPatchDiff({ id: String(p['id']), diff: String((d as { patch?: { diff?: string } })?.patch?.diff ?? '') }))}>diff</Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      </div>
+      {reports.length > 0 && (
+        <Panel title={`AI-отчёты (${reports.length})`}>
+          <ul className="flex flex-col gap-1.5">
+            {reports.slice(0, 6).map((r) => (
+              <li key={r.recordId} className="bg-panel2 rounded-lg px-3 py-1.5 text-[12px]">
+                <span className="font-medium">{String(r.payload['title'] ?? 'report')}</span>
+                <span className="text-dim"> — {String(r.payload['summary'] ?? '').slice(0, 140)}</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
     </div>
   )
 }

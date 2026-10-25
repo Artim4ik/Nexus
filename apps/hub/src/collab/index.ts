@@ -52,13 +52,22 @@ export function parseDocName(docName: string): { workspaceId: string | null; doc
 /** Workspace binding per loaded document instance (set in onLoadDocument). */
 const docWorkspaces = new WeakMap<Document, string>()
 
+/** Port the collab server actually bound (set by startCollab; 0 = ephemeral). */
+let lastCollabPort = 0
+
+/** Actual port of the last started collab server (for tests/harnesses). */
+export function getCollabPort(): number {
+  return lastCollabPort
+}
+
 /**
- * Start the collab server bound to HOST:COLLAB_PORT, persisting document
- * state through the provided query function.
+ * Start the collab server bound to HOST:COLLAB_PORT (or `portOverride` for
+ * tests), persisting document state through the provided query function.
  */
-export async function startCollab(query: PoolQueryFn): Promise<Server<CollabContext>> {
+export async function startCollab(query: PoolQueryFn, portOverride?: number): Promise<Server<CollabContext>> {
+  const port = portOverride ?? env.COLLAB_PORT
   const server = new Server<CollabContext>({
-    port: env.COLLAB_PORT,
+    port,
     address: env.HOST,
     async onAuthenticate({ token }) {
       const payload = verifyCollabToken(token)
@@ -91,6 +100,7 @@ export async function startCollab(query: PoolQueryFn): Promise<Server<CollabCont
   })
 
   await server.listen()
-  console.log(`[hub] collab websocket listening on ws://${env.HOST}:${env.COLLAB_PORT}`)
+  lastCollabPort = typeof port === 'number' && port > 0 ? port : (server.address as unknown as { port: number } | undefined)?.port ?? 0
+  console.log(`[hub] collab websocket listening on ws://${env.HOST}:${lastCollabPort}`)
   return server
 }

@@ -7,6 +7,9 @@ export default defineConfig({
     environment: 'node',
     testTimeout: 60_000,
     hookTimeout: 60_000,
+    // suites here spawn Electron instances, embedded postgres and agent CLI
+    // processes — parallel files contend for ports/profiles/CPU and flake
+    fileParallelism: false,
   },
   resolve: {
     alias: {

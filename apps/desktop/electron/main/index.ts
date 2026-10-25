@@ -22,6 +22,7 @@ import {
 } from '../video/ffmpeg.js'
 import { HubClient } from './hub-client.js'
 import { KnowledgeService } from './knowledge-service.js'
+import { SyncService, type HubSyncApi } from '../sync/sync-service.js'
 import { ingestLocal, localFunnel, localEventCounts, getGlossary, setGlossaryEntry, buildFocusPrompt } from './local-liveops.js'
 import { scanSkills, toggleSkill, readSkillBody, writeSkillBody, createSkill, type SkillItem } from './skills-manager.js'
 import type { NexusApi } from '../../shared/ipc.js'
@@ -36,6 +37,7 @@ let orchestrator: Orchestrator
 let knowledge: KnowledgeService | undefined
 let studio = new StudioMcpClient()
 let hubClient = new HubClient()
+let sync: SyncService | null = null
 let mainWindow: BrowserWindow | null = null
 
 const now = () => new Date().toISOString()
@@ -48,6 +50,61 @@ function readJsonColumn<T>(value: unknown, fallback: T): T {
 
 function broadcast(channel: string, payload: unknown): void {
   mainWindow?.webContents.send(channel, payload)
+}
+
+/**
+ * Publish a workspace-visible agent event to the hub (distributed
+ * notification flow, Priority 4). Fire-and-forget; dedup is server-side.
+ */
+function publishAgentEvent(kind: string, title: string, body: string, link?: string): void {
+  const ws = hubClient.getState().activeWorkspaceId
+  if (!ws || !hubClient.getState().loggedIn) return
+  void hubClient
+    .agentEvent(ws, { kind, title, body: body.slice(0, 2000), link, mutationId: randomUUID() })
+    .catch(() => undefined)
+}
+
+/** Mirror a local task into the shared workspace (upsert agent_task record). */
+function syncTaskRecord(task: TaskRecord): void {
+  if (!sync) return
+  // Privacy: never ship local filesystem paths or raw agent logs.
+  sync.enqueue({
+    recordType: 'agent_task',
+    recordId: task.id,
+    projectId: task.workspaceProjectId ?? null,
+    payload: {
+      title: task.title,
+      role: task.role,
+      status: task.status,
+      agentKind: task.agentKind ?? null,
+      needsApproval: task.needsApproval,
+      createdAt: task.createdAt,
+      startedAt: task.startedAt ?? null,
+      finishedAt: task.finishedAt ?? null,
+      resultSummary: (task.resultText ?? task.errorText ?? '').slice(0, 4000),
+      hasDiff: Boolean(task.diff),
+    },
+  })
+}
+
+/** Upload the diff of a finished implementation task as a reviewable patch. */
+async function publishPatchIfAny(task: TaskRecord): Promise<void> {
+  const ws = hubClient.getState().activeWorkspaceId
+  if (!ws || !task.diff || !task.cwd) return
+  const { createHash } = await import('node:crypto')
+  const files = [...task.diff.matchAll(/^diff --git a\/(\S+) b\/\S+$/gm)].map((m) => m[1] ?? '')
+  const manifest = files.map((path) => ({ path, additions: 0, deletions: 0 }))
+  const baseRes = await import('../agents/types.js').then((m) => m.execCapture('git', ['rev-parse', 'HEAD'], { cwd: task.cwd!, timeoutMs: 15_000 }))
+  const baseCommitSha = baseRes.stdout.trim() || '0'.repeat(40)
+  await hubClient.uploadPatch(ws, {
+    recordId: task.id,
+    repoIdentity: { name: task.cwd.split(/[\\/]/).pop() ?? 'project' },
+    baseCommitSha,
+    manifest,
+    diff: task.diff,
+    mutationId: createHash('sha256').update(task.diff).digest('hex').slice(0, 32),
+  }).catch(() => undefined)
+  // review-requested event rides the patch flow on the hub (patch.ready)
 }
 
 /* ---------------- IPC wiring ---------------- */
@@ -156,14 +213,27 @@ function registerIpc(): void {
   /* ----- hub ----- */
   ipcMain.handle('hub:getState', () => hubClient.getState())
   ipcMain.handle('hub:configure', (_e, cfg: { url: string; collabUrl: string }) => hubClient.configure(cfg))
-  ipcMain.handle('hub:register', (_e, email: string, password: string, displayName: string) => hubClient.register(email, password, displayName))
-  ipcMain.handle('hub:login', (_e, email: string, password: string) => hubClient.login(email, password))
-  ipcMain.handle('hub:logout', () => hubClient.logout())
+  const restartSync = async (state: unknown): Promise<unknown> => {
+    if (sync) {
+      const st = state as { loggedIn?: boolean; activeWorkspaceId?: string | null }
+      if (process.env['NEXUS_SYNC_DEBUG']) {
+        const { appendFileSync } = await import('node:fs')
+        appendFileSync(process.env['NEXUS_SYNC_DEBUG'], `restartSync loggedIn=${st.loggedIn} ws=${st.activeWorkspaceId}
+`)
+      }
+      if (st.loggedIn && st.activeWorkspaceId) sync.start()
+      else sync.stop()
+    }
+    return state
+  }
+  ipcMain.handle('hub:register', async (_e, email: string, password: string, displayName: string) => { const r = await restartSync(await hubClient.register(email, password, displayName)); if (process.env['NEXUS_SYNC_DEBUG']) (await import('node:fs')).appendFileSync(process.env['NEXUS_SYNC_DEBUG'], 'restartSync:register' + String.fromCharCode(10)); return r })
+  ipcMain.handle('hub:login', async (_e, email: string, password: string) => restartSync(await hubClient.login(email, password)))
+  ipcMain.handle('hub:logout', async () => { if (sync) sync.stop(); return hubClient.logout() })
   ipcMain.handle('hub:createWorkspace', (_e, name: string) => hubClient.createWorkspace(name))
-  ipcMain.handle('hub:setActiveWorkspace', (_e, id: string) => hubClient.setActiveWorkspace(id))
+  ipcMain.handle('hub:setActiveWorkspace', async (_e, id: string) => restartSync(await hubClient.setActiveWorkspace(id)))
   ipcMain.handle('hub:createInvitation', (_e, role: string) => hubClient.createInvitation(role))
-  ipcMain.handle('hub:acceptInvitation', (_e, code: string) => hubClient.acceptInvitation(code))
-  ipcMain.handle('hub:refresh', () => hubClient.refresh())
+  ipcMain.handle('hub:acceptInvitation', async (_e, code: string) => restartSync(await hubClient.acceptInvitation(code)))
+  ipcMain.handle('hub:refresh', async () => restartSync(await hubClient.refresh()))
   ipcMain.handle('hub:postActivity', (_e, kind: string, summary: string) => hubClient.postActivity(kind, summary))
   ipcMain.handle('hub:comments', (_e, targetId: string) => hubClient.comments(targetId))
   ipcMain.handle('hub:addComment', (_e, targetId: string, targetType: string, body: string) =>
@@ -384,11 +454,33 @@ function registerIpc(): void {
     await dbBundle.db.update(schema.videoProjects).set({ data: p, updatedAt: now() }).where(eq(schema.videoProjects.id, projectId))
     return p
   })
+  /** Shared video-project metadata (timeline structure; no media files). */
+  function syncVideoProject(project: VideoProject): void {
+    if (!sync) return
+    const prev = sync.cachedRecords('video_project').find((r) => r.recordId === `video-${project.id}`)
+    const revision = Number((prev?.payload as { revision?: number } | undefined)?.revision ?? 0) + 1
+    sync.enqueue({
+      recordType: 'video_project',
+      recordId: `video-${project.id}`,
+      projectId: project.id,
+      payload: {
+        revision,
+        name: project.name,
+        exportFormat: project.exportFormat,
+        scenes: project.scenes,
+        clips: project.clips.map((c) => ({ id: c.id, assetId: c.assetId, startSec: c.startSec, endSec: c.endSec, kind: c.kind, zoom: c.zoom, label: c.label ?? null })),
+        captionCount: project.captions.length,
+        clipCount: project.clips.length,
+      },
+    })
+  }
+
   ipcMain.handle('video:updateProject', async (_e, id: string, patch: Partial<VideoProject>) => {
     const [row] = await dbBundle.db.update(schema.videoProjects).set({ updatedAt: now() }).where(eq(schema.videoProjects.id, id)).returning()
     if (!row) throw new Error('video project not found')
     const project = { ...(row.data as VideoProject), ...patch, updatedAt: now() }
     await dbBundle.db.update(schema.videoProjects).set({ data: project }).where(eq(schema.videoProjects.id, id))
+    syncVideoProject(project)
     return project
   })
   ipcMain.handle('video:addClip', async (_e, projectId: string, clip: { assetId: string; startSec: number; endSec: number; kind?: 'keep' | 'cut' | 'highlight'; zoom?: number }) => {
@@ -423,6 +515,40 @@ function registerIpc(): void {
       writeFileSync(srtPath, cuesToSrt(project.captions))
     }
     return exportTimeline({ project, assets, captionsSrtPath: srtPath, outPath })
+  })
+
+  /* ----- multiplayer sync ----- */
+  ipcMain.handle('sync:status', () => ({
+    loggedIn: hubClient.getState().loggedIn,
+    workspaceId: hubClient.getState().activeWorkspaceId,
+    me: hubClient.getState().me?.user ?? null,
+    collab: hubClient.collabEndpoint(),
+  }))
+  ipcMain.handle('sync:records', (_e, recordType: string, projectId?: string) =>
+    sync?.cachedRecords(recordType, projectId) ?? [])
+  ipcMain.handle('sync:conflicts', () => sync?.conflicts() ?? [])
+  ipcMain.handle('sync:resolve', (_e, mutationId: string, strategy: 'theirs' | 'mine') => {
+    sync?.resolveConflict(mutationId, strategy)
+  })
+  ipcMain.handle('sync:enqueue', (_e, input: { recordType: string; recordId: string; projectId?: string | null; payload: Record<string, unknown> }) => {
+    if (!sync) return null
+    return sync.enqueue(input)
+  })
+  ipcMain.handle('sync:pull', () => sync?.pull())
+  ipcMain.handle('sync:patches', async () => {
+    const ws = hubClient.getState().activeWorkspaceId
+    if (!ws) return []
+    return hubClient.listPatches(ws)
+  })
+  ipcMain.handle('sync:patch', async (_e, patchId: string) => {
+    const ws = hubClient.getState().activeWorkspaceId
+    if (!ws) return null
+    return hubClient.getPatch(ws, patchId)
+  })
+  ipcMain.handle('sync:notifications', () => hubClient.getState().notifications)
+  ipcMain.handle('sync:markRead', async (_e, id: string) => {
+    await hubClient.markNotificationRead(id)
+    return hubClient.getState().notifications
   })
 
   /* ----- settings ----- */
@@ -477,8 +603,14 @@ function createWindow(): void {
   mainWindow.on('closed', () => (mainWindow = null))
 }
 
+// userData MUST be resolved before app 'ready': Chromium takes its profile
+// lock at startup, and a late setPath makes two launched instances share one
+// profile (second process silently attaches to the first's window).
+const NEXUS_USER_DATA = process.env['NEXUS_USER_DATA'] ?? app.getPath('userData')
+app.setPath('userData', NEXUS_USER_DATA)
+
 app.whenReady().then(async () => {
-  const userData = app.getPath('userData')
+  const userData = NEXUS_USER_DATA
   mkdirSync(userData, { recursive: true })
   dbBundle = openDatabase(join(userData, 'nexus.sqlite'))
   registry = new AgentRegistry()
@@ -489,11 +621,55 @@ app.whenReady().then(async () => {
   orchestrator = new Orchestrator({ dbBundle, registry, knowledge })
   knowledge.registerIpc(ipcMain)
   knowledge.start()
+  sync = new SyncService({
+    dbBundle,
+    api: () => (hubClient.getState().loggedIn ? (hubClient as unknown as HubSyncApi) : null),
+    activeWorkspace: () => hubClient.getState().activeWorkspaceId,
+  })
+  sync.on('event', (ev: { kind: string; payload?: Record<string, unknown> }) => broadcast('sync:event', ev))
+  sync.on('conflict', (c: unknown) => broadcast('sync:conflict', c))
+  sync.on('ws-state', (st: string) => broadcast('sync:ws-state', st))
+
+  // Pre-provisioned hub (tests / managed deployments): apply env config once,
+  // persisted so renderer views derive the right collab URL.
+  {
+    const envHub = process.env['NEXUS_HUB_URL']
+    if (envHub) {
+      const envCollab = process.env['NEXUS_COLLAB_URL']
+        ?? envHub.replace(/^http/, 'ws').replace(/:8787/, ':8788')
+      await hubClient.configure({ url: envHub, collabUrl: envCollab })
+      const persist = (key: string, value: string): void => {
+        void dbBundle.db
+          .insert(schema.settings)
+          .values({ key, value })
+          .onConflictDoUpdate({ target: schema.settings.key, set: { value } })
+          .catch(() => undefined)
+      }
+      persist('hub.url', envHub)
+      persist('hub.collabUrl', envCollab)
+    }
+  }
 
   registry.on('agent-event', (payload: { taskId: string; ev: { type: string } }) => {
     broadcast('agent:event', { nexusTaskId: payload.taskId, ...payload.ev })
   })
-  orchestrator.on('task-changed', (task: TaskRecord) => broadcast('task:changed', task))
+  orchestrator.on('task-changed', (task: TaskRecord) => {
+    broadcast('task:changed', task)
+    syncTaskRecord(task)
+  })
+  orchestrator.on('task-finished', async (p: { taskId: string; ok: boolean }) => {
+    const task = await orchestrator.getTask(p.taskId)
+    if (!task) return
+    publishAgentEvent(
+      p.ok ? 'agent.completed' : 'agent.failed',
+      p.ok ? `Задача выполнена: ${task.title}` : `Задача упала: ${task.title}`,
+      (task.resultText ?? task.errorText ?? '').slice(0, 1500),
+    )
+    if (p.ok && task.role === 'implementation' && task.diff) {
+      await publishPatchIfAny(task).catch(() => undefined)
+      publishAgentEvent('review.requested', `Патч готов к ревью: ${task.title}`, 'Реализация завершена в изолированном worktree; дифф загружен в общий воркспейс.')
+    }
+  })
   orchestrator.on('notify', (n: { kind: string; title: string; body: string }) => {
     broadcast('nexus:notification', n)
     if (Notification.isSupported()) new Notification({ title: n.title, body: n.body }).show()

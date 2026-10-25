@@ -17,23 +17,28 @@ export function SecondBrainView() {
 
   const [hub, setHub] = useState<HubState | null>(null)
   const [hubUrl, setHubUrl] = useState<string | null>(null)
+  const [collabUrl, setCollabUrl] = useState<string | null>(null)
   useEffect(() => {
     void window.nexus.hub.getState().then(setHub)
     void window.nexus.settings.get('hub.url').then(setHubUrl)
+    void window.nexus.settings.get('hub.collabUrl').then(setCollabUrl)
   }, [activeId])
 
   const collabHub = useMemo(() => {
     if (!hub?.loggedIn || !hub.me || !hub.activeWorkspaceId) return null
-    // REST url http://host:8787 → collab ws://host:8788 (stored by Team view)
-    const base = hubUrl && hubUrl.startsWith('http') ? hubUrl.replace(/^http/, 'ws').replace(/:8787/, ':8788') : 'ws://127.0.0.1:8788'
+    // explicit collab url wins (tests / non-default ports); else derive from
+    // the stored REST url (http://host:8787 → ws://host:8788)
+    const derived = hubUrl && hubUrl.startsWith('http')
+      ? hubUrl.replace(/^http/, 'ws').replace(/:8787/, ':8788')
+      : 'ws://127.0.0.1:8788'
     return {
       online: true,
-      collabUrl: base,
+      collabUrl: collabUrl ?? derived,
       token: hub.me.token,
       workspaceId: hub.activeWorkspaceId,
       userName: hub.me.user.displayName,
     }
-  }, [hub, hubUrl])
+  }, [hub, hubUrl, collabUrl])
 
   const active = docs.find((d) => d.id === activeId) ?? null
 
@@ -132,11 +137,13 @@ export function SecondBrainView() {
           <Empty icon="✦" title="Select or create a page" hint="Markdown with [[wikilinks]] and backlinks; real-time multiplayer when the hub is online" />
         ) : (
           <div className="flex flex-col gap-3">
-            <Input value={title} onChange={(e) => { setTitle(e.target.value); setDirty(true) }} className="!text-lg !bg-transparent !border-0 font-semibold" />
+            <Input id="doc-title" value={title} onChange={(e) => { setTitle(e.target.value); setDirty(true) }} className="!text-lg !bg-transparent !border-0 font-semibold" />
             {active.kind === 'document' && collabHub ? (
               <CollabEditor
                 key={active.id}
-                docId={active.id}
+                // Cross-machine doc identity: the slug of the title converges
+                // on both machines (local uuids never would).
+                docId={`doc:${active.title.trim().toLowerCase().replace(/\s+/g, '-').slice(0, 80) || active.id}`}
                 initialMarkdown={body}
                 hub={collabHub}
                 onLocalBackup={(text) => {
