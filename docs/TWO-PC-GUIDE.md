@@ -64,3 +64,17 @@ The hub exchanges **workspace content only** — tasks, patches, documents, comm
 | Invitation rejected (410) | Code expired/used — generate a new one |
 | Funnel empty | Telemetry key mismatch or game not published with the telemetry package |
 | Collab WS connects but no edits | Document name must be `ws:<workspaceId>:<docId>` (NEXUS constructs this automatically) |
+
+## Sharing project knowledge (Connected Folders)
+
+1. Both PCs sign in to the same Hub workspace (above).
+2. On PC A: Connected Folders → **Add folder…** → pick the project. It is indexed locally (read-only).
+3. Set **Visibility** per folder:
+   - *Local only* — nothing leaves PC A (default).
+   - *Shared metadata* — project-relative paths, file kinds, sizes, revisions.
+   - *Shared extracted knowledge* — plus symbols and knowledge entries that cite only shared folders.
+   - *Shared selected files* — currently behaves like extracted knowledge; full files are never uploaded.
+4. PC B sees the folder as "shared from <PC A>" within ~30 s (or on the next Hub event). PC B's agents can search the symbols and knowledge; asking for file contents returns "lives on <PC A>" — nothing is invented and nothing is read from PC B's disk.
+5. Setting the folder back to *Local only* withdraws it from PC B.
+
+Secrets and excluded files are never indexed, so they can never be shared. Verified with two clients against a real Hub on one machine (`knowledge-share.e2e.test.ts`); a real two-computer run over Tailscale has not been performed yet.

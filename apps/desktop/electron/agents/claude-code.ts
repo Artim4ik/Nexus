@@ -58,10 +58,11 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     onEvent: (ev: AgentEvent) => void,
   ): Promise<AgentRunHandle> {
     const args: string[] = ['-p']
+    // mcp__nexus = NEXUS knowledge tools (attached via --mcp-config in extraArgs); the server itself enforces workspace scope
     if (spec.sandbox === 'read-only') {
-      args.push('--allowedTools', 'Read Glob Grep LS WebFetch WebSearch')
+      args.push('--allowedTools', 'Read Glob Grep LS WebFetch WebSearch mcp__nexus')
     } else {
-      args.push('--allowedTools', 'Read Glob Grep LS WebFetch WebSearch Edit Write MultiEdit NotebookEdit Bash')
+      args.push('--allowedTools', 'Read Glob Grep LS WebFetch WebSearch Edit Write MultiEdit NotebookEdit Bash mcp__nexus')
     }
     if (spec.resumeSessionId) args.push('--resume', spec.resumeSessionId)
     if (spec.images.length > 0) args.push('--max-turns', '32')

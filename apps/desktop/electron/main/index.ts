@@ -22,6 +22,7 @@ import {
 } from '../video/ffmpeg.js'
 import { applyNlEdit, nlEditWithAgent } from '../video/nl-edit.js'
 import { HubClient } from './hub-client.js'
+import { KnowledgeService } from './knowledge-service.js'
 import { SyncService, type HubSyncApi } from '../sync/sync-service.js'
 import { ingestLocal, localFunnel, localEventCounts, getGlossary, setGlossaryEntry, buildFocusPrompt } from './local-liveops.js'
 import { scanSkills, toggleSkill, readSkillBody, writeSkillBody, createSkill, type SkillItem } from './skills-manager.js'
@@ -34,6 +35,7 @@ import { eq, desc, and, like } from 'drizzle-orm'
 let dbBundle: DbBundle
 let registry: AgentRegistry
 let orchestrator: Orchestrator
+let knowledge: KnowledgeService | undefined
 let studio = new StudioMcpClient()
 let hubClient = new HubClient()
 let sync: SyncService | null = null
@@ -672,7 +674,13 @@ app.whenReady().then(async () => {
   mkdirSync(userData, { recursive: true })
   dbBundle = openDatabase(join(userData, 'nexus.sqlite'))
   registry = new AgentRegistry()
-  orchestrator = new Orchestrator({ dbBundle, registry })
+  knowledge = new KnowledgeService(userData, join(__dirname, 'nexus-mcp.js'), () => hubClient.getState().activeWorkspaceId ?? 'local', broadcast, async (projectId) => {
+    const [row] = await dbBundle.db.select().from(schema.graphCache).where(eq(schema.graphCache.projectId, projectId))
+    return (row?.graph as CodeGraph | undefined) ?? null
+  })
+  orchestrator = new Orchestrator({ dbBundle, registry, knowledge })
+  knowledge.registerIpc(ipcMain)
+  knowledge.start()
   sync = new SyncService({
     dbBundle,
     api: () => (hubClient.getState().loggedIn ? (hubClient as unknown as HubSyncApi) : null),
@@ -681,6 +689,7 @@ app.whenReady().then(async () => {
   sync.on('event', (ev: { kind: string; payload?: Record<string, unknown> }) => broadcast('sync:event', ev))
   sync.on('conflict', (c: unknown) => broadcast('sync:conflict', c))
   sync.on('ws-state', (st: string) => broadcast('sync:ws-state', st))
+  knowledge.attachSync(sync, () => hubClient.getState().loggedIn)
 
   // Pre-provisioned hub (tests / managed deployments): apply env config once,
   // persisted so renderer views derive the right collab URL.
@@ -738,5 +747,13 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
+})
+let quitting = false
+app.on('before-quit', (e) => {
+  if (quitting || !knowledge) return
+  // stop watchers + MCP child before the process exits so nothing is leaked
+  e.preventDefault()
+  quitting = true
+  void knowledge.stop().finally(() => app.quit())
 })
 app.on('quit', () => dbBundle?.close())

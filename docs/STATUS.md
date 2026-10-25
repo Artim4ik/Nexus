@@ -53,3 +53,24 @@ Hub includes unit checks, REST integration using embedded PostgreSQL, and two-cl
 ## Build artifacts
 
 `apps/desktop/release/NEXUS-Setup-0.1.0-x64.exe` and `apps/desktop/out/main/index.js` exist on disk. GUI E2E launches the existing `out/` app; the commands above do not rebuild or verify the installer. No fresh packaging, code-signing or installer smoke claim is made.
+
+## Knowledge index, NEXUS MCP, Graphify, prompt registry, sharing (branch `feature/knowledge-mcp`, 2026-10-25)
+
+| Suite | Result | Notes |
+|---|---|---|
+| `knowledge-mcp.test.ts` — index, watcher, restart, real stdio MCP, HTTP auth | **5/5** | secrets/traversal refused, unavailable files not invented, workspace isolation |
+| `knowledge-app.e2e.test.ts` — built app: add folder via UI, search, source preview, internal MCP ready, restart, Graphify → Visual Brain combined | **3/3** | 3/3 repeated runs under load after queue fix |
+| `mcp-clients.e2e.test.ts` — Claude Code + Codex `mcp add/get/remove` in isolated homes | **2/2** (+1 opt-in) | opt-in: two real Claude Code conversations share knowledge — passed |
+| `graphify.test.ts` — real graphifyy 0.9.95 runtime | **6/6** (+1 opt-in) | opt-in: fresh Claude Code answers a dependency question from graph data — passed |
+| `knowledge-classes.test.ts` — prompt registry, classes, dedup, stale citations, agent memory, MCP prompts, DOCX | **5/5** | |
+| `knowledge-share.e2e.test.ts` — two clients, real embedded-PG Hub | **3/3** | policy-gated; no absolute paths/contents cross; withdraw works |
+| `packaged.e2e.test.ts` — `release/win-unpacked/NEXUS.exe` | **2/2** | asar-hosted MCP ready; bundled MCP via node mode |
+| Hub suite after adding record types | **39/39** | |
+
+Full desktop run on the branch: 86 passed, 2 failed, 2 skipped. The 2 failures are outside this work: `studio-stdio` (live Studio was in Play mode: "Edit datamodel is not available in Play mode") and `video-nl` "non-JSON agent answer" (already failing on `main` at `96d910b`; touches only `video/nl-edit` + `ScriptAdapter`).
+
+Installer: `apps/desktop/release/NEXUS-Setup-0.1.0-x64.exe` (155 MB, unsigned, default icon) built from this branch.
+
+Bug fixed in shared code: `SyncService.pull()` never removed records deleted on the Hub (snapshot did not prune; cursor skipped the `record.deleted` events). Now prunes from the complete snapshot.
+
+Not implemented / not verified: PDF text extraction (metadata only), local embeddings, shared Graphify snapshots, `shared-files` policy (behaves as shared-knowledge), execution-graph UI, task/artifact/patch-review MCP tools, Phases 8–10 (AI-first modules, AI video editor, Studio/LiveOps graph workflow — active area of the other session), real two-computer manual test (automated two-client only).

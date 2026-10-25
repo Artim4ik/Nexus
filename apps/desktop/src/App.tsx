@@ -10,16 +10,18 @@ import { SecondBrainView } from './views/SecondBrain'
 import { TeamView } from './views/Team'
 import { IntegrationsView } from './views/Integrations'
 import { SettingsView } from './views/Settings'
+import { ConnectedFoldersView } from './views/ConnectedFolders'
 import { StatusDot } from './components/ui'
 
 export type ViewId =
   | 'dashboard' | 'command' | 'projects' | 'liveops' | 'brain'
-  | 'uigen' | 'video' | 'brain2' | 'team' | 'integrations' | 'settings'
+  | 'uigen' | 'video' | 'brain2' | 'team' | 'integrations' | 'settings' | 'knowledge'
 
 const SECTIONS: Array<{ id: ViewId; label: string; icon: string; group: string }> = [
   { id: 'dashboard', label: 'Dashboard', icon: '◈', group: 'Overview' },
   { id: 'command', label: 'AI Command Center', icon: '⌘', group: 'AI' },
   { id: 'projects', label: 'Projects', icon: '❖', group: 'AI' },
+  { id: 'knowledge', label: 'Connected Folders', icon: '▤', group: 'AI' },
   { id: 'liveops', label: 'Roblox LiveOps', icon: '◭', group: 'Roblox' },
   { id: 'brain', label: 'Visual Brain', icon: '✳', group: 'Roblox' },
   { id: 'uigen', label: 'UI Generator', icon: '▣', group: 'Roblox' },
@@ -135,6 +137,7 @@ export default function App() {
           {view === 'dashboard' && <DashboardView onNavigate={setView} />}
           {view === 'command' && <CommandCenterView />}
           {view === 'projects' && <ProjectsView />}
+          {view === 'knowledge' && <ConnectedFoldersView />}
           {view === 'liveops' && <LiveOpsView />}
           {view === 'brain' && <VisualBrainView />}
           {view === 'uigen' && <UiGenView />}

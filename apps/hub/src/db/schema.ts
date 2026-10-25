@@ -161,6 +161,9 @@ export const SHARED_RECORD_TYPES = [
   'video_project',
   'patch',
   'review',
+  // NEXUS knowledge index: per-folder metadata/symbols and curated knowledge entries (see desktop knowledge/share.ts)
+  'folder_index',
+  'knowledge_entry',
 ] as const
 
 export type SharedRecordType = (typeof SHARED_RECORD_TYPES)[number]

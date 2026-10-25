@@ -379,6 +379,12 @@ export class SyncService extends EventEmitter {
     try {
       const res = await api.getRecords(ws)
       for (const rec of res.records) this.applyRecord(ws, rec)
+      // The snapshot is complete and the hub hard-deletes, so anything cached but absent was deleted.
+      // Required: the cursor jumps past those record.deleted events below, so replay alone would miss them.
+      const live = new Set(res.records.map((r) => `${r.recordType}\u0000${r.recordId}`))
+      for (const row of this.db.select().from(sharedCache).where(eq(sharedCache.workspaceId, ws)).all()) {
+        if (!live.has(`${row.recordType}\u0000${row.recordId}`)) this.removeRecord(ws, row.recordType, row.recordId)
+      }
       if (res.cursor > this.cursor()) this.setCursor(res.cursor)
       this.emit('pulled', { count: res.records.length })
       await this.replayEvents()
