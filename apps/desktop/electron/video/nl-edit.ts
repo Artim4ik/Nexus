@@ -192,6 +192,61 @@ const AgentClip = z.object({
 })
 const AgentClips = z.array(AgentClip).min(1).max(200)
 
+/**
+ * Agents wrap clip arrays in many dialects: bare arrays, {"clips": [...]},
+ * {"timeline": [...]}, markdown fences, trailing commas, prose around all of
+ * it. Normalize to a strict clip array or refuse — never half-apply.
+ */
+export function extractAgentClips(text: string): unknown[] | null {
+  const candidates: string[] = []
+  const direct = extractJsonArray(text)
+  if (direct) candidates.push(direct)
+  // object wrapper: first balanced object, then read clips/timeline/clipList
+  const objStart = text.indexOf('{')
+  if (objStart !== -1) {
+    let depth = 0
+    let inStr = false
+    let esc = false
+    for (let i = objStart; i < text.length; i++) {
+      const ch = text[i]!
+      if (esc) { esc = false; continue }
+      if (ch === '\\') { esc = true; continue }
+      if (ch === '"') inStr = !inStr
+      if (inStr) continue
+      if (ch === '{') depth++
+      if (ch === '}') {
+        depth--
+        if (depth === 0) {
+          candidates.push(text.slice(objStart, i + 1))
+          break
+        }
+      }
+    }
+  }
+  for (const cand of candidates) {
+    try {
+      let parsed: unknown = JSON.parse(cand)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const obj = parsed as Record<string, unknown>
+        parsed = obj['clips'] ?? obj['timeline'] ?? obj['clipList'] ?? obj['result']
+      }
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed
+    } catch {
+      // trailing commas are the most common agent slip — try once more
+      try {
+        const fixed = cand.replace(/,\s*([\]}])/g, '$1')
+        let parsed: unknown = JSON.parse(fixed)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          const obj = parsed as Record<string, unknown>
+          parsed = obj['clips'] ?? obj['timeline'] ?? obj['clipList'] ?? obj['result']
+        }
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed
+      } catch { /* next candidate */ }
+    }
+  }
+  return null
+}
+
 /** Extract the first balanced top-level JSON array from free text. */
 export function extractJsonArray(text: string): string | null {
   const start = text.indexOf('[')
@@ -285,25 +340,19 @@ export async function nlEditWithAgent(input: {
     return { ok: false, changed: false, reason: `агент не вернул таймлайн: ${failure ?? 'нет данных'}`, applied: [], project }
   }
 
-  const json = extractJsonArray(resultText)
-  if (!json) {
+  const rawClips = extractAgentClips(resultText)
+  if (!rawClips) {
     // keep a snippet of the raw answer — refusals must carry the agent's own
     // words (e.g. session limits) so the user sees WHY, not just that it failed
     const snippet = resultText.trim().slice(0, 160)
-    return { ok: false, changed: false, reason: `в ответе агента нет JSON-массива клипов — правка не применена (ответ агента: "${snippet}")`, applied: [], project }
+    return { ok: false, changed: false, reason: `в ответе агента нет распознаваемого JSON с клипами — правка не применена (ответ агента: "${snippet}")`, applied: [], project }
   }
 
-  let parsed: z.infer<typeof AgentClips>
-  try {
-    const raw: unknown = JSON.parse(json)
-    const check = AgentClips.safeParse(raw)
-    if (!check.success) {
-      return { ok: false, changed: false, reason: `JSON агента не соответствует схеме: ${check.error.issues[0]?.message ?? 'unknown'}`, applied: [], project }
-    }
-    parsed = check.data
-  } catch {
-    return { ok: false, changed: false, reason: 'JSON агента не распарсился — правка не применена', applied: [], project }
+  const check = AgentClips.safeParse(rawClips)
+  if (!check.success) {
+    return { ok: false, changed: false, reason: `JSON агента не соответствует схеме: ${check.error.issues[0]?.message ?? 'unknown'} — правка не применена`, applied: [], project }
   }
+  const parsed = check.data
 
   for (const clip of parsed) {
     const asset = assets.get(clip.assetId)

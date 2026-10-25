@@ -7,7 +7,7 @@ import { describe, expect, it, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { applyNlEdit, nlEditWithAgent, extractJsonArray } from '../electron/video/nl-edit.js'
+import { applyNlEdit, nlEditWithAgent, extractJsonArray, extractAgentClips } from '../electron/video/nl-edit.js'
 import { ScriptAdapter } from '../electron/agents/script-adapter.js'
 import type { TimelineClip, VideoAsset, VideoProject } from '@nexus/shared'
 
@@ -67,6 +67,40 @@ describe('extractJsonArray', () => {
   })
   it('returns null without an array', () => {
     expect(extractJsonArray('no brackets here')).toBeNull()
+  })
+})
+
+describe('extractAgentClips — real-world agent dialects', () => {
+  const CLIPS = [{ assetId: 'a1', startSec: 0, endSec: 5, kind: 'highlight', zoom: 1.5 }]
+
+  it('bare array survives', () => {
+    expect(extractAgentClips(JSON.stringify(CLIPS))).toEqual(CLIPS)
+  })
+
+  it('object wrapper {"clips": [...]} unwraps', () => {
+    expect(extractAgentClips('Here: ' + JSON.stringify({ clips: CLIPS }))).toEqual(CLIPS)
+  })
+
+  it('{"timeline": [...]} unwraps', () => {
+    expect(extractAgentClips(JSON.stringify({ timeline: CLIPS }))).toEqual(CLIPS)
+  })
+
+  it('markdown fences + prose around the array', () => {
+    expect(extractAgentClips('```json\n' + JSON.stringify(CLIPS) + '\n``` — готово!')).toEqual(CLIPS)
+  })
+
+  it('trailing commas (the classic agent slip) are repaired', () => {
+    const sloppy = '[{ "assetId": "a1", "startSec": 0, "endSec": 5, "kind": "highlight", "zoom": 1.5, },]'
+    expect(extractAgentClips(sloppy)).toHaveLength(1)
+  })
+
+  it('{"clips": ...} with trailing commas inside', () => {
+    const sloppy = '{ "clips": [{ "assetId": "a1", "startSec": 0, "endSec": 5, },], "note": "x" }'
+    expect(extractAgentClips(sloppy)).toHaveLength(1)
+  })
+
+  it('no JSON at all → null', () => {
+    expect(extractAgentClips('I trimmed the video for you!')).toBeNull()
   })
 })
 

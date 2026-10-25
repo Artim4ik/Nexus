@@ -20,6 +20,7 @@ import {
   resolveVideoBinaries, videoBinaryInfo, probeAsset, detectSceneCuts, cutsToScenes,
   parseSrt, exportTimeline, transcribeStatus,
 } from '../video/ffmpeg.js'
+import { autoDirectVideo, studioCaptureFromClient } from '../video/autodirector.js'
 import { applyNlEdit, nlEditWithAgent } from '../video/nl-edit.js'
 import { HubClient } from './hub-client.js'
 import { SyncService, type HubSyncApi } from '../sync/sync-service.js'
@@ -239,6 +240,11 @@ function registerIpc(): void {
     hubClient.addComment(targetId, targetType as 'document' | 'task' | 'investigation' | 'patch', body))
   ipcMain.handle('hub:markNotificationRead', (_e, id: string) => hubClient.markNotificationRead(id))
   ipcMain.handle('hub:getIngestKey', () => hubClient.getIngestKey())
+  ipcMain.handle('hub:regenerateIngestKey', async () => {
+    const st = hubClient.getState()
+    if (!st.loggedIn || !st.activeWorkspaceId) return null
+    return hubClient.regenerateIngestKey(st.activeWorkspaceId)
+  })
 
   /* ----- studio ----- */
   ipcMain.handle('studio:getStatus', () => studio.connection)
@@ -253,6 +259,22 @@ function registerIpc(): void {
     }
   })
   ipcMain.handle('studio:disconnect', () => studio.disconnect())
+  ipcMain.handle('studio:connectStdio', async () => {
+    try {
+      return await studio.connect('stdio')
+    } catch (e) {
+      const conn = studio.connection
+      conn.state = 'error'
+      conn.lastError = String(e)
+      return conn
+    }
+  })
+  ipcMain.handle('studio:bridgeInfo', async () => {
+    const { studioMcpBatPath } = await import('../mcp/studio-client.js')
+    const { existsSync } = await import('node:fs')
+    const path = studioMcpBatPath()
+    return { path, exists: existsSync(path) }
+  })
   ipcMain.handle('studio:listTools', () => studio.connection.tools)
   ipcMain.handle('studio:getHierarchy', (_e, path?: string) => studio.getHierarchy(path))
   ipcMain.handle('studio:getInstance', (_e, path: string) => studio.getInstance(path))
@@ -550,6 +572,97 @@ function registerIpc(): void {
       return { ok: false, changed: false, applied: [], reason: `Монтаж не выполнен: ${String(e)}` }
     }
   })
+  ipcMain.handle('video:autodirect', async (_e, projectId: string, request: string, useAgent: boolean): ReturnType<NexusApi['video']['autodirect']> => {
+    if (typeof projectId !== 'string' || typeof request !== 'string' || !request.trim()) {
+      return { ok: false, changed: false, applied: [], reason: 'Некорректный запрос' }
+    }
+    try {
+      const [row] = await dbBundle.db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId))
+      if (!row) return { ok: false, changed: false, applied: [], reason: 'Видеопроект не найден' }
+      const project = row.data as VideoProject
+      const assets = new Map(await videoAssetMap(projectId))
+
+      // Live Studio capture (stdio bridge), connected lazily and only once:
+      // repeated connect attempts are expensive and Studio may be closed.
+      let capture = null
+      try {
+        if (studio.connection.state !== 'connected') await studio.connect()
+        if (studio.connection.state === 'connected') {
+          // studio-client exposes the raw MCP client privately; narrow via any
+          const raw = (studio as unknown as { requireClient(): { listTools(): Promise<{ tools: Array<{ name: string }> }>; callTool(name: string, args: Record<string, unknown>): Promise<unknown> } }).requireClient()
+          capture = studioCaptureFromClient({
+            listTools: async () => (await raw.listTools()).tools.map((t) => t.name),
+            callTool: raw.callTool,
+          })
+        }
+      } catch {
+        capture = null // filming unavailable; pipeline may still use existing footage
+      }
+
+      // agent CLI for the AI-editing stage
+      let agent = undefined
+      if (useAgent) {
+        const discovered = (await registry.discoverCached()).find((d) => d.installed && (d.kind === 'claude-code' || d.kind === 'codex'))
+        if (discovered) {
+          agent = {
+            async run(taskId: string, spec: { prompt: string; cwd: string; images?: string[]; timeoutMs?: number; extraArgs?: string[]; sandbox?: 'read-only' | 'workspace-write' }, onEvent: (ev: AgentEvent) => void) {
+              const listener = (payload: { taskId: string; ev: AgentEvent }): void => {
+                if (payload.taskId !== taskId) return
+                onEvent(payload.ev)
+                if (payload.ev.type === 'finished') registry.off('agent-event', listener)
+              }
+              registry.on('agent-event', listener)
+              try {
+                const handle = await registry.run(discovered.kind, taskId, {
+                  ...spec, images: spec.images ?? [], timeoutMs: spec.timeoutMs ?? 180_000,
+                  extraArgs: spec.extraArgs ?? [], sandbox: spec.sandbox ?? 'read-only',
+                })
+                return { taskId, async cancel() { registry.off('agent-event', listener); await handle.cancel() } }
+              } catch (e) {
+                registry.off('agent-event', listener)
+                throw e
+              }
+            },
+          }
+        }
+      }
+
+      const userData = app.getPath('userData')
+      const work = {
+        framesDir: join(userData, 'videos', projectId, 'frames'),
+        outDir: join(userData, 'videos', projectId),
+        ffmpegBin: videoBinaryInfo().ffmpeg,
+        ffprobeBin: videoBinaryInfo().ffprobe,
+        encoder: videoBinaryInfo().encoder,
+      }
+
+      const result = await autoDirectVideo({ request, project, assets, capture, work, agent })
+      if (!result.ok) return { ok: false, changed: false, applied: result.applied, reason: result.reason }
+
+      // persist: project + any newly filmed assets
+      const updatedAt = now()
+      const updated = { ...result.project, updatedAt }
+      await dbBundle.db.update(schema.videoProjects).set({ data: updated, updatedAt }).where(eq(schema.videoProjects.id, projectId))
+      if (result.newAssets && result.newAssets.length > 0) {
+        const key = `video.assets.${projectId}`
+        const [existing] = await dbBundle.db.select().from(schema.settings).where(eq(schema.settings.key, key))
+        const map = existing ? (JSON.parse(existing.value) as Record<string, unknown>) : {}
+        for (const a of result.newAssets) {
+          map[a.id] = { path: a.path, durationSec: a.durationSec, width: a.width, height: a.height, fps: a.fps, hasAudio: a.hasAudio }
+        }
+        await dbBundle.db.insert(schema.settings).values({ key, value: JSON.stringify(map) })
+          .onConflictDoUpdate({ target: schema.settings.key, set: { value: JSON.stringify(map) } })
+      }
+      syncVideoProject(updated)
+      return {
+        ok: true, changed: true, applied: result.applied,
+        captured: result.captured ? { assetId: result.captured.assetId, frames: result.captured.frames, durationSec: result.captured.durationSec } : undefined,
+      }
+    } catch (e) {
+      return { ok: false, changed: false, applied: [], reason: `Автосъёмка не выполнена: ${String(e)}` }
+    }
+  })
+
   ipcMain.handle('video:importCaptions', async (_e, projectId: string, srtPath: string) => {
     const { readFileSync } = await import('node:fs')
     const cues = parseSrt(readFileSync(srtPath, 'utf8'))

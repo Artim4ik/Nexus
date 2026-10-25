@@ -9,11 +9,13 @@ export function IntegrationsView() {
   const [snapshots, setSnapshots] = useState<SnapshotRecord[]>([])
   const [url, setUrl] = useState('http://127.0.0.1:43111/mcp')
   const [busy, setBusy] = useState(false)
+  const [bridge, setBridge] = useState<{ path: string; exists: boolean } | null>(null)
 
   const reload = () => {
     void window.nexus.agents.discover().then(setAgents)
     void window.nexus.studio.getStatus().then(setStudio)
     void window.nexus.studio.listSnapshots().then((s) => setSnapshots(s as never))
+    void window.nexus.studio.bridgeInfo().then(setBridge)
   }
   useEffect(reload, [])
 
@@ -56,15 +58,39 @@ export function IntegrationsView() {
 
       <Panel title="Roblox Studio MCP">
         <div className="flex flex-col gap-3">
-          <div className="flex gap-2 items-center">
-            <Input value={url} onChange={(e) => setUrl(e.target.value)} className="flex-1 font-mono !text-[12px]" />
-            <Button variant="primary" onClick={() => void connect()} disabled={busy}>{busy ? <Spinner /> : 'Connect'}</Button>
-            {studio?.state === 'connected' && <Button onClick={() => void window.nexus.studio.disconnect().then(setStudio)}>Disconnect</Button>}
+          {/* primary: the real stdio bridge */}
+          <div className="flex gap-2 items-center flex-wrap">
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                try { setStudio(await window.nexus.studio.connectStdio()) } finally { setBusy(false) }
+              }}
+            >
+              {busy ? <Spinner /> : 'Подключить Studio (мост Roblox)'}
+            </Button>
+            {bridge && (
+              <span className="text-[11px] text-dim font-mono truncate max-w-[340px]" title={bridge.path}>
+                мост: {bridge.path} {bridge.exists ? '✓' : '(файл не найден — запусти Studio с включённым MCP)'}
+              </span>
+            )}
+            {studio?.transport && <Badge tone="accent">{studio.transport}</Badge>}
           </div>
+          <details className="text-[12px] text-dim">
+            <summary className="cursor-pointer hover:text-text">Альтернатива: HTTP-адрес MCP-сервера</summary>
+            <div className="flex gap-2 items-center mt-2">
+              <Input value={url} onChange={(e) => setUrl(e.target.value)} className="flex-1 font-mono !text-[12px]" />
+              <Button onClick={() => void connect()} disabled={busy}>{busy ? <Spinner /> : 'Connect'}</Button>
+            </div>
+          </details>
+          {studio?.state === 'connected' && (
+            <div><Button onClick={() => void window.nexus.studio.disconnect().then(setStudio)}>Отключить</Button></div>
+          )}
           {studio && (
             <div className="flex flex-col gap-1.5 text-[12px] text-dim">
               <div>State: <Badge tone={studio.state === 'connected' ? 'ok' : studio.state === 'error' ? 'bad' : 'dim'}>{studio.state}</Badge></div>
-              {studio.lastError && <div className="text-bad/80 text-[11px]">{studio.lastError.slice(0, 220)}</div>}
+              {studio.lastError && <div className="text-bad/80 text-[11px]">{studio.lastError.slice(0, 260)}</div>}
               {studio.tools.length > 0 && (
                 <div className="flex flex-wrap gap-1 mt-1">
                   {studio.tools.map((t) => <Badge key={t}>{t}</Badge>)}
@@ -73,8 +99,8 @@ export function IntegrationsView() {
             </div>
           )}
           <p className="text-[11px] text-dim">
-            Enable in Studio: File → Preferences → Studio → Extensions → MCP Server, then Connect.
-            All edits go through the safety pipeline: snapshot → classification → human approval → apply → rollback available.
+            Studio: File → Bisector/Extensions → включи MCP-мост, Studio должен быть запущен.
+            Все правки идут через safety-конвейер: снапшот → классификация → одобрение → применение → откат.
           </p>
         </div>
       </Panel>
