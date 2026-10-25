@@ -26,6 +26,21 @@ export async function isGitRepo(root: string): Promise<boolean> {
   return !res.failed && res.stdout.trim() === 'true'
 }
 
+/**
+ * Resolve the MAIN repository for a cwd. Task cwd may itself be a previously
+ * created worktree (retry after crash): `--show-toplevel` of a linked
+ * worktree is the worktree, but `--git-common-dir` always points at the main
+ * repo's .git — its dirname is the main checkout.
+ */
+export async function gitToplevel(cwd: string): Promise<string> {
+  const res = await execCapture('git', ['rev-parse', '--git-common-dir'], { cwd, timeoutMs: 10_000 })
+  const common = res.stdout.trim()
+  if (res.failed || !common) return cwd
+  const { isAbsolute, resolve, dirname } = await import('node:path')
+  const abs = isAbsolute(common) ? common : resolve(cwd, common)
+  return dirname(abs)
+}
+
 export async function createWorktree(root: string, taskId: string): Promise<WorktreeInfo> {
   const branch = `nexus/task-${taskId}`
   const path = worktreePath(root, taskId)
@@ -35,7 +50,17 @@ export async function createWorktree(root: string, taskId: string): Promise<Work
     { cwd: root, timeoutMs: 60_000 },
   )
   if (res.failed) {
-    throw new Error(`git worktree add failed: ${res.stderr.trim() || res.stdout.trim()}`)
+    // Recovery path (crash retry / task retry): the branch or worktree from
+    // the previous run may still exist and hold the branch checked out.
+    // Prune stale registrations, force the branch back to HEAD, re-check out.
+    console.log(`[worktree] recovery for ${branch}: initial add failed, resetting stale worktree`)
+    await execCapture('git', ['worktree', 'remove', '--force', path], { cwd: root, timeoutMs: 60_000 })
+    await execCapture('git', ['worktree', 'prune'], { cwd: root, timeoutMs: 15_000 })
+    await execCapture('git', ['branch', '-f', branch, 'HEAD'], { cwd: root, timeoutMs: 15_000 })
+    const retry = await execCapture('git', ['worktree', 'add', path, branch], { cwd: root, timeoutMs: 60_000 })
+    if (retry.failed) {
+      throw new Error(`git worktree add failed: ${retry.stderr.trim() || retry.stdout.trim()}`)
+    }
   }
   return { taskId, branch, path }
 }
