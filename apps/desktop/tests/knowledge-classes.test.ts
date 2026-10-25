@@ -10,6 +10,7 @@ import { KnowledgeStore } from '../electron/knowledge/store'
 import { FolderIndexer } from '../electron/knowledge/indexer'
 import { PromptRegistry } from '../electron/knowledge/prompt-registry'
 import { docxToText } from '../electron/knowledge/docx'
+import { isExcludedRelPath } from '../electron/knowledge/policy'
 import { createNexusMcpServer } from '../electron/mcp/nexus-server'
 
 const WS = 'ws-k'
@@ -42,6 +43,15 @@ beforeAll(() => {
   dbPath = join(tmp, 'k.db')
 })
 afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+
+describe('exclusion policy', () => {
+  it('matches excluded dirs and user exclusions case-insensitively (Windows filesystems)', () => {
+    expect(isExcludedRelPath('.SSH/known_hosts')).toBe(true)
+    expect(isExcludedRelPath('Node_Modules/lib/index.js')).toBe(true)
+    expect(isExcludedRelPath('src/Private/a.ts', ['private'])).toBe(true)
+    expect(isExcludedRelPath('src/main.ts')).toBe(false)
+  })
+})
 
 describe('DOCX extraction', () => {
   it('extracts paragraphs from a real deflated DOCX and indexes them', async () => {

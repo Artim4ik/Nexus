@@ -96,6 +96,10 @@ describe('knowledge sharing through the Hub', () => {
   it('shared-knowledge: teammate gets paths, revisions, symbols and cited knowledge — not contents or absolute paths', async () => {
     A.store.updateFolder(ws, folderId, { syncPolicy: 'shared-knowledge' })
     A.store.saveKnowledge(ws, { title: 'Starter pack grant', body: 'Shop.grantStarterPack gives the first-join reward', sourceRefs: [{ folderId, path: 'src/Shop.luau', line: 2, revision: 1 }], author: 'agent' })
+    // agent notes that quote this machine's absolute path or a private key never leave it, even with a valid citation
+    const ref = [{ folderId, path: 'src/Shop.luau', line: 2, revision: 1 }]
+    A.store.saveKnowledge(ws, { title: 'Where the shop lives', body: `See ${join(tmp, 'alice-game', 'src', 'Shop.luau')}`, sourceRefs: ref, author: 'agent' })
+    A.store.saveKnowledge(ws, { title: 'Deploy key', body: 'found -----BEGIN OPENSSH PRIVATE KEY----- in a script', sourceRefs: ref, author: 'agent' })
     expect(A.share.publish(ws)).toEqual({ folders: 1, knowledge: 1 })
     await A.sync.flush()
 

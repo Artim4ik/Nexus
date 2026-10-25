@@ -28,12 +28,16 @@ const TEMP_FILE_PATTERNS: RegExp[] = [/~$/, /\.(tmp|temp|swp|swo|part|crdownload
 /** Content that must never be indexed even if the filename looks innocent. */
 const SECRET_CONTENT = /-----BEGIN [A-Z ]*PRIVATE KEY-----/
 
+// Windows/macOS filesystems are case-insensitive: `.SSH` or `Node_Modules` must match too
+const EXCLUDED_DIRS_LC = new Set([...EXCLUDED_DIRS].map((d) => d.toLowerCase()))
+const inExtra = (name: string, extra: string[]) => extra.some((e) => e.toLowerCase() === name.toLowerCase())
+
 export function isExcludedDir(name: string, extra: string[] = []): boolean {
-  return EXCLUDED_DIRS.has(name) || extra.includes(name)
+  return EXCLUDED_DIRS_LC.has(name.toLowerCase()) || inExtra(name, extra)
 }
 
 export function isExcludedFile(name: string, extra: string[] = []): boolean {
-  return SECRET_FILE_PATTERNS.some((r) => r.test(name)) || TEMP_FILE_PATTERNS.some((r) => r.test(name)) || extra.includes(name)
+  return SECRET_FILE_PATTERNS.some((r) => r.test(name)) || TEMP_FILE_PATTERNS.some((r) => r.test(name)) || inExtra(name, extra)
 }
 
 /** Any path segment excluded → the whole path is excluded. */

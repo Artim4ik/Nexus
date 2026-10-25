@@ -57,7 +57,10 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
       return res
     } catch (err) {
       store.logTool(workspaceId, name, false, Date.now() - t0)
-      return fail(`${name} failed: ${err instanceof Error ? err.message : String(err)}`)
+      // never echo absolute local paths (e.g. ENOENT messages) to clients, which may be remote over HTTP
+      let msg = err instanceof Error ? err.message : String(err)
+      for (const f of store.listFolders(workspaceId)) if (f.root_path) msg = msg.split(f.root_path).join(`<${f.label}>`)
+      return fail(`${name} failed: ${msg}`)
     }
   }
 
@@ -71,7 +74,7 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
   }, tool('nexus_list_folders', () => ok({
     workspaceId,
     folders: store.listFolders(workspaceId).map((f) => ({
-      id: f.id, label: f.label, rootPath: f.root_path, syncPolicy: f.sync_policy, status: f.status,
+      id: f.id, label: f.label, syncPolicy: f.sync_policy, status: f.status, remote: f.root_path === '',
       files: f.file_count, lastIndexedAt: f.last_indexed_at, lastError: f.last_error, machineId: f.machine_id,
     })),
   })))
@@ -277,7 +280,7 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     contents: [{
       uri: uri.href,
       mimeType: 'application/json',
-      text: JSON.stringify({ workspaceId, folders: store.listFolders(workspaceId), status: store.status(workspaceId) }, null, 2),
+      text: JSON.stringify({ workspaceId, folders: store.listFolders(workspaceId).map((f) => ({ id: f.id, label: f.label, files: f.file_count, status: f.status, syncPolicy: f.sync_policy })), status: store.status(workspaceId) }, null, 2),
     }],
   }))
 

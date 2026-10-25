@@ -213,6 +213,13 @@ describe('NEXUS MCP over authenticated Streamable HTTP', () => {
       await expect(client('wrong-token-000')).rejects.toThrow()
       const a = await client('alpha-token-123')
       expect((await call(a, 'nexus_search_knowledge', { query: 'computeFunnelDropoff' })).structuredContent!.count).toBeGreaterThan(0)
+      // remote clients never learn the host's directory layout
+      const listed = (await call(a, 'nexus_list_folders')).content[0]!.text
+      const summary = JSON.stringify(await a.readResource({ uri: 'nexus://workspace/summary' }))
+      for (const text of [listed, summary]) {
+        expect(text).not.toContain(project)
+        expect(text).not.toContain(JSON.stringify(project).slice(1, -1))
+      }
       await a.close()
       const b = await client('beta-token-456')
       expect((await call(b, 'nexus_search_knowledge', { query: 'computeFunnelDropoff' })).structuredContent!.count).toBe(0)

@@ -10,6 +10,7 @@
  * Absolute paths and file contents are never sent. Secret/excluded files never enter the index, so never leave.
  */
 import { isRemoteFolder, type FolderRow, type KnowledgeEntry, type KnowledgeStore, type SyncPolicy } from './store.js'
+import { containsSecret } from './policy.js'
 
 export interface ShareSync {
   enqueue(input: { op?: 'upsert' | 'delete'; recordType: string; recordId: string; projectId?: string | null; payload?: Record<string, unknown> }): string
@@ -54,10 +55,18 @@ export class KnowledgeShare {
 
   /** Can this entry leave the machine? Every cited folder must be shared at knowledge level, and agent guesses need a citation. */
   private shareable(workspaceId: string, e: KnowledgeEntry): boolean {
+    // bodies are free text (agents may quote what they read): never ship secrets or this machine's absolute paths
+    const text = `${e.title}\n${e.body}`
+    if (containsSecret(text)) return false
+    const lower = text.toLowerCase().replaceAll('\\', '/')
+    for (const f of this.store.listFolders(workspaceId)) {
+      if (f.root_path && lower.includes(f.root_path.toLowerCase().replaceAll('\\', '/'))) return false
+    }
     if (e.sourceRefs.length === 0) return e.author === 'user'
     return e.sourceRefs.every((r) => {
       const f = this.store.getFolder(workspaceId, r.folderId)
-      return !!f && !isRemoteFolder(f) && RANK[f.sync_policy] >= 2
+      // cited file must be one the index accepted (not excluded, not skipped as secret)
+      return !!f && !isRemoteFolder(f) && RANK[f.sync_policy] >= 2 && this.store.getFile(f.id, r.path)?.status === 'indexed'
     })
   }
 
@@ -86,22 +95,27 @@ export class KnowledgeShare {
   /** Mirror teammates' shared folders and knowledge from the local sync cache (works offline from the last pull). */
   importRemote(workspaceId: string): { folders: number; knowledge: number } {
     const remoteFolderIds = new Set<string>()
+    // Hub payloads come from another machine: check shape per record so one bad record cannot stop all sharing
     for (const r of this.sync.cachedRecords('folder_index')) {
       const p = r.payload as { folderId: string; machineId: string; label: string; syncPolicy: SyncPolicy; lastIndexedAt: string | null; files: never[] }
+      if (typeof p?.folderId !== 'string') continue
+      remoteFolderIds.add(p.folderId) // keep an existing mirror even if this revision is malformed
+      if (typeof p.label !== 'string' || typeof p.machineId !== 'string' || !(p.syncPolicy in RANK) || !Array.isArray(p.files)) continue
       const local = this.store.getFolder(workspaceId, p.folderId)
       if (local && !isRemoteFolder(local)) continue // our own record echoed back
-      this.store.upsertRemoteFolder(workspaceId, p)
-      remoteFolderIds.add(p.folderId)
+      try { this.store.upsertRemoteFolder(workspaceId, p) } catch { /* malformed file entries: skip this record */ }
     }
     for (const f of this.store.listFolders(workspaceId)) if (isRemoteFolder(f) && !remoteFolderIds.has(f.id)) this.store.removeRemoteFolder(workspaceId, f.id)
     let knowledge = 0
     const live = new Set<string>()
     for (const r of this.sync.cachedRecords('knowledge_entry')) {
       const e = r.payload as unknown as Omit<KnowledgeEntry, 'staleRefs'>
+      if (typeof e?.id !== 'string') continue
       live.add(e.id)
+      if (typeof e.title !== 'string' || typeof e.body !== 'string' || typeof e.author !== 'string' || !Array.isArray(e.sourceRefs)) continue
       const mine = this.store.getKnowledge(workspaceId, e.id)
       if (mine && !mine.author.startsWith('hub:')) continue
-      this.store.upsertRemoteKnowledge(workspaceId, { ...e, author: `hub:${e.author}` })
+      try { this.store.upsertRemoteKnowledge(workspaceId, { ...e, author: `hub:${e.author}` }) } catch { continue }
       knowledge++
     }
     // a teammate withdrew the share (or set the folder back to local): drop our mirror

@@ -217,7 +217,9 @@ export class KnowledgeService {
   async startHttp(opts: { port: number; host: string; rotate?: boolean }): Promise<{ url: string; token: string }> {
     await this.stopHttp()
     const token = this.httpToken(opts.rotate)
-    this.http = await startNexusHttp({ store: this.store, port: opts.port, host: opts.host, grants: () => [{ token, workspaceId: this.workspaceId(), actor: 'http-client' }] })
+    // bound to the workspace active when sharing started: switching workspace must not widen a remote token's reach
+    const workspaceId = this.workspaceId()
+    this.http = await startNexusHttp({ store: this.store, port: opts.port, host: opts.host, grants: () => [{ token, workspaceId, actor: 'http-client' }] })
     const port = (this.http.address() as { port: number }).port
     return { url: `http://${opts.host}:${port}/mcp`, token }
   }
