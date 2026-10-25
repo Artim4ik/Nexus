@@ -15,7 +15,12 @@ export default defineConfig({
     },
     build: {
       outDir: 'out/main',
-      lib: { entry: resolve(__dirname, 'electron/main/index.ts') },
+      lib: {
+        entry: {
+          index: resolve(__dirname, 'electron/main/index.ts'),
+          'nexus-mcp': resolve(__dirname, 'electron/mcp/nexus-stdio.ts'),
+        },
+      },
     },
   },
   preload: {

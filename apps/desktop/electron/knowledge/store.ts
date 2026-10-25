@@ -1,0 +1,298 @@
+/**
+ * Local knowledge index (per machine). Own SQLite file so it can be opened by
+ * both the Electron main process and the standalone NEXUS MCP stdio server.
+ * FTS5 gives full-text search over extracted chunks and curated knowledge.
+ * Every query is scoped by workspace_id — there is no cross-workspace read path.
+ */
+import Database from 'better-sqlite3'
+import { randomUUID } from 'node:crypto'
+
+export type SyncPolicy = 'local' | 'shared-metadata' | 'shared-knowledge' | 'shared-files'
+
+export interface FolderRow {
+  id: string
+  workspace_id: string
+  root_path: string
+  label: string
+  sync_policy: SyncPolicy
+  status: 'idle' | 'indexing' | 'paused' | 'error'
+  excludes: string
+  machine_id: string
+  created_at: string
+  last_indexed_at: string | null
+  last_error: string | null
+}
+
+export interface FileRow {
+  id: string
+  folder_id: string
+  rel_path: string
+  kind: string
+  size: number
+  mtime_ms: number
+  hash: string
+  revision: number
+  status: 'indexed' | 'metadata-only' | 'skipped-secret' | 'error'
+  error: string | null
+  indexed_at: string
+}
+
+export interface ChunkInput { lineStart: number; text: string }
+export interface SymbolInput { name: string; kind: string; line: number }
+
+export interface SearchHit {
+  type: 'chunk' | 'symbol' | 'knowledge'
+  folderId?: string
+  path?: string
+  line?: number
+  revision?: number
+  hash?: string
+  symbol?: string
+  symbolKind?: string
+  knowledgeId?: string
+  title?: string
+  snippet: string
+}
+
+const SCHEMA_VERSION = 1
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS folders (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  root_path TEXT NOT NULL,
+  label TEXT NOT NULL,
+  sync_policy TEXT NOT NULL DEFAULT 'local',
+  status TEXT NOT NULL DEFAULT 'idle',
+  excludes TEXT NOT NULL DEFAULT '[]',
+  machine_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  last_indexed_at TEXT,
+  last_error TEXT,
+  UNIQUE(workspace_id, root_path)
+);
+CREATE TABLE IF NOT EXISTS files (
+  id TEXT PRIMARY KEY,
+  folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+  rel_path TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  mtime_ms INTEGER NOT NULL,
+  hash TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL,
+  error TEXT,
+  indexed_at TEXT NOT NULL,
+  UNIQUE(folder_id, rel_path)
+);
+CREATE TABLE IF NOT EXISTS symbols (
+  file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  line INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_symbols_name ON symbols(name COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_id);
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks USING fts5(content, file_id UNINDEXED, line_start UNINDEXED, path, tokenize = 'unicode61');
+CREATE TABLE IF NOT EXISTS knowledge (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  source_refs TEXT NOT NULL DEFAULT '[]',
+  author TEXT NOT NULL,
+  verified INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(title, body, knowledge_id UNINDEXED);
+CREATE TABLE IF NOT EXISTS tool_log (
+  ts TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  ok INTEGER NOT NULL,
+  ms INTEGER NOT NULL
+);
+`
+
+/** Turn free text into a safe FTS5 query: every token quoted, prefix-matched, AND-ed. */
+export function ftsQuery(text: string): string | null {
+  const tokens = text.match(/[\p{L}\p{N}_]+/gu) ?? []
+  if (tokens.length === 0) return null
+  return tokens.slice(0, 12).map((t) => `"${t}"*`).join(' ')
+}
+
+export class KnowledgeStore {
+  readonly raw: Database.Database
+
+  constructor(path: string, readonly machineId = 'local') {
+    this.raw = new Database(path)
+    this.raw.pragma('journal_mode = WAL')
+    this.raw.pragma('busy_timeout = 5000')
+    this.raw.pragma('foreign_keys = ON')
+    if ((this.raw.pragma('user_version', { simple: true }) as number) < SCHEMA_VERSION) {
+      this.raw.exec(SCHEMA)
+      this.raw.pragma(`user_version = ${SCHEMA_VERSION}`)
+    }
+    // An interrupted run leaves folders marked "indexing"; the next scan fixes the data.
+    this.raw.prepare(`UPDATE folders SET status = 'idle' WHERE status = 'indexing'`).run()
+  }
+
+  close(): void {
+    this.raw.close()
+  }
+
+  // ── folders ────────────────────────────────────────────────────────────
+  addFolder(workspaceId: string, rootPath: string, opts: { label?: string; syncPolicy?: SyncPolicy; excludes?: string[] } = {}): FolderRow {
+    const existing = this.raw.prepare(`SELECT * FROM folders WHERE workspace_id = ? AND root_path = ?`).get(workspaceId, rootPath) as FolderRow | undefined
+    if (existing) return existing
+    const id = randomUUID()
+    this.raw.prepare(
+      `INSERT INTO folders (id, workspace_id, root_path, label, sync_policy, excludes, machine_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, workspaceId, rootPath, opts.label ?? rootPath.split(/[\\/]/).filter(Boolean).pop() ?? rootPath, opts.syncPolicy ?? 'local', JSON.stringify(opts.excludes ?? []), this.machineId, new Date().toISOString())
+    return this.getFolder(workspaceId, id)!
+  }
+
+  getFolder(workspaceId: string, folderId: string): FolderRow | undefined {
+    return this.raw.prepare(`SELECT * FROM folders WHERE workspace_id = ? AND id = ?`).get(workspaceId, folderId) as FolderRow | undefined
+  }
+
+  listFolders(workspaceId: string): (FolderRow & { file_count: number })[] {
+    return this.raw.prepare(
+      `SELECT f.*, (SELECT COUNT(*) FROM files WHERE folder_id = f.id) AS file_count FROM folders f WHERE workspace_id = ? ORDER BY created_at`,
+    ).all(workspaceId) as (FolderRow & { file_count: number })[]
+  }
+
+  removeFolder(workspaceId: string, folderId: string): boolean {
+    const folder = this.getFolder(workspaceId, folderId)
+    if (!folder) return false
+    this.raw.transaction(() => {
+      this.raw.prepare(`DELETE FROM chunks WHERE file_id IN (SELECT id FROM files WHERE folder_id = ?)`).run(folderId)
+      this.raw.prepare(`DELETE FROM folders WHERE id = ?`).run(folderId)
+    })()
+    return true
+  }
+
+  setFolderStatus(folderId: string, status: FolderRow['status'], error: string | null = null, indexedNow = false): void {
+    this.raw.prepare(
+      `UPDATE folders SET status = ?, last_error = ?, last_indexed_at = CASE WHEN ? THEN ? ELSE last_indexed_at END WHERE id = ?`,
+    ).run(status, error, indexedNow ? 1 : 0, new Date().toISOString(), folderId)
+  }
+
+  // ── files ──────────────────────────────────────────────────────────────
+  getFile(folderId: string, relPath: string): FileRow | undefined {
+    return this.raw.prepare(`SELECT * FROM files WHERE folder_id = ? AND rel_path = ?`).get(folderId, relPath) as FileRow | undefined
+  }
+
+  listFilePaths(folderId: string): string[] {
+    return (this.raw.prepare(`SELECT rel_path FROM files WHERE folder_id = ?`).all(folderId) as { rel_path: string }[]).map((r) => r.rel_path)
+  }
+
+  upsertFile(
+    folderId: string,
+    relPath: string,
+    meta: { kind: string; size: number; mtimeMs: number; hash: string; status: FileRow['status']; error?: string | null },
+    chunks: ChunkInput[],
+    symbols: SymbolInput[],
+  ): FileRow {
+    this.raw.transaction(() => {
+      const prev = this.getFile(folderId, relPath)
+      const id = prev?.id ?? randomUUID()
+      const revision = prev ? (prev.hash === meta.hash ? prev.revision : prev.revision + 1) : 1
+      this.raw.prepare(
+        `INSERT INTO files (id, folder_id, rel_path, kind, size, mtime_ms, hash, revision, status, error, indexed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(folder_id, rel_path) DO UPDATE SET kind = excluded.kind, size = excluded.size, mtime_ms = excluded.mtime_ms,
+           hash = excluded.hash, revision = excluded.revision, status = excluded.status, error = excluded.error, indexed_at = excluded.indexed_at`,
+      ).run(id, folderId, relPath, meta.kind, meta.size, meta.mtimeMs, meta.hash, revision, meta.status, meta.error ?? null, new Date().toISOString())
+      this.raw.prepare(`DELETE FROM chunks WHERE file_id = ?`).run(id)
+      this.raw.prepare(`DELETE FROM symbols WHERE file_id = ?`).run(id)
+      const insChunk = this.raw.prepare(`INSERT INTO chunks (content, file_id, line_start, path) VALUES (?, ?, ?, ?)`)
+      for (const c of chunks) insChunk.run(c.text, id, c.lineStart, relPath)
+      const insSym = this.raw.prepare(`INSERT INTO symbols (file_id, name, kind, line) VALUES (?, ?, ?, ?)`)
+      for (const s of symbols) insSym.run(id, s.name, s.kind, s.line)
+    })()
+    return this.getFile(folderId, relPath)!
+  }
+
+  deleteFile(folderId: string, relPath: string): boolean {
+    const prev = this.getFile(folderId, relPath)
+    if (!prev) return false
+    this.raw.transaction(() => {
+      this.raw.prepare(`DELETE FROM chunks WHERE file_id = ?`).run(prev.id)
+      this.raw.prepare(`DELETE FROM files WHERE id = ?`).run(prev.id)
+    })()
+    return true
+  }
+
+  // ── search ─────────────────────────────────────────────────────────────
+  search(workspaceId: string, text: string, limit = 20): SearchHit[] {
+    const q = ftsQuery(text)
+    if (!q) return []
+    const symbols = this.raw.prepare(
+      `SELECT s.name, s.kind, s.line, fi.rel_path, fi.folder_id, fi.revision, fi.hash FROM symbols s
+       JOIN files fi ON fi.id = s.file_id JOIN folders fo ON fo.id = fi.folder_id
+       WHERE fo.workspace_id = ? AND s.name LIKE ? ESCAPE '\\' ORDER BY length(s.name) LIMIT ?`,
+    ).all(workspaceId, `%${text.trim().replace(/[\\%_]/g, (c) => '\\' + c)}%`, limit) as { name: string; kind: string; line: number; rel_path: string; folder_id: string; revision: number; hash: string }[]
+    const chunks = this.raw.prepare(
+      `SELECT c.path, c.line_start, fi.folder_id, fi.revision, fi.hash, snippet(chunks, 0, '[', ']', '…', 24) AS snip FROM chunks c
+       JOIN files fi ON fi.id = c.file_id JOIN folders fo ON fo.id = fi.folder_id
+       WHERE chunks MATCH ? AND fo.workspace_id = ? ORDER BY rank LIMIT ?`,
+    ).all(q, workspaceId, limit) as { path: string; line_start: number; folder_id: string; revision: number; hash: string; snip: string }[]
+    const knowledge = this.searchKnowledge(workspaceId, text, Math.min(limit, 10))
+    return [
+      ...symbols.map((s): SearchHit => ({ type: 'symbol', folderId: s.folder_id, path: s.rel_path, line: s.line, revision: s.revision, hash: s.hash, symbol: s.name, symbolKind: s.kind, snippet: `${s.kind} ${s.name}` })),
+      ...knowledge,
+      ...chunks.map((c): SearchHit => ({ type: 'chunk', folderId: c.folder_id, path: c.path, line: Number(c.line_start), revision: c.revision, hash: c.hash, snippet: c.snip })),
+    ].slice(0, limit)
+  }
+
+  // ── curated knowledge ──────────────────────────────────────────────────
+  saveKnowledge(workspaceId: string, input: { title: string; body: string; sourceRefs: unknown[]; author: string; verified?: boolean }): string {
+    const id = randomUUID()
+    this.raw.transaction(() => {
+      this.raw.prepare(
+        `INSERT INTO knowledge (id, workspace_id, title, body, source_refs, author, verified, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(id, workspaceId, input.title, input.body, JSON.stringify(input.sourceRefs), input.author, input.verified ? 1 : 0, new Date().toISOString())
+      this.raw.prepare(`INSERT INTO knowledge_fts (title, body, knowledge_id) VALUES (?, ?, ?)`).run(input.title, input.body, id)
+    })()
+    return id
+  }
+
+  searchKnowledge(workspaceId: string, text: string, limit = 10): SearchHit[] {
+    const q = ftsQuery(text)
+    if (!q) return []
+    const rows = this.raw.prepare(
+      `SELECT k.id, k.title, snippet(knowledge_fts, 1, '[', ']', '…', 24) AS snip FROM knowledge_fts f
+       JOIN knowledge k ON k.id = f.knowledge_id WHERE knowledge_fts MATCH ? AND k.workspace_id = ? ORDER BY rank LIMIT ?`,
+    ).all(q, workspaceId, limit) as { id: string; title: string; snip: string }[]
+    return rows.map((r) => ({ type: 'knowledge', knowledgeId: r.id, title: r.title, snippet: r.snip }))
+  }
+
+  recentKnowledge(workspaceId: string, limit = 10): { id: string; title: string; verified: number; created_at: string }[] {
+    return this.raw.prepare(`SELECT id, title, verified, created_at FROM knowledge WHERE workspace_id = ? ORDER BY created_at DESC LIMIT ?`).all(workspaceId, limit) as { id: string; title: string; verified: number; created_at: string }[]
+  }
+
+  status(workspaceId: string): { folders: number; files: number; indexed: number; metadataOnly: number; skippedSecret: number; errors: number; symbols: number; knowledge: number } {
+    const f = this.raw.prepare(
+      `SELECT COUNT(*) AS files,
+        SUM(fi.status = 'indexed') AS indexed, SUM(fi.status = 'metadata-only') AS metadataOnly,
+        SUM(fi.status = 'skipped-secret') AS skippedSecret, SUM(fi.status = 'error') AS errors
+       FROM files fi JOIN folders fo ON fo.id = fi.folder_id WHERE fo.workspace_id = ?`,
+    ).get(workspaceId) as Record<string, number | null>
+    const one = (sql: string) => (this.raw.prepare(sql).get(workspaceId) as { n: number }).n
+    return {
+      folders: one(`SELECT COUNT(*) AS n FROM folders WHERE workspace_id = ?`),
+      files: f.files ?? 0,
+      indexed: f.indexed ?? 0,
+      metadataOnly: f.metadataOnly ?? 0,
+      skippedSecret: f.skippedSecret ?? 0,
+      errors: f.errors ?? 0,
+      symbols: one(`SELECT COUNT(*) AS n FROM symbols s JOIN files fi ON fi.id = s.file_id JOIN folders fo ON fo.id = fi.folder_id WHERE fo.workspace_id = ?`),
+      knowledge: one(`SELECT COUNT(*) AS n FROM knowledge WHERE workspace_id = ?`),
+    }
+  }
+
+  logTool(workspaceId: string, tool: string, ok: boolean, ms: number): void {
+    // Tool name + timing only: arguments may contain private paths/content.
+    this.raw.prepare(`INSERT INTO tool_log (ts, workspace_id, tool, ok, ms) VALUES (?, ?, ?, ?, ?)`).run(new Date().toISOString(), workspaceId, tool, ok ? 1 : 0, ms)
+  }
+}
