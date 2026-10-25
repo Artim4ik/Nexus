@@ -75,6 +75,32 @@ d('Connected Folders in the real app', () => {
     }
   }, 90_000)
 
+  it('internal NEXUS MCP connection recovers after the server process is killed', async () => {
+    const { app, page } = await launch()
+    try {
+      let h = await page.evaluate(() => window.nexus.knowledge.mcpHealth())
+      for (let i = 0; h.state !== 'ready' && i < 60; i++) { await page.waitForTimeout(250); h = await page.evaluate(() => window.nexus.knowledge.mcpHealth()) }
+      expect(h.state).toBe('ready')
+      // kill only this test profile's MCP child (its env carries this userData's knowledge.db path)
+      const { execFileSync } = await import('node:child_process')
+      const ps = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*nexus-mcp.js*' -and $_.ParentProcessId -eq ${await app.evaluate(() => process.pid)} } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }`
+      const killed = execFileSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8' }).trim()
+      expect(killed).toMatch(/^\d+/)
+      let saw = false
+      for (let i = 0; i < 80; i++) {
+        h = await page.evaluate(() => window.nexus.knowledge.mcpHealth())
+        if (h.state !== 'ready') saw = true
+        if (saw && h.state === 'ready') break
+        await page.waitForTimeout(250)
+      }
+      expect(saw).toBe(true)
+      expect(h).toMatchObject({ state: 'ready', error: null })
+      expect(h.tools).toContain('nexus_search_knowledge')
+    } finally {
+      await app.close()
+    }
+  }, 90_000)
+
   it('restores folders and index after restart', async () => {
     const { app, page } = await launch()
     try {
