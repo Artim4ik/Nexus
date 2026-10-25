@@ -79,7 +79,7 @@ Real integrations, run against the merged code:
 | Real three-agent task (research → implementation in worktree → QA) | `real-agents.e2e` opt-in, real `claude -p` runs with NEXUS MCP attached | pass |
 | Recover an interrupted real agent task | `real-agents.e2e` opt-in: crash → parked failed → retry → done | pass (after fix) |
 | Share knowledge between two authenticated clients | `knowledge-share.e2e` (real embedded-PG hub) | pass |
-| Multiplayer workspace/CRDT/presence/shared records | `two-instance.e2e` (two Electron instances) | pass (1 intermittent launch failure in 1 of 4 full runs; passes alone and in reruns) |
+| Multiplayer workspace/CRDT/presence/shared records | `two-instance.e2e` (two Electron instances) | pass (1 intermittent launch failure in 1 of 3 full runs; passes alone and in reruns) |
 | Video Studio AI interface | `video-ui.e2e` (built app): import → scenes → highlights → NL edit → real Claude edit (`NEXUS_REAL_AI=1`) → 1080×1920 MP4 verified by ffprobe; `nl-video-real` | pass (after fixes) |
 | Real Roblox Studio MCP | `studio-stdio` live against "FPV GAME" (two Studio instances open), read-only hierarchy | pass (after fix) |
 
