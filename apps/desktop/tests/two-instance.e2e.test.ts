@@ -15,6 +15,9 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+// page.evaluate callbacks run in the renderer, where the preload exposes window.nexus
+declare const window: { nexus: import('../shared/ipc').NexusApi }
+
 const here = dirname(fileURLToPath(import.meta.url))
 
 // hub harness lives in the hub workspace (embedded-postgres resolves from there)

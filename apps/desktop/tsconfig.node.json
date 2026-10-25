@@ -25,5 +25,7 @@
     "electron",
     "shared",
     "tests/**/*.ts"
-  ]
+  ],
+  // imports a React component: typechecked by tsconfig.json (DOM + JSX), which also includes tests/
+  "exclude": ["tests/collab-editor.test.ts"]
 }
