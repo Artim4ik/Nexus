@@ -233,6 +233,22 @@ describe('agent path (real spawned script adapter)', () => {
     expect(res.project.clips[1]!.assetId).toBe('a2')
   })
 
+  it('a format intent in the request is applied on top of the agent timeline (agent JSON carries clips only)', async () => {
+    writeFileSync(join(tmp, 'ok-fmt.mjs'), AGENT_OK)
+    const assets = new Map([makeAsset('a1'), makeAsset('a2')])
+    const res = await nlEditWithAgent({
+      request: 'возьми лучшие моменты, формат сделай вертикальным',
+      project: makeProject(baseClips()),
+      assets,
+      agent: new ScriptAdapter('nl', 'NL', join(tmp, 'ok-fmt.mjs')),
+      cwd: tmp,
+      timeoutMs: 20_000,
+    })
+    expect(res.ok).toBe(true)
+    expect(res.project.clips).toHaveLength(2)
+    expect(res.project.exportFormat).toBe('tiktok')
+  })
+
   it('non-JSON agent answer refuses and keeps the project intact', async () => {
     writeFileSync(join(tmp, 'garbage.mjs'), AGENT_GARBAGE)
     const assets = new Map([makeAsset('a1'), makeAsset('a2')])
