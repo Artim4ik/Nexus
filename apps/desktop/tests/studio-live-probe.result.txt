@@ -1,0 +1,4 @@
+[studio-probe] attempting real connection to http://127.0.0.1:43111/mcp ...
+[studio-probe] connection failed: Error: Cannot connect to Roblox Studio MCP at http://127.0.0.1:43111/mcp. Ensure Roblox Studio is running with the MCP server enabled (File → Preferences → Studio → Enable MCP Server). Details: TypeError: fetch failed
+[studio-probe] To enable: open Roblox Studio → File → Preferences → Studio → Extensions → enable MCP Server, then re-run `pnpm probe:studio`.
+STUDIO-LIVE: NOT AVAILABLE — live session not verified
