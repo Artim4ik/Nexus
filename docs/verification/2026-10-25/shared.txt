@@ -1,0 +1,9 @@
+
+ RUN  v5.0.5 E:/Nexus/packages/shared
+
+
+ Test Files  2 passed (2)
+      Tests  12 passed (12)
+   Start at  16:37:23
+   Duration  1.15s (import 69%, transform 25%, worker 3%, tests 3%)
+

@@ -1,0 +1,24 @@
+== events registry ==
+  ok  canonical tutorial_step registered
+  ok  all 14 funnel canonical events registered
+  ok  deep-action events registered
+  ok  27 canonical events total (14 funnel + 13 deep-action)
+  ok  tutorial_step flagged as step event
+  ok  session_start not a step event
+  ok  custom registration works
+  ok  duplicate registration rejected
+  ok  CamelCase rejected
+  ok  too-short name rejected
+  ok  too-long name rejected
+  ok  list grows to 28 after custom (27 canonical + 1)
+== validate (untrusted payload) ==
+  ok  valid payload passes
+  ok  unknown event rejected
+  ok  non-table data rejected
+  ok  nil data → empty table
+  ok  >16 keys rejected
+  ok  long strings truncated to 512
+  ok  nested tables rejected
+  ok  NaN normalized to 0
+  ok  scalar types pass through
+events.test: all 21 checks passed

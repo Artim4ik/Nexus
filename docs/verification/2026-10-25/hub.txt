@@ -1,0 +1,122 @@
+
+ RUN  v5.0.5 E:/Nexus/apps/hub
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+The files belonging to this database system will be owned by user "artim".
+This user must also own the server process.
+
+
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Russian_Russia.1251
+  LC_CTYPE:    Russian_Russia.1251
+  LC_MESSAGES: C
+  LC_MONETARY: Russian_Russia.1251
+  LC_NUMERIC:  Russian_Russia.1251
+  LC_TIME:     Russian_Russia.1251
+
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+The default database encoding has accordingly been set to "WIN1251".
+The default text search configuration will be set to "russian".
+
+Data page checksums are enabled.
+
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+
+
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+fixing permissions on existing directory C:/Users/artim/AppData/Local/Packages/sandbox.{fbd041fe-64e4-44f7-890f-8ca3477ccb77}/AC/Temp/nexus-hub-e2e-CoSMiE ... 
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+ok
+
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+creating subdirectories ... 
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+ok
+
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+selecting dynamic shared memory implementation ... windows
+selecting default "max_connections" ... 
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+100
+selecting default "shared_buffers" ... 
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+128MB
+
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+selecting default time zone ... 
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+Europe/Bucharest
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+
+creating configuration files ... 
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+ok
+
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+running bootstrap script ... 
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+[STDERR] 2026-10-25 16:37:35.714 EET [38580] LOG:  could not rename file "pg_wal/xlogtemp.38580" to "pg_wal/000000010000000000000001": Permission denied
+
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+[STDERR] 2026-10-25 16:37:35.717 EET [38580] FATAL:  could not open file "pg_wal/000000010000000000000001": No such file or directory
+
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+[STDERR] child process exited with exit code 1
+initdb
+
+stdout | tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+[STDERR] : removing contents of data directory "C:/Users/artim/AppData/Local/Packages/sandbox.{fbd041fe-64e4-44f7-890f-8ca3477ccb77}/AC/Temp/nexus-hub-e2e-CoSMiE"
+
+
+ ❯ tests/two-client.e2e.test.ts (12 tests | 12 skipped) 13700ms
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+Error: Postgres init script failed (code: 1, signal: null). ERROR OUTPUT: 2026-10-25 16:37:35.714 EET [38580] LOG:  could not rename file "pg_wal/xlogtemp.38580" to "pg_wal/000000010000000000000001": Permission denied
+2026-10-25 16:37:35.717 EET [38580] FATAL:  could not open file "pg_wal/000000010000000000000001": No such file or directory
+child process exited with exit code 1
+initdb: removing contents of data directory "C:/Users/artim/AppData/Local/Packages/sandbox.{fbd041fe-64e4-44f7-890f-8ca3477ccb77}/AC/Temp/nexus-hub-e2e-CoSMiE"
+
+ ❯ ChildProcess.<anonymous> ../../node_modules/.pnpm/embedded-postgres@18.4.0-beta.17/node_modules/embedded-postgres/dist/index.js:176:36
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/two-client.e2e.test.ts > two-client multiplayer E2E (real hub + embedded postgres)
+TypeError: Cannot read properties of undefined (reading 'stop')
+ ❯ tests/two-client.e2e.test.ts:98:13
+     96|
+     97|   afterAll(async () => {
+     98|     await h.stop()
+       |             ^
+     99|   }, 120_000)
+    100|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed | 3 passed | 1 skipped (5)
+      Tests  16 passed | 12 skipped (28)
+   Start at  16:37:18
+   Duration  17.04s (import 64%, tests 31%, transform 5%)
+

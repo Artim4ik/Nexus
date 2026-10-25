@@ -1,0 +1,21 @@
+== server relay ==
+  ok  remote handler bound
+  ok  3 valid events buffered (unknown dropped)
+  ok  identity stamped from Player.UserId
+  ok  seq increments per player
+  ok  session stamped server-side
+  ok  data passed through
+  ok  nil data → {}
+[WARN]
+[NexusTelemetry] rate limit exceeded for player 4242 (events dropped)
+  ok  4th event dropped by rate limiter
+  ok  flush posts and empties buffer
+  ok  request carries ingest key header
+  ok  wire format has schema/gameId
+[WARN]
+[NexusTelemetry] dropping batch of 1 events after 3 attempts
+  ok  failed flush returns false
+  ok  failed flush restores buffer
+  ok  retry after recovery succeeds
+  ok  trackServer buffers with server identity
+server.test: all 15 checks passed

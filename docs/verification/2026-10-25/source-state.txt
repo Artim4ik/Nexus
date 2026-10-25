@@ -1,0 +1,10 @@
+470a37fb12ad729c0ba9d6720ddc0502d4db41bf
+[video-ui] wire natural-language video editing through IPC
+ M apps/desktop/electron/agents/claude-code.ts
+ M apps/desktop/electron/orchestrator/worktree.ts
+ M apps/desktop/electron/video/nl-edit.ts
+ M apps/desktop/shared/ipc.ts
+ M apps/desktop/tests/studio-stdio.test.ts
+ M apps/desktop/vitest.config.ts
+?? apps/desktop/tests/nl-video-real.test.ts
+?? apps/desktop/tests/orchestrator-recovery.test.ts

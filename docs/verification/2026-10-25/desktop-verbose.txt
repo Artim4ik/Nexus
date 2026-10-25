@@ -1,0 +1,587 @@
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v5.0.5 E:/Nexus/apps/desktop
+
+(node:39444) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stdout | tests/nl-video-real.test.ts
+[nl-real] claude installed: true 2.1.295 (Claude Code)
+
+stdout | tests/nl-video-real.test.ts > REAL claude CLI video editing > request: "оставь самый насыщенный момент из первого файла и первый файл целиком, формат вертикальный" → valid timeline
+[nl-real] ok= true | refusal: (none)
+[nl-real] clips: a1:32.0-45.0(highlight,x1), a2:0.0-30.0(highlight,x1.2)
+
+ × tests/nl-video-real.test.ts > REAL claude CLI video editing > request: "оставь самый насыщенный момент из первого файла и первый файл целиком, формат вертикальный" → valid timeline 14726ms
+   → expected 'landscape' to be 'tiktok' // Object.is equality
+ ✓ tests/nl-video-real.test.ts > REAL claude CLI video editing > deterministic parser handles the unambiguous slice of the same request (guard rail) 3ms
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+The files belonging to this database system will be owned by user "artim".
+This user must also own the server process.
+
+
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+The database cluster will be initialized with this locale configuration:
+  locale provider:   libc
+  LC_COLLATE:  Russian_Russia.1251
+  LC_CTYPE:    Russian_Russia.1251
+  LC_MESSAGES: C
+  LC_MONETARY: Russian_Russia.1251
+  LC_NUMERIC:  Russian_Russia.1251
+  LC_TIME:     Russian_Russia.1251
+
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+The default database encoding has accordingly been set to "WIN1251".
+The default text search configuration will be set to "russian".
+
+Data page checksums are enabled.
+
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+
+
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+fixing permissions on existing directory C:/Users/artim/AppData/Local/Temp/nexus-hub-e2e-dDymoh ... 
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+ok
+
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+creating subdirectories ... 
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+ok
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+
+
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+selecting dynamic shared memory implementation ... windows
+
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+selecting default "max_connections" ... 
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+100
+selecting default "shared_buffers" ... 
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+128MB
+selecting default time zone ... 
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+Europe/Bucharest
+
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+creating configuration files ... 
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+ok
+running bootstrap script ... 
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+ok
+
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+performing post-bootstrap initialization ... 
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+ok
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+
+syncing data to disk ... 
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+ok
+
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+
+Success. You can now start the database server using:
+
+    ^"E^:^\Nexus^\node^_modules^\^.pnpm^\^@embedded^-postgres^+windows^-x64^@18^.4^.0^-beta^.17^\node^_modules^\^@embedded^-postgres^\windows^-x64^\native^\bin^\pg^_ctl^" -D ^"C^:^\Users^\artim^\AppData^\Local^\Temp^\nexus^-hub^-e2e^-dDymoh^" -l logfile start
+
+
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+2026-10-25 16:43:57.469 EET [37724] LOG:  starting PostgreSQL 18.4 on x86_64-windows, compiled by msvc-19.44.35226, 64-bit
+
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+2026-10-25 16:43:57.478 EET [37724] LOG:  listening on IPv6 address "::1", port 50698
+
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+2026-10-25 16:43:57.478 EET [37724] LOG:  listening on IPv4 address "127.0.0.1", port 50698
+
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+2026-10-25 16:43:57.582 EET [17768] LOG:  database system was shut down at 2026-10-25 16:43:49 EET
+
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+2026-10-25 16:43:57.594 EET [37724] LOG:  database system is ready to accept connections
+
+
+{"level":30,"time":1792939440301,"pid":17048,"hostname":"VladGay","msg":"Server listening at http://127.0.0.1:61829"}
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+
+  Hocuspocus v4.7.1 running at:
+
+  > HTTP: http://127.0.0.1:61830
+  > WebSocket: ws://127.0.0.1:61830
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+[hub] collab websocket listening on ws://127.0.0.1:61830
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+[e2e] hub up at http://127.0.0.1:61829
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+[e2e] instance A launched
+
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+[e2e] instance B launched
+
+{"level":30,"time":1792939444271,"pid":17048,"hostname":"VladGay","reqId":"req-1","req":{"method":"POST","url":"/api/auth/register","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61844},"msg":"incoming request"}
+{"level":30,"time":1792939444410,"pid":17048,"hostname":"VladGay","reqId":"req-1","res":{"statusCode":201},"responseTime":137.92469999999958,"msg":"request completed"}
+{"level":30,"time":1792939444419,"pid":17048,"hostname":"VladGay","reqId":"req-2","req":{"method":"GET","url":"/api/auth/me","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61845},"msg":"incoming request"}
+{"level":30,"time":1792939444431,"pid":17048,"hostname":"VladGay","reqId":"req-2","res":{"statusCode":200},"responseTime":11.454900000000634,"msg":"request completed"}
+{"level":30,"time":1792939444433,"pid":17048,"hostname":"VladGay","reqId":"req-3","req":{"method":"GET","url":"/api/notifications","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61844},"msg":"incoming request"}
+{"level":30,"time":1792939444439,"pid":17048,"hostname":"VladGay","reqId":"req-3","res":{"statusCode":200},"responseTime":5.1340000000018335,"msg":"request completed"}
+{"level":30,"time":1792939445223,"pid":17048,"hostname":"VladGay","reqId":"req-4","req":{"method":"POST","url":"/api/auth/register","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61849},"msg":"incoming request"}
+{"level":30,"time":1792939445312,"pid":17048,"hostname":"VladGay","reqId":"req-4","res":{"statusCode":201},"responseTime":89.3884999999973,"msg":"request completed"}
+{"level":30,"time":1792939445321,"pid":17048,"hostname":"VladGay","reqId":"req-5","req":{"method":"GET","url":"/api/auth/me","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61850},"msg":"incoming request"}
+{"level":30,"time":1792939445325,"pid":17048,"hostname":"VladGay","reqId":"req-5","res":{"statusCode":200},"responseTime":3.5718999999990046,"msg":"request completed"}
+{"level":30,"time":1792939445327,"pid":17048,"hostname":"VladGay","reqId":"req-6","req":{"method":"GET","url":"/api/notifications","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61849},"msg":"incoming request"}
+{"level":30,"time":1792939445329,"pid":17048,"hostname":"VladGay","reqId":"req-6","res":{"statusCode":200},"responseTime":1.8739999999997963,"msg":"request completed"}
+stdout | tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E)
+[e2e] both registered
+
+{"level":30,"time":1792939446495,"pid":17048,"hostname":"VladGay","reqId":"req-7","req":{"method":"POST","url":"/api/workspaces","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61844},"msg":"incoming request"}
+{"level":30,"time":1792939446500,"pid":17048,"hostname":"VladGay","reqId":"req-7","res":{"statusCode":201},"responseTime":5.600200000000768,"msg":"request completed"}
+{"level":30,"time":1792939446502,"pid":17048,"hostname":"VladGay","reqId":"req-8","req":{"method":"GET","url":"/api/auth/me","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61845},"msg":"incoming request"}
+{"level":30,"time":1792939446506,"pid":17048,"hostname":"VladGay","reqId":"req-8","res":{"statusCode":200},"responseTime":4.0975000000034925,"msg":"request completed"}
+{"level":30,"time":1792939446508,"pid":17048,"hostname":"VladGay","reqId":"req-9","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61844},"msg":"incoming request"}
+{"level":30,"time":1792939446511,"pid":17048,"hostname":"VladGay","reqId":"req-9","res":{"statusCode":200},"responseTime":3.264599999998609,"msg":"request completed"}
+{"level":30,"time":1792939446513,"pid":17048,"hostname":"VladGay","reqId":"req-a","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240/activity","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61845},"msg":"incoming request"}
+{"level":30,"time":1792939446514,"pid":17048,"hostname":"VladGay","reqId":"req-b","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240/invitations","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61852},"msg":"incoming request"}
+{"level":30,"time":1792939446519,"pid":17048,"hostname":"VladGay","reqId":"req-a","res":{"statusCode":200},"responseTime":5.224000000001979,"msg":"request completed"}
+{"level":30,"time":1792939446575,"pid":17048,"hostname":"VladGay","reqId":"req-b","res":{"statusCode":200},"responseTime":61.01369999999952,"msg":"request completed"}
+{"level":30,"time":1792939446577,"pid":17048,"hostname":"VladGay","reqId":"req-c","req":{"method":"GET","url":"/api/notifications","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61844},"msg":"incoming request"}
+{"level":30,"time":1792939446581,"pid":17048,"hostname":"VladGay","reqId":"req-c","res":{"statusCode":200},"responseTime":3.977599999998347,"msg":"request completed"}
+{"level":30,"time":1792939448023,"pid":17048,"hostname":"VladGay","reqId":"req-d","req":{"method":"POST","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240/invitations","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61844},"msg":"incoming request"}
+{"level":30,"time":1792939448035,"pid":17048,"hostname":"VladGay","reqId":"req-d","res":{"statusCode":201},"responseTime":11.885099999999511,"msg":"request completed"}
+{"level":30,"time":1792939448037,"pid":17048,"hostname":"VladGay","reqId":"req-e","req":{"method":"GET","url":"/api/auth/me","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61845},"msg":"incoming request"}
+{"level":30,"time":1792939448041,"pid":17048,"hostname":"VladGay","reqId":"req-e","res":{"statusCode":200},"responseTime":3.7890000000006694,"msg":"request completed"}
+{"level":30,"time":1792939448042,"pid":17048,"hostname":"VladGay","reqId":"req-f","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61844},"msg":"incoming request"}
+{"level":30,"time":1792939448044,"pid":17048,"hostname":"VladGay","reqId":"req-f","res":{"statusCode":200},"responseTime":2.6319000000003143,"msg":"request completed"}
+{"level":30,"time":1792939448046,"pid":17048,"hostname":"VladGay","reqId":"req-g","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240/activity","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61845},"msg":"incoming request"}
+{"level":30,"time":1792939448046,"pid":17048,"hostname":"VladGay","reqId":"req-h","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240/invitations","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61852},"msg":"incoming request"}
+{"level":30,"time":1792939448050,"pid":17048,"hostname":"VladGay","reqId":"req-g","res":{"statusCode":200},"responseTime":4.501499999998487,"msg":"request completed"}
+{"level":30,"time":1792939448053,"pid":17048,"hostname":"VladGay","reqId":"req-h","res":{"statusCode":200},"responseTime":6.3820999999989,"msg":"request completed"}
+{"level":30,"time":1792939448054,"pid":17048,"hostname":"VladGay","reqId":"req-i","req":{"method":"GET","url":"/api/notifications","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61844},"msg":"incoming request"}
+{"level":30,"time":1792939448058,"pid":17048,"hostname":"VladGay","reqId":"req-i","res":{"statusCode":200},"responseTime":3.638999999999214,"msg":"request completed"}
+{"level":30,"time":1792939449049,"pid":17048,"hostname":"VladGay","reqId":"req-j","req":{"method":"POST","url":"/api/auth/login","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61855},"msg":"incoming request"}
+{"level":30,"time":1792939449147,"pid":17048,"hostname":"VladGay","reqId":"req-j","res":{"statusCode":200},"responseTime":98.18410000000222,"msg":"request completed"}
+{"level":30,"time":1792939449157,"pid":17048,"hostname":"VladGay","reqId":"req-k","req":{"method":"GET","url":"/api/auth/me","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61856},"msg":"incoming request"}
+{"level":30,"time":1792939449160,"pid":17048,"hostname":"VladGay","reqId":"req-k","res":{"statusCode":200},"responseTime":2.825799999998708,"msg":"request completed"}
+{"level":30,"time":1792939449163,"pid":17048,"hostname":"VladGay","reqId":"req-l","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240/invitations","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61855},"msg":"incoming request"}
+{"level":30,"time":1792939449165,"pid":17048,"hostname":"VladGay","reqId":"req-l","res":{"statusCode":200},"responseTime":2.2570999999989,"msg":"request completed"}
+{"level":30,"time":1792939450043,"pid":17048,"hostname":"VladGay","reqId":"req-m","req":{"method":"POST","url":"/api/invitations/yahv7kjrp5/accept","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61849},"msg":"incoming request"}
+{"level":30,"time":1792939450055,"pid":17048,"hostname":"VladGay","reqId":"req-m","res":{"statusCode":200},"responseTime":11.708800000000338,"msg":"request completed"}
+{"level":30,"time":1792939450057,"pid":17048,"hostname":"VladGay","reqId":"req-n","req":{"method":"GET","url":"/api/auth/me","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61850},"msg":"incoming request"}
+{"level":30,"time":1792939450064,"pid":17048,"hostname":"VladGay","reqId":"req-n","res":{"statusCode":200},"responseTime":7.009799999999814,"msg":"request completed"}
+{"level":30,"time":1792939450067,"pid":17048,"hostname":"VladGay","reqId":"req-o","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61849},"msg":"incoming request"}
+{"level":30,"time":1792939450073,"pid":17048,"hostname":"VladGay","reqId":"req-o","res":{"statusCode":200},"responseTime":6.530800000000454,"msg":"request completed"}
+{"level":30,"time":1792939450077,"pid":17048,"hostname":"VladGay","reqId":"req-p","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240/activity","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61850},"msg":"incoming request"}
+{"level":30,"time":1792939450078,"pid":17048,"hostname":"VladGay","reqId":"req-q","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240/invitations","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61858},"msg":"incoming request"}
+{"level":30,"time":1792939450080,"pid":17048,"hostname":"VladGay","reqId":"req-q","res":{"statusCode":403},"responseTime":2.4760999999998603,"msg":"request completed"}
+{"level":30,"time":1792939450083,"pid":17048,"hostname":"VladGay","reqId":"req-p","res":{"statusCode":200},"responseTime":5.852500000000873,"msg":"request completed"}
+{"level":30,"time":1792939450084,"pid":17048,"hostname":"VladGay","reqId":"req-r","req":{"method":"GET","url":"/api/notifications","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61849},"msg":"incoming request"}
+{"level":30,"time":1792939450088,"pid":17048,"hostname":"VladGay","reqId":"req-r","res":{"statusCode":200},"responseTime":3.438900000001013,"msg":"request completed"}
+{"level":30,"time":1792939450095,"pid":17048,"hostname":"VladGay","reqId":"req-s","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240/records","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61850},"msg":"incoming request"}
+{"level":30,"time":1792939450097,"pid":17048,"hostname":"VladGay","reqId":"req-t","req":{"method":"GET","url":"/api/ws?workspaceId=598afe99-98cd-4884-bd74-f6709adc1240&sinceEventId=0&token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxOTc5MDdmMS0zMWVhLTRkNTEtYjcyZS05MzQ1ZmZmMGY3NjEiLCJuYW1lIjoiQm9iIiwiaWF0IjoxNzkyOTM5NDQ1fQ.uB8sBwo-hSBWE9HScQPLN0GGYJUqor5DSCkLW_iS--g","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61858},"msg":"incoming request"}
+{"level":30,"time":1792939450109,"pid":17048,"hostname":"VladGay","reqId":"req-u","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240/events?sinceEventId=0&limit=500","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61849},"msg":"incoming request"}
+{"level":30,"time":1792939450151,"pid":17048,"hostname":"VladGay","reqId":"req-s","res":{"statusCode":200},"responseTime":56.332900000001246,"msg":"request completed"}
+{"level":30,"time":1792939450169,"pid":17048,"hostname":"VladGay","reqId":"req-v","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240/events?sinceEventId=0&limit=500","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61860},"msg":"incoming request"}
+{"level":30,"time":1792939450174,"pid":17048,"hostname":"VladGay","reqId":"req-v","res":{"statusCode":200},"responseTime":4.863600000000588,"msg":"request completed"}
+{"level":30,"time":1792939450261,"pid":17048,"hostname":"VladGay","reqId":"req-u","res":{"statusCode":200},"responseTime":151.08150000000023,"msg":"request completed"}
+ ✓ tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E) > A creates a workspace and invites; B joins via code — both see 2 members 4752ms
+ ✓ tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E) > document typed in A appears in B in real time (CRDT + presence) 5545ms
+{"level":30,"time":1792939455938,"pid":17048,"hostname":"VladGay","reqId":"req-w","req":{"method":"POST","url":"/api/auth/login","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61855},"msg":"incoming request"}
+{"level":30,"time":1792939456035,"pid":17048,"hostname":"VladGay","reqId":"req-w","res":{"statusCode":200},"responseTime":97.61510000000271,"msg":"request completed"}
+{"level":30,"time":1792939456039,"pid":17048,"hostname":"VladGay","reqId":"req-x","req":{"method":"GET","url":"/api/auth/me","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61856},"msg":"incoming request"}
+{"level":30,"time":1792939456049,"pid":17048,"hostname":"VladGay","reqId":"req-x","res":{"statusCode":200},"responseTime":10.530199999993783,"msg":"request completed"}
+{"level":30,"time":1792939456052,"pid":17048,"hostname":"VladGay","reqId":"req-y","req":{"method":"POST","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240/records","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61855},"msg":"incoming request"}
+{"level":30,"time":1792939456079,"pid":17048,"hostname":"VladGay","reqId":"req-y","res":{"statusCode":201},"responseTime":26.15810000000056,"msg":"request completed"}
+{"level":30,"time":1792939456335,"pid":17048,"hostname":"VladGay","reqId":"req-z","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240/records","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61849},"msg":"incoming request"}
+{"level":30,"time":1792939456340,"pid":17048,"hostname":"VladGay","reqId":"req-z","res":{"statusCode":200},"responseTime":5.049800000000687,"msg":"request completed"}
+{"level":30,"time":1792939456343,"pid":17048,"hostname":"VladGay","reqId":"req-10","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240/events?sinceEventId=1&limit=500","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61850},"msg":"incoming request"}
+{"level":30,"time":1792939456346,"pid":17048,"hostname":"VladGay","reqId":"req-10","res":{"statusCode":200},"responseTime":2.619800000000396,"msg":"request completed"}
+{"level":30,"time":1792939456586,"pid":17048,"hostname":"VladGay","reqId":"req-11","req":{"method":"GET","url":"/api/workspaces/598afe99-98cd-4884-bd74-f6709adc1240/patches","host":"127.0.0.1:61829","remoteAddress":"127.0.0.1","remotePort":61849},"msg":"incoming request"}
+{"level":30,"time":1792939456594,"pid":17048,"hostname":"VladGay","reqId":"req-11","res":{"statusCode":200},"responseTime":7.139799999997194,"msg":"request completed"}
+ ✓ tests/two-instance.e2e.test.ts > two desktop instances, one hub (GUI E2E) > shared agent task created by A is visible in B workspace data 667ms
+ ✓ tests/e2e-app.test.ts > NEXUS app e2e > boots into the dashboard with KPI cards 82ms
+ ✓ tests/e2e-app.test.ts > NEXUS app e2e > command palette opens via Ctrl+K and navigates 152ms
+ ✓ tests/e2e-app.test.ts > NEXUS app e2e > sidebar navigates through all main sections 3409ms
+ ✓ tests/e2e-app.test.ts > NEXUS app e2e > Second Brain: create a doc, type markdown, wikilink appears 1263ms
+ ✓ tests/e2e-app.test.ts > NEXUS app e2e > Integrations discovers real installed agents 1464ms
+ ✓ tests/e2e-app.test.ts > NEXUS app e2e > no page errors across the whole session 1ms
+(node:32264) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stdout | tests/video.test.ts
+[video] using {"ffmpeg":"ffmpeg","ffprobe":"ffprobe","canBurnCaptions":true,"encoder":"libx264"}
+
+ ✓ tests/video.test.ts > srt round trip (pure) > parses and re-emits cues 12ms
+ ✓ tests/video.test.ts > export args (pure) > builds trim inputs only for kept clips and applies zoom crop 2ms
+ ✓ tests/video.test.ts > export args (pure) > adds subtitles filter when srt provided (capable build) 1ms
+ ✓ tests/video.test.ts > export args (pure) > skips burning when burnCaptions=false (stripped build fallback) 1ms
+ ✓ tests/video.test.ts > ffmpeg round trip (real binary) > probes the synthetic video 606ms
+ ✓ tests/video.test.ts > ffmpeg round trip (real binary) > detects the scene change at ~3s 635ms
+ ✓ tests/video.test.ts > ffmpeg round trip (real binary) > exports a timeline to a playable vertical video 3309ms
+(node:41900) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ tests/orchestrator-recovery.test.ts > Orchestrator recovery > three roles execute in three separate OS processes (distinct pids) 892ms
+ ✓ tests/orchestrator-recovery.test.ts > Orchestrator recovery > cancel mid-run: task cancelled, process tree killed, dependent stays pending 40ms
+ ✓ tests/orchestrator-recovery.test.ts > Orchestrator recovery > agent crash → failed with evidence → retry() completes the task 465ms
+ ✓ tests/orchestrator-recovery.test.ts > Orchestrator recovery > checkpoint restoration: a NEW Orchestrator over the same DB resumes the graph 852ms
+(node:39304) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ tests/orchestrator-lifecycle.test.ts > agent execution lifecycle (real processes) > cancellation kills the child process and parks the task as cancelled 608ms
+stdout | tests/orchestrator-lifecycle.test.ts > agent execution lifecycle (real processes) > crash recovery: running task found after restart → failed with reason → retry resumes → checkpoint survives
+[worktree] recovery for nexus/task-a4515c0c-7e52-4244-b040-9215c3181fe8: resetting stale worktree
+
+ ✓ tests/orchestrator-lifecycle.test.ts > agent execution lifecycle (real processes) > crash recovery: running task found after restart → failed with reason → retry resumes → checkpoint survives 2190ms
+ ✓ tests/orchestrator-lifecycle.test.ts > agent execution lifecycle (real processes) > research, implementation and qa are separate OS processes with role-specific prompts 999ms
+ ✓ tests/video-nl.test.ts > extractJsonArray > finds a balanced array inside prose and code fences 4ms
+ ✓ tests/video-nl.test.ts > extractJsonArray > returns null without an array 0ms
+ ✓ tests/video-nl.test.ts > deterministic parser — trim to first N seconds > RU «первые 30 секунд» truncates the clip crossing the boundary 7ms
+ ✓ tests/video-nl.test.ts > deterministic parser — trim to first N seconds > EN "keep the first 20 seconds" cuts mid-clip 1ms
+ ✓ tests/video-nl.test.ts > deterministic parser — trim to first N seconds > EN "trim to 12s" keeps the first 12 seconds of the timeline 1ms
+ ✓ tests/video-nl.test.ts > deterministic parser — remove scene > RU «убери сцену 2» drops clips overlapping scene 2 2ms
+ ✓ tests/video-nl.test.ts > deterministic parser — remove scene > EN "delete scene 1" with no scene map falls back to clip index 1ms
+ ✓ tests/video-nl.test.ts > deterministic parser — remove scene > out-of-range scene number is a refusal, not a silent no-op 0ms
+ ✓ tests/video-nl.test.ts > deterministic parser — zoom and format > RU «зум на последнем клипе» sets zoom on the last active clip only 1ms
+ ✓ tests/video-nl.test.ts > deterministic parser — zoom and format > EN "make it 9:16" switches export format 1ms
+ ✓ tests/video-nl.test.ts > deterministic parser — zoom and format > combined RU request applies several intents at once 1ms
+ ✓ tests/video-nl.test.ts > deterministic parser — zoom and format > unrecognized request refuses without touching the project 0ms
+ ✓ tests/video-nl.test.ts > deterministic parser — zoom and format > a trim longer than the timeline never extends clips 0ms
+ ✓ tests/video-nl.test.ts > agent path (real spawned script adapter) > valid agent JSON replaces the timeline after validation 375ms
+ ✓ tests/video-nl.test.ts > agent path (real spawned script adapter) > non-JSON agent answer refuses and keeps the project intact 253ms
+ ✓ tests/video-nl.test.ts > agent path (real spawned script adapter) > schema-violating agent JSON (unknown asset, end<=start) refuses 357ms
+ ✓ tests/video-nl.test.ts > agent path (real spawned script adapter) > hanging agent hits the deadline, is cancelled, and refuses 1551ms
+(node:41792) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ tests/orchestrator.test.ts > Orchestrator > runs a dependent task chain research → implementation (approval-gated) → qa 1814ms
+ ✓ tests/orchestrator.test.ts > Orchestrator > reject() leaves the task rejected and dependents never start 13ms
+ ✓ tests/agents.test.ts > ScriptAdapter end-to-end (spawn + parse + events) > streams agent events and finishes ok 271ms
+ ✓ tests/agents.test.ts > ScriptAdapter end-to-end (spawn + parse + events) > cancel kills the process 837ms
+(node:40776) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ✓ tests/agents.test.ts > ClaudeCodeAdapter stream-JSON parsing (unit) > maps claude stream-json lines to AgentEvents 2ms
+stdout | tests/agents.test.ts > real CLI discovery (informational) > discovers what is actually installed on this machine
+[discovery] Claude Code: installed=true version=2.1.295 (Claude Code) caps=headless-task,streaming,sessions,tools,patches,cancel
+[discovery] OpenAI Codex CLI: installed=true version=codex-cli 0.163.0 caps=headless-task,streaming,patches,cancel,images
+
+ ✓ tests/agents.test.ts > real CLI discovery (informational) > discovers what is actually installed on this machine 743ms
+stdout | tests/studio-stdio.test.ts > live Studio MCP (stdio mcp.bat) > connects over stdio and discovers the real tool list
+[studio-mcp] transport=stdio tools(28): upload_image, search_game_tree, script_search, skill, multi_edit, start_stop_play, get_console_output, user_mouse_input, store_image, http_get, character_navigation, script_read, get_studio_state, screen_capture, script_grep, wait_job_finished, generate_procedural_model, generate_texture, segment_mesh, user_keyboard_input, generate_mesh, subagent, execute_luau, generate_material, inspect_instance, search_asset, insert_asset, list_roblox_studios
+
+stdout | tests/studio-stdio.test.ts > live Studio MCP (stdio mcp.bat) > connects over stdio and discovers the real tool list
+[studio-mcp] studio_id=e594266a-45da-40e3-aaf7-283996efedbb
+
+stdout | tests/studio-stdio.test.ts > live Studio MCP (stdio mcp.bat) > connects over stdio and discovers the real tool list
+[studio-stdio] state: connected | tools: upload_image, search_game_tree, script_search, skill, multi_edit, start_stop_play, get_console_output, user_mouse_input, store_image, http_get, character_navigation, script_read, get_studio_state, screen_capture, script_grep, wait_job_finished, generate_procedural_model, generate_texture, segment_mesh, user_keyboard_input, generate_mesh, subagent, execute_luau, generate_material, inspect_instance, search_asset, insert_asset, list_roblox_studios
+
+stdout | tests/studio-stdio.test.ts > live Studio MCP (stdio mcp.bat) > reads the live studio state / hierarchy and the answer parses
+[studio-stdio] hierarchy sample: Note: Output limited to 200 nodes (results truncated)
+
+[{"fullPath":"Place1","name":"Place1","className":"DataModel"},{"parentName":"Place1","fullPath":"Workspace","name":"Workspace","className":"Workspace"},{"parentName":"Place1","fullPath":"Run Service","name":"Run Service","className":"RunService
+
+ ✓ tests/studio-stdio.test.ts > live Studio MCP (stdio mcp.bat) > connects over stdio and discovers the real tool list 159ms
+ ✓ tests/studio-stdio.test.ts > live Studio MCP (stdio mcp.bat) > reads the live studio state / hierarchy and the answer parses 40ms
+ ✓ tests/studio-stdio.test.ts > live Studio MCP (stdio mcp.bat) > resolves NEXUS operations to the real tool names 2ms
+ ✓ tests/uigen.test.ts > local analyzer > decodes png and builds grid 91ms
+ ✓ tests/uigen.test.ts > local analyzer > detects the button and card blocks 71ms
+ ✓ tests/uigen.test.ts > local analyzer > extracts a palette containing the accent color 56ms
+ ✓ tests/uigen.test.ts > local analyzer > produces a valid tree with a TextButton for the saturated bar 72ms
+ ✓ tests/uigen.test.ts > luau emitter > emits runnable Luau constructing editable instances 66ms
+ ✓ tests/uigen.test.ts > vision adapter json extraction > extracts balanced JSON from chatty agent output 0ms
+ ✓ tests/uigen.test.ts > vision adapter json extraction > returns null when no JSON present 0ms
+ ✓ tests/studio-mcp.test.ts > Studio MCP safe-edit pipeline > connects and resolves Studio tools 3ms
+ ✓ tests/studio-mcp.test.ts > Studio MCP safe-edit pipeline > prepareEdit snapshots sources and classifies set_source as consequential 18ms
+ ✓ tests/studio-mcp.test.ts > Studio MCP safe-edit pipeline > aborts when live state drifted since the snapshot 3ms
+ ✓ tests/studio-mcp.test.ts > Studio MCP safe-edit pipeline > refuses apply when the snapshot record was deleted (tamper/integrity) 2ms
+ ✓ tests/studio-mcp.test.ts > Studio MCP safe-edit pipeline > create_instance plans are benign and apply without confirmation gate 3ms
+ ✓ tests/local-liveops.test.ts > local telemetry (no server database) > ingests valid batches and rejects invalid ones 9ms
+ ✓ tests/local-liveops.test.ts > local telemetry (no server database) > computes funnels locally from stored events 3ms
+ ✓ tests/local-liveops.test.ts > local telemetry (no server database) > counts recent events 1ms
+ ✓ tests/local-liveops.test.ts > event glossary + focus prompt (token-efficient AI context) > round-trips glossary entries and deletes with null 2ms
+ ✓ tests/collab-editor.test.ts > mdToHtml bootstrap converter > renders headings, bold, italics, code and lists 3ms
+ ✓ tests/collab-editor.test.ts > mdToHtml bootstrap converter > escapes html entities to avoid injected markup 0ms
+ ✓ tests/collab-editor.test.ts > mdToHtml bootstrap converter > wraps wikilinks in a marked span 0ms
+ ✓ tests/collab-editor.test.ts > collabDocName > scopes documents per workspace 0ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/nl-video-real.test.ts > REAL claude CLI video editing > request: "оставь самый насыщенный момент из первого файла и первый файл целиком, формат вертикальный" → valid timeline
+AssertionError: expected 'landscape' to be 'tiktok' // Object.is equality
+
+Expected: "tiktok"
+Received: "landscape"
+
+ ❯ tests/nl-video-real.test.ts:115:38
+    113|     expect(res.changed).toBe(true)
+    114|     expect(res.project.clips.length).toBeGreaterThanOrEqual(2)
+    115|     expect(res.project.exportFormat).toBe('tiktok')
+       |                                      ^
+    116|     expect(validateTimeline(res.project.clips, assets)).toEqual([])
+    117|   }, 300_000)
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯
+
+Vitest caught 17 unhandled errors during the test run.
+This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+TypeError: The database connection is not open
+ ❯ Database.prepare ../../node_modules/.pnpm/better-sqlite3@13.0.3/node_modules/better-sqlite3/lib/methods/wrappers.js:5:21
+ ❯ BetterSQLiteSession.prepareQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/better-sqlite3/session.js:23:30
+ ❯ BetterSQLiteSession.prepareOneTimeQuery ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/session.js:141:17
+ ❯ QueryPromise._prepare ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:146:81
+ ❯ QueryPromise.run ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:162:17
+ ❯ QueryPromise.execute ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/sqlite-core/query-builders/insert.js:174:54
+ ❯ QueryPromise.then ../../node_modules/.pnpm/drizzle-orm@0.45.4_@types+b_f06f2aa37a30d55b01938eac9c00e631/node_modules/drizzle-orm/query-promise.js:21:17
+ ❯ process.processTicksAndRejections node:internal/process/task_queues:104:5
+
+This error originated in "tests/orchestrator-recovery.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+
+
+ Test Files  1 failed | 13 passed (14)
+      Tests  1 failed | 70 passed (71)
+     Errors  17 errors
+   Start at  16:43:22
+   Duration  103.27s (tests 90%, import 10%)
+

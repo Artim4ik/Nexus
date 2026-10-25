@@ -1,0 +1,11 @@
+== client sender ==
+[WARN]
+[NexusTelemetry] client dropped unknown event "nope_unknown"
+  ok  6 canonical events fired to relay
+  ok  unknown event dropped before wire
+  ok  analytics mirror saw 6 events
+  ok  mirror names match
+  ok  tutorial step payload carried
+  ok  nil-data events send {}
+  ok  analytics mirror disabled
+client.test: all 7 checks passed

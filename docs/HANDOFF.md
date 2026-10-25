@@ -10,7 +10,7 @@
 
 NEXUS — «Collaborative AI Developer OS» для Roblox-команд (Windows-приложение): нативная оркестрация AI-агентов (Claude Code / Codex CLI), self-hosted хаб для двух машин, Roblox LiveOps (retention-воронки → расследования → safe-fix), Visual Brain (граф Luau-кода), генератор UI из скриншотов, локальная видеостудия, Second Brain с мультиплеерным редактированием.
 
-ТЗ — исходный prompt — воспроизведён в `docs/STATUS.md` контексте; честный статус — там же. **Правило проекта: не выдавать симуляции за работающие фичи; каждое утверждение о работоспособности должно иметь тест или артефакт.**
+Текущий статус и границы проверок — в `docs/STATUS.md`. **Правило проекта: не выдавать симуляции за работающие фичи; каждое утверждение о работоспособности должно иметь тест или артефакт.**
 
 ## 2. Структура монорепо (pnpm, node-linker=hoisted)
 
@@ -37,30 +37,39 @@ cd roblox/nexus-telemetry && lune run tests/client.test.luau   # и events/serve
 cd apps/desktop && npx vitest run tests/e2e-app.test.ts        # требует build (out/)
 ```
 
-Установщик: `apps/desktop/release/NEXUS-Setup-0.1.0-x64.exe` (пересобран 2026-10-25 02:00, включает коллаб-редактор и local-LiveOps; smoke PASS).
+Установщик `apps/desktop/release/NEXUS-Setup-0.1.0-x64.exe` есть на диске. В проверке документации он не пересобирался и не запускался; GUI E2E использует существующий `out/`.
 
 ## 4. Текущее состояние тестов (проверено 2026-10-25)
 
-| Сьют | Статус |
-|---|---|
-| packages/shared | **12/12** ✅ |
-| packages/luau-analyzer | **47/47** ✅ |
-| apps/hub (unit) | **16/16** ✅ (+1 integration-сьют скипается без `HUB_TEST_DATABASE_URL`) |
-| apps/desktop (включая Playwright e2e 6, collab 4, local-liveops 4 агента) | **39/39** ✅ |
-| roblox telemetry (lune) | client **7/7**, server **15/15** ✅, events **⚠️ 2 проверки УПАЛИ** (см. §6-K1) |
-| apps/hub integration (embedded-PG) | **11/11** ✅ — автоматически поднимает встроенный PostgreSQL, Docker не нужен |
+Все запрошенные команды запущены заново. Полный вывод и exit codes: [verification/2026-10-25](verification/2026-10-25/README.md). **Полный зелёный прогон не подтверждён:** desktop завершился с exit 1.
 
-Итого зелёных: 114 npm-тестов + 22 lune-проверки; 2 lune-проверки красные (зона параллельного агента).
+| Сьют | Фактический результат |
+|---|---|
+| packages/shared | **12 passed**, exit 0 |
+| packages/luau-analyzer | **47 passed**, exit 0 |
+| apps/hub (unit + embedded-PG REST + two-client E2E) | **39 passed**, exit 0 при повторном полном запуске |
+| apps/desktop | **70 passed, 1 failed; 18 unhandled errors**, exit 1 |
+| desktop, повтор с `--reporter=verbose` | **70 passed, 1 failed; 17 unhandled errors**, exit 1 |
+| roblox telemetry (Lune) | events **21/21**, client **7/7**, server **15/15**, все exit 0 |
+| desktop `tsc --noEmit -p tsconfig.json` | exit 0, без диагностик; проверка повторена |
+
+Итого по одному полному запуску каждого Vitest-пакета: **168 passed, 1 failed**, плюс необработанные desktop-ошибки; Lune — **43 passed**. Повторные запуски в сумму не включены.
+
+Подробный desktop-отчёт подтверждает: GUI E2E **6/6**, two-instance GUI E2E **3/3**, orchestrator lifecycle **3/3**, recovery **4/4** по assertions, video-nl **17/17**, live Studio stdio **3/3**. Recovery при этом оставляет необработанные ошибки закрытой SQLite-сессии: считать его полностью зелёным нельзя. Live video-NL — **1 passed, 1 failed**: Claude вернул клипы, но формат остался `landscape` вместо `tiktok`.
+
+Hub больше не требует Docker для REST/two-client интеграций: используется embedded PostgreSQL. Отдельный integration-блок в `tests/sync.test.ts` всё ещё требует `HUB_TEST_DATABASE_URL`; без переменной он не исполняется и не входит в подтверждённое покрытие. Первые hub-попытки упали на sandbox WAL permissions и Windows `EBUSY` при очистке; они тоже сохранены.
+
+Проверялось рабочее дерево с чужими незакоммиченными правками. Это не проверка чистого checkout или установщика. Перечень систем и границы доказательств — в [STATUS.md](STATUS.md).
 
 ## 5. Критические грабли среды (НЕ повторяй эти ошибки)
 
 1. **pnpm 12 блокирует postinstall-скрипты.** Любой новый нативный пакет → `ERR_PNPM_IGNORED_BUILDS`, exit 1, пустой node_modules. Лечится: `pnpm approve-builds <pkg> --all` + добавить пакет в `pnpm.onlyBuiltDependencies` в корневом `package.json` (уже там: esbuild, electron-winstaller, better-sqlite3, electron, embedded-postgres, @embedded-postgres/windows-x64).
-2. **Docker-демона НЕТ** (только CLI). PostgreSQL для hub-тестов — embedded-postgres: бинарники в `node_modules/.pnpm/@embedded-postgres+windows-x64@18.4.0-beta.17/.../native/bin/{initdb,pg_ctl,postgres}.exe`.
-3. **ffmpeg на машине кривой:** PATH-сборка древняя (2013, нет testsrc2), CapCut-сборка без libx264/libass. Модуль `electron/video/ffmpeg.ts` сам выбирает лучшую сборку (скоринг фильтров) и определяет энкодер; субтитры без libass уходят .srt-сайдкаром. НИКОГДА не хардкодь `libx264` — используй `videoEncodeArgs(encoder)`.
-4. **Параллельные subagents НЕ работают** — «model concurrency limit exceeded». Только последовательные Agent-вызовы.
+2. **Hub-тесты могут запускать embedded PostgreSQL без Docker.** Текущее состояние Docker-демона здесь не проверялось. Бинарники embedded-postgres находятся в `node_modules/.pnpm/@embedded-postgres+windows-x64@18.4.0-beta.17/.../native/bin/{initdb,pg_ctl,postgres}.exe`.
+3. **Возможности ffmpeg зависят от выбранной сборки.** В свежем подробном прогоне resolver сообщил `encoder: libx264`, `canBurnCaptions: true`; старое утверждение об обязательном отсутствии этих возможностей устарело. Модуль `electron/video/ffmpeg.ts` определяет возможности; используй `videoEncodeArgs(encoder)` вместо хардкода.
+4. **Не считать старую ошибку `model concurrency limit exceeded` текущим замером лимитов.** В этой проверке subagents не запускались; при параллельной работе проверяй актуальное состояние среды и репозитория.
 5. **Windows shell:true** спавнит внуков — убивать только через `killTree()` (taskkill /T /F) из `electron/agents/types.ts`, иначе «cancel» не работает.
 6. **Escaping в Bash-heredoc/python -c ломает бэкслеши** (`\s` → `s` в регэкспах, это уже вызывало баг). Патчи файлов — только через Write/Edit-инструменты или patch-файлом через Write.
-7. **drizzle sqlite json-колонки** обязаны иметь явное имя: `json<T>('col_name')` — иначе camelCase-колонка ≠ snake_case SQL и в рантайме «no such column». Агент сейчас сломал это в 2 местах (§6-K2).
+7. **drizzle sqlite json-колонки** должны соответствовать SQL-именам: используй явное имя `json<T>('col_name')`. Прежние ошибки tsc больше не воспроизводятся указанной в §4 командой.
 8. **fast-jwt v6:** `createVerifier({ key: SECRET })` — строкой; дженерик у него — тип токена, не payload.
 9. **lune через aftman:** `roblox/nexus-telemetry/aftman.toml` пиннит `lune-org/lune@0.8.9`; без него aftman выдаёт ошибку «Invalid Tool ID».
 10. **vitest ≠ playwright-ассерты:** `toBeVisible` недоступен — только `locator.waitFor({state:'visible'})`.
@@ -69,32 +78,35 @@ cd apps/desktop && npx vitest run tests/e2e-app.test.ts        # требует 
 
 ## 6. Незавершённое / известные проблемы
 
-### Зона параллельного агента (в полёте, НЕ трогать без его завершения)
-- **K1. `roblox/nexus-telemetry/tests/events.test.luau` — 2 проверки упали.** Агент менял таксономию событий (AutoInstrument, deep-action). Причина — рассинхрон реестра событий и теста. Чинить ТОЛЬКО если агент закончил и не чинит сам.
-- **K2. `apps/desktop/electron/db/schema.ts:146,162` — 2 ошибки tsc** (`json()` без имени колонки, см. граблю №7). Рантайм работает (electron-vite не тайпчекает), но `pnpm typecheck` красный. Тоже его незакоммит.
-- **K3. Hub в полёте:** незакоммичены `src/routes/sync.ts`, `src/ws/events.ts`, `tests/sync.test.ts`, миграция `drizzle/0001_thick_leech.sql` — фича синхронизации. Hub-тесты при этом 16/16 зелёные.
+### Закрыто / снято с TODO
+
+- ~~K1: падения events-тестов~~ — свежий Lune-прогон зелёный (§4).
+- ~~K2: прежние ошибки desktop tsc~~ — указанная команда typecheck проходит; полный `pnpm typecheck` здесь не запускался.
+- ~~K3: sync только «в полёте»~~ — реализация outbox/cache, shared records, patches, events и fallback на `ws` присутствует; hub и GUI multiplayer проверены в пределах §4. Чужие текущие правки всё равно не трогать.
+- ~~Написать Playwright E2E и two-instance GUI приёмку~~ — обе проверки уже есть и выполнены. Shared-record GUI-тест публикует запись через API, а не запускает реального агента.
+- ~~Написать embedded-PG helper для hub REST-интеграции~~ — helper есть; отдельный sync integration-блок остаётся env-gated.
+- ~~Считать vision-путь совсем непроверенным~~ — на диске есть [результат реального Codex vision probe](../apps/desktop/tests/vision-live-probe.result.txt). Это ранее записанный результат, не свежий запуск в этой проверке документации.
+- ~~Обновить STATUS и README~~ — обновлены вместе с этим handoff, с сохранённым выводом команд.
 
 ### TODO (приоритизировано)
 
-1. ~~Пересобрать установщик~~ — ✅ выполнено 2026-10-25 (включает коллаб-редактор).
-2. ~~Раскрыть gated hub-интеграционные сьюты~~ — ✅ выполнено (коммит 67a2eb4): `tests/integration.test.ts` сам поднимает embedded-postgres, 11/11; попутно исправлен обработчик pg-ошибок в `app.ts` (unwrap DrizzleQueryError.cause → 409) — правка в НЕЗАКОММИЧЕННОМ app.ts агента, закоммитится вместе с его работой.
-3. **Довести/проверить K1–K3** после того, как параллельный агент закоммитится (или спросить пользователя, если он завис).
-4. **Двухмашинная приёмка мультиплеера** (нужен человек + вторая машина): hub по `docs/TWO-PC-GUIDE.md`, обе машины в один workspace, Second Brain → один документ → реальное совместное редактирование + presence-чипы. Код готов и юнит-протестирован, живой прогон не выполнялся.
-5. **Vision-генерация UI end-to-end**: реальный скриншот → `analyzeWithVision` через реальный `claude` CLI → schema-valid дерево. Сейчас протестированы только парсер JSON и локальный анализатор (fallback). Кнопка «Vision agent» в UI Generator.
-6. **Транскрипция**: `pip install faster-whisper` → `video:transcribeStatus` вернёт available → добавить в Video Studio кнопку «Auto-captions» (сейчас только импорт .srt). Мост `electron/video/ffmpeg.ts::transcribeStatus` готов.
-7. **Kanban-доска**: kind 'kanban' есть в схеме docs, UI-доски нет (Second Brain создаёт такие документы, но рисует их как текст).
-8. **Git merge UI** для worktree-веток `nexus/task-*`: хелперы в `electron/orchestrator/worktree.ts` есть (`mergeWorktree`), UI не сделан (сейчас вручную `git merge`).
-9. **Обновить docs/STATUS.md**: там ещё старые цифры (133 теста) и нет local-LiveOps/skills-менеджера/коллаб-редактора/e2e.
-10. Опционально: Open Cloud Analytics sync, macOS/Linux-сборка, код-подпись установщика, in-app редактор ролей участников.
+1. **Восстановить зелёный desktop-прогон:** live video-NL не применяет вертикальный формат; recovery оставляет unhandled SQLite rejections после закрытия БД. Затем повторить полный Vitest и typecheck. В этой задаче код/тесты не менялись.
+2. **Выполнить gated sync integration** с `HUB_TEST_DATABASE_URL` на отдельной тестовой БД: обычная команда этот блок не покрыла.
+3. **Две физические машины и реальные обрывы сети:** проверить по [TWO-PC-GUIDE.md](TWO-PC-GUIDE.md). Same-machine two-instance GUI уже пройден, но не заменяет эту приёмку. Отдельно нужен live-agent → shared task/patch → GUI напарника сценарий.
+4. **Свежая vision-приёмка через GUI:** screenshot → реальный агент → schema-valid дерево; существующий probe-артефакт не доказывает весь GUI-путь.
+5. **Транскрипция:** availability probe faster-whisper и импорт SRT есть; обработка аудио и Auto-captions UI остаются задачей. Установка пакета сама по себе не доказывает готовность функции.
+6. **Kanban-доска:** `kanban` есть как тип документа, но используется текстовый редактор.
+7. **Git merge UI** для `nexus/task-*`: `mergeWorktree` есть, UI отсутствует.
+8. Опционально: Open Cloud Analytics sync, macOS/Linux-сборка, код-подпись установщика, in-app редактор ролей участников. Сборка и установщик в этом прогоне не проверялись.
 
 ## 7. Что уже сделано и проверено (краткая история)
 
 - `e9e45dd` — фундамент: монорепо, shared-протокол, SQLite (drizzle+миграции), адаптеры агентов, оркестратор, hub, Luau-анализатор — все с тестами.
-- `8028c28` — полный функционал: 11 экранов, установщик NSIS, телеметрия (41 lune), 9 skills, docs. 133 теста.
-- `f708d96` — редизайн UI: слоистая тёмная тема, индиго-фиолетовые градиенты, KPI-карточки, анимации; визуальная проверка скриншотом 8/10 + доводка контраста.
+- `8028c28` — экраны приложения, установщик NSIS, телеметрия, project skills и docs. Текущие счётчики — в §4.
+- `f708d96` — редизайн UI: слоистая тёмная тема, индиго-фиолетовые градиенты, KPI-карточки, анимации.
 - `d6cac6e` (агент) — local-first LiveOps без БД, менеджер skills/prompts/hooks, one-click AI-диагностика, расширенная таксономия телеметрии.
 - `1c60d62` — Second Brain мультиплеер: Tiptap+Hocuspocus+JWT, y-indexeddb оффлайн-кэш, presence-чипы, markdown-bootstrap с XSS-экранированием, textarea-fallback.
-- (+ сейчас) — Playwright e2e 6/6; embedded-postgres установлен (бинарники на месте, helper не написан).
+- Свежая проверка 2026-10-25 — результаты в §4; embedded-postgres helper уже реализован. История коммитов не заменяет свежую проверку.
 
 Ключевые проверенные механики: safe-edit Studio (snapshot→classify→confirm→apply→rollback→drift-детект, in-process MCP-сервер), оркестратор (цепочка research→implementation(worktree, гейт)→qa, checkout не тронут), видео (реальные ffmpeg-циклы: синтез→probe→сцены→экспорт 1080×1920), discovery реальных CLI (claude 2.1.295, codex 0.163.0).
 

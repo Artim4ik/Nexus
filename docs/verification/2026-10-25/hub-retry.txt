@@ -1,0 +1,111 @@
+
+ RUN  v5.0.5 E:/Nexus/apps/hub
+
+{"level":30,"time":1792939223524,"pid":19528,"hostname":"VladGay","reqId":"req-1","req":{"method":"GET","url":"/health","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939223536,"pid":19528,"hostname":"VladGay","reqId":"req-1","res":{"statusCode":200},"responseTime":10.330500000000029,"msg":"request completed"}
+{"level":30,"time":1792939223540,"pid":19528,"hostname":"VladGay","reqId":"req-2","req":{"method":"POST","url":"/api/auth/register","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939223651,"pid":28380,"hostname":"VladGay","msg":"Server listening at http://127.0.0.1:56898"}
+{"level":30,"time":1792939223673,"pid":19528,"hostname":"VladGay","reqId":"req-2","res":{"statusCode":201},"responseTime":132.0988000000034,"msg":"request completed"}
+{"level":30,"time":1792939223674,"pid":19528,"hostname":"VladGay","reqId":"req-3","req":{"method":"POST","url":"/api/auth/register","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939223689,"pid":28380,"hostname":"VladGay","reqId":"req-1","req":{"method":"POST","url":"/api/auth/register","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939223773,"pid":19528,"hostname":"VladGay","reqId":"req-3","res":{"statusCode":409},"responseTime":99.30000000000291,"msg":"request completed"}
+{"level":30,"time":1792939223774,"pid":19528,"hostname":"VladGay","reqId":"req-4","req":{"method":"POST","url":"/api/auth/register","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939223777,"pid":19528,"hostname":"VladGay","reqId":"req-4","res":{"statusCode":400},"responseTime":2.4572000000007392,"msg":"request completed"}
+{"level":30,"time":1792939223778,"pid":19528,"hostname":"VladGay","reqId":"req-5","req":{"method":"POST","url":"/api/auth/login","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939223825,"pid":28380,"hostname":"VladGay","reqId":"req-1","res":{"statusCode":201},"responseTime":135.10420000000158,"msg":"request completed"}
+{"level":30,"time":1792939223839,"pid":28380,"hostname":"VladGay","reqId":"req-2","req":{"method":"POST","url":"/api/auth/register","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56903},"msg":"incoming request"}
+{"level":30,"time":1792939223939,"pid":28380,"hostname":"VladGay","reqId":"req-2","res":{"statusCode":201},"responseTime":100.63669999999911,"msg":"request completed"}
+{"level":30,"time":1792939223943,"pid":28380,"hostname":"VladGay","reqId":"req-3","req":{"method":"POST","url":"/api/workspaces","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939223954,"pid":19528,"hostname":"VladGay","reqId":"req-5","res":{"statusCode":401},"responseTime":176.11119999999937,"msg":"request completed"}
+{"level":30,"time":1792939223956,"pid":19528,"hostname":"VladGay","reqId":"req-6","req":{"method":"POST","url":"/api/auth/login","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939223961,"pid":28380,"hostname":"VladGay","reqId":"req-3","res":{"statusCode":201},"responseTime":17.37120000000141,"msg":"request completed"}
+{"level":30,"time":1792939223964,"pid":28380,"hostname":"VladGay","reqId":"req-4","req":{"method":"POST","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/invitations","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56903},"msg":"incoming request"}
+{"level":30,"time":1792939223978,"pid":28380,"hostname":"VladGay","reqId":"req-4","res":{"statusCode":201},"responseTime":13.68999999999869,"msg":"request completed"}
+{"level":30,"time":1792939223981,"pid":28380,"hostname":"VladGay","reqId":"req-5","req":{"method":"POST","url":"/api/invitations/bjjpgjfjut/accept","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939223996,"pid":28380,"hostname":"VladGay","reqId":"req-5","res":{"statusCode":200},"responseTime":14.718899999999849,"msg":"request completed"}
+{"level":30,"time":1792939224001,"pid":28380,"hostname":"VladGay","reqId":"req-6","req":{"method":"GET","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56903},"msg":"incoming request"}
+{"level":30,"time":1792939224008,"pid":28380,"hostname":"VladGay","reqId":"req-6","res":{"statusCode":200},"responseTime":6.57760000000053,"msg":"request completed"}
+{"level":30,"time":1792939224011,"pid":28380,"hostname":"VladGay","reqId":"req-7","req":{"method":"GET","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939224016,"pid":28380,"hostname":"VladGay","reqId":"req-7","res":{"statusCode":200},"responseTime":5.022499999999127,"msg":"request completed"}
+{"level":30,"time":1792939224067,"pid":19528,"hostname":"VladGay","reqId":"req-6","res":{"statusCode":200},"responseTime":110.78250000000116,"msg":"request completed"}
+{"level":30,"time":1792939224067,"pid":19528,"hostname":"VladGay","reqId":"req-7","req":{"method":"POST","url":"/api/workspaces","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939224084,"pid":19528,"hostname":"VladGay","reqId":"req-7","res":{"statusCode":201},"responseTime":16.795600000001286,"msg":"request completed"}
+{"level":30,"time":1792939224085,"pid":19528,"hostname":"VladGay","reqId":"req-8","req":{"method":"POST","url":"/api/auth/register","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939224211,"pid":19528,"hostname":"VladGay","reqId":"req-8","res":{"statusCode":201},"responseTime":125.43219999999928,"msg":"request completed"}
+{"level":30,"time":1792939224212,"pid":19528,"hostname":"VladGay","reqId":"req-9","req":{"method":"POST","url":"/api/workspaces/67bf02a0-238f-4b9c-8696-a2dcb5ce1f23/invitations","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939224214,"pid":19528,"hostname":"VladGay","reqId":"req-9","res":{"statusCode":403},"responseTime":2.6371999999973923,"msg":"request completed"}
+{"level":30,"time":1792939224215,"pid":19528,"hostname":"VladGay","reqId":"req-a","req":{"method":"POST","url":"/api/workspaces/67bf02a0-238f-4b9c-8696-a2dcb5ce1f23/invitations","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939224225,"pid":19528,"hostname":"VladGay","reqId":"req-a","res":{"statusCode":201},"responseTime":9.228699999999662,"msg":"request completed"}
+{"level":30,"time":1792939224226,"pid":19528,"hostname":"VladGay","reqId":"req-b","req":{"method":"POST","url":"/api/invitations/2sufxx7243/accept","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939224234,"pid":19528,"hostname":"VladGay","reqId":"req-b","res":{"statusCode":200},"responseTime":8.552400000000489,"msg":"request completed"}
+{"level":30,"time":1792939224235,"pid":19528,"hostname":"VladGay","reqId":"req-c","req":{"method":"GET","url":"/api/workspaces/67bf02a0-238f-4b9c-8696-a2dcb5ce1f23","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939224240,"pid":19528,"hostname":"VladGay","reqId":"req-c","res":{"statusCode":200},"responseTime":5.091000000000349,"msg":"request completed"}
+{"level":30,"time":1792939224242,"pid":19528,"hostname":"VladGay","reqId":"req-d","req":{"method":"POST","url":"/api/invitations/2sufxx7243/accept","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939224245,"pid":19528,"hostname":"VladGay","reqId":"req-d","res":{"statusCode":410},"responseTime":2.9013000000013562,"msg":"request completed"}
+{"level":30,"time":1792939224246,"pid":19528,"hostname":"VladGay","reqId":"req-e","req":{"method":"POST","url":"/api/workspaces/67bf02a0-238f-4b9c-8696-a2dcb5ce1f23/activity","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939224252,"pid":19528,"hostname":"VladGay","reqId":"req-e","res":{"statusCode":201},"responseTime":5.60019999999713,"msg":"request completed"}
+{"level":30,"time":1792939224252,"pid":19528,"hostname":"VladGay","reqId":"req-f","req":{"method":"GET","url":"/api/workspaces/67bf02a0-238f-4b9c-8696-a2dcb5ce1f23/activity","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939224257,"pid":19528,"hostname":"VladGay","reqId":"req-f","res":{"statusCode":200},"responseTime":5.184000000001106,"msg":"request completed"}
+{"level":30,"time":1792939224258,"pid":19528,"hostname":"VladGay","reqId":"req-g","req":{"method":"POST","url":"/api/telemetry/batch","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939224260,"pid":19528,"hostname":"VladGay","reqId":"req-g","res":{"statusCode":401},"responseTime":1.5187000000005355,"msg":"request completed"}
+{"level":30,"time":1792939224260,"pid":19528,"hostname":"VladGay","reqId":"req-h","req":{"method":"POST","url":"/api/telemetry/batch","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939224264,"pid":19528,"hostname":"VladGay","reqId":"req-h","res":{"statusCode":400},"responseTime":3.6777000000001863,"msg":"request completed"}
+{"level":30,"time":1792939224265,"pid":19528,"hostname":"VladGay","reqId":"req-i","req":{"method":"POST","url":"/api/telemetry/batch","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939224274,"pid":19528,"hostname":"VladGay","reqId":"req-i","res":{"statusCode":200},"responseTime":8.757999999997992,"msg":"request completed"}
+{"level":30,"time":1792939224275,"pid":19528,"hostname":"VladGay","reqId":"req-j","req":{"method":"GET","url":"/api/workspaces/67bf02a0-238f-4b9c-8696-a2dcb5ce1f23/telemetry/funnel?funnelId=onboarding","host":"localhost:80","remoteAddress":"127.0.0.1"},"msg":"incoming request"}
+{"level":30,"time":1792939224280,"pid":19528,"hostname":"VladGay","reqId":"req-j","res":{"statusCode":200},"responseTime":5.369000000002416,"msg":"request completed"}
+{"level":30,"time":1792939226334,"pid":28380,"hostname":"VladGay","reqId":"req-8","req":{"method":"POST","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/records","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939226468,"pid":28380,"hostname":"VladGay","reqId":"req-8","res":{"statusCode":201},"responseTime":134.3027000000002,"msg":"request completed"}
+{"level":30,"time":1792939226471,"pid":28380,"hostname":"VladGay","reqId":"req-9","req":{"method":"GET","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/records?types=agent_task","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56903},"msg":"incoming request"}
+{"level":30,"time":1792939226478,"pid":28380,"hostname":"VladGay","reqId":"req-9","res":{"statusCode":200},"responseTime":7.077400000001944,"msg":"request completed"}
+{"level":30,"time":1792939226482,"pid":28380,"hostname":"VladGay","reqId":"req-a","req":{"method":"POST","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/agent-events","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939226493,"pid":28380,"hostname":"VladGay","reqId":"req-a","res":{"statusCode":201},"responseTime":11.43069999999716,"msg":"request completed"}
+{"level":30,"time":1792939226495,"pid":28380,"hostname":"VladGay","reqId":"req-b","req":{"method":"GET","url":"/api/notifications","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56903},"msg":"incoming request"}
+{"level":30,"time":1792939226498,"pid":28380,"hostname":"VladGay","reqId":"req-b","res":{"statusCode":200},"responseTime":3.4873999999981606,"msg":"request completed"}
+{"level":30,"time":1792939226501,"pid":28380,"hostname":"VladGay","reqId":"req-c","req":{"method":"POST","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/records","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939226508,"pid":28380,"hostname":"VladGay","reqId":"req-c","res":{"statusCode":201},"responseTime":7.054100000001199,"msg":"request completed"}
+{"level":30,"time":1792939226510,"pid":28380,"hostname":"VladGay","reqId":"req-d","req":{"method":"GET","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/records?types=ai_report","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56903},"msg":"incoming request"}
+{"level":30,"time":1792939226513,"pid":28380,"hostname":"VladGay","reqId":"req-d","res":{"statusCode":200},"responseTime":3.5296000000016647,"msg":"request completed"}
+{"level":30,"time":1792939226515,"pid":28380,"hostname":"VladGay","reqId":"req-e","req":{"method":"POST","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/records","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939226522,"pid":28380,"hostname":"VladGay","reqId":"req-e","res":{"statusCode":201},"responseTime":7.085999999999331,"msg":"request completed"}
+{"level":30,"time":1792939226524,"pid":28380,"hostname":"VladGay","reqId":"req-f","req":{"method":"GET","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/records?types=graph_snapshot","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56903},"msg":"incoming request"}
+{"level":30,"time":1792939226528,"pid":28380,"hostname":"VladGay","reqId":"req-f","res":{"statusCode":200},"responseTime":4.332900000001246,"msg":"request completed"}
+{"level":30,"time":1792939226531,"pid":28380,"hostname":"VladGay","reqId":"req-g","req":{"method":"POST","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/patches","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939226547,"pid":28380,"hostname":"VladGay","reqId":"req-g","res":{"statusCode":201},"responseTime":16.03729999999996,"msg":"request completed"}
+{"level":30,"time":1792939226549,"pid":28380,"hostname":"VladGay","reqId":"req-h","req":{"method":"GET","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/patches","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56903},"msg":"incoming request"}
+{"level":30,"time":1792939226553,"pid":28380,"hostname":"VladGay","reqId":"req-h","res":{"statusCode":200},"responseTime":3.7845000000015716,"msg":"request completed"}
+{"level":30,"time":1792939226555,"pid":28380,"hostname":"VladGay","reqId":"req-i","req":{"method":"GET","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/patches/9449e8ab-37c0-4c8c-b112-b175af447735","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939226558,"pid":28380,"hostname":"VladGay","reqId":"req-i","res":{"statusCode":200},"responseTime":3.5305999999982305,"msg":"request completed"}
+{"level":30,"time":1792939226560,"pid":28380,"hostname":"VladGay","reqId":"req-j","req":{"method":"POST","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/patches","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56903},"msg":"incoming request"}
+{"level":30,"time":1792939226563,"pid":28380,"hostname":"VladGay","reqId":"req-j","res":{"statusCode":400},"responseTime":2.8778999999994994,"msg":"request completed"}
+{"level":30,"time":1792939226565,"pid":28380,"hostname":"VladGay","reqId":"req-k","req":{"method":"POST","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/records","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939226573,"pid":28380,"hostname":"VladGay","reqId":"req-k","res":{"statusCode":201},"responseTime":8.14679999999862,"msg":"request completed"}
+{"level":30,"time":1792939226575,"pid":28380,"hostname":"VladGay","reqId":"req-l","req":{"method":"POST","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/records","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56903},"msg":"incoming request"}
+{"level":30,"time":1792939226579,"pid":28380,"hostname":"VladGay","reqId":"req-l","res":{"statusCode":409},"responseTime":4.0887000000002445,"msg":"request completed"}
+{"level":30,"time":1792939226582,"pid":28380,"hostname":"VladGay","reqId":"req-m","req":{"method":"POST","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/records","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939226588,"pid":28380,"hostname":"VladGay","reqId":"req-m","res":{"statusCode":201},"responseTime":6.493000000002212,"msg":"request completed"}
+{"level":30,"time":1792939226590,"pid":28380,"hostname":"VladGay","reqId":"req-n","req":{"method":"POST","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/records","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56903},"msg":"incoming request"}
+{"level":30,"time":1792939226596,"pid":28380,"hostname":"VladGay","reqId":"req-n","res":{"statusCode":200},"responseTime":6.100099999999657,"msg":"request completed"}
+{"level":30,"time":1792939226598,"pid":28380,"hostname":"VladGay","reqId":"req-o","req":{"method":"GET","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/records?types=investigation","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939226601,"pid":28380,"hostname":"VladGay","reqId":"req-o","res":{"statusCode":200},"responseTime":3.7551000000021304,"msg":"request completed"}
+{"level":30,"time":1792939226604,"pid":28380,"hostname":"VladGay","reqId":"req-p","req":{"method":"POST","url":"/api/auth/register","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56903},"msg":"incoming request"}
+{"level":30,"time":1792939226701,"pid":28380,"hostname":"VladGay","reqId":"req-p","res":{"statusCode":201},"responseTime":96.4162000000033,"msg":"request completed"}
+{"level":30,"time":1792939226702,"pid":28380,"hostname":"VladGay","reqId":"req-q","req":{"method":"GET","url":"/api/workspaces/00000000-0000-4000-8000-00000000dead/records","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939226703,"pid":28380,"hostname":"VladGay","reqId":"req-q","res":{"statusCode":403},"responseTime":1.3247000000010303,"msg":"request completed"}
+{"level":30,"time":1792939226705,"pid":28380,"hostname":"VladGay","reqId":"req-r","req":{"method":"GET","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/events","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56903},"msg":"incoming request"}
+{"level":30,"time":1792939226706,"pid":28380,"hostname":"VladGay","reqId":"req-r","res":{"statusCode":403},"responseTime":1.077499999999418,"msg":"request completed"}
+{"level":30,"time":1792939226707,"pid":28380,"hostname":"VladGay","reqId":"req-s","req":{"method":"GET","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/patches","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939226708,"pid":28380,"hostname":"VladGay","reqId":"req-s","res":{"statusCode":403},"responseTime":1.2437000000027183,"msg":"request completed"}
+{"level":30,"time":1792939226710,"pid":28380,"hostname":"VladGay","reqId":"req-t","req":{"method":"GET","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/events?sinceEventId=0&limit=1000","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56903},"msg":"incoming request"}
+{"level":30,"time":1792939226714,"pid":28380,"hostname":"VladGay","reqId":"req-t","res":{"statusCode":200},"responseTime":3.4778000000005704,"msg":"request completed"}
+{"level":30,"time":1792939226715,"pid":28380,"hostname":"VladGay","reqId":"req-u","req":{"method":"GET","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/events?sinceEventId=4&limit=1000","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939226717,"pid":28380,"hostname":"VladGay","reqId":"req-u","res":{"statusCode":200},"responseTime":2.430000000000291,"msg":"request completed"}
+{"level":30,"time":1792939226720,"pid":28380,"hostname":"VladGay","reqId":"req-v","req":{"method":"GET","url":"/api/ws?workspaceId=f29732e0-615d-4075-94e3-10fa08b2480d&token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI4ODFmZTU3NS1iNjYxLTQzMDktOWExOC01NmEyZTYyYTQ1YjgiLCJuYW1lIjoiYWxpY2UiLCJpYXQiOjE3OTI5MzkyMjN9.kUB7gczWXeWmmx6_jpXyJ5grLj1aWnXD8bc01fCSzuA","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56903},"msg":"incoming request"}
+{"level":30,"time":1792939227039,"pid":28380,"hostname":"VladGay","reqId":"req-w","req":{"method":"POST","url":"/api/workspaces/f29732e0-615d-4075-94e3-10fa08b2480d/agent-events","host":"127.0.0.1:56898","remoteAddress":"127.0.0.1","remotePort":56900},"msg":"incoming request"}
+{"level":30,"time":1792939227045,"pid":28380,"hostname":"VladGay","reqId":"req-w","res":{"statusCode":201},"responseTime":5.634699999998702,"msg":"request completed"}
+
+ Test Files  5 passed (5)
+      Tests  39 passed (39)
+   Start at  16:40:04
+   Duration  24.81s (tests 54%, import 45%, transform 1%)
+

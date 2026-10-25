@@ -1,0 +1,9 @@
+
+ RUN  v5.0.5 E:/Nexus/packages/luau-analyzer
+
+
+ Test Files  3 passed (3)
+      Tests  47 passed (47)
+   Start at  16:37:22
+   Duration  794ms (transform 54%, import 29%, tests 11%, worker 6%)
+

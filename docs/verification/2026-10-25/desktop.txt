@@ -1,0 +1,23 @@
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v5.0.5 E:/Nexus/apps/desktop
+
+(node:31852) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+stdout | tests/nl-video-real.test.ts > REAL claude CLI video editing > request: "оставь самый насыщенный момент из первого файла и первый файл целиком, формат вертикальный" → valid timeline
+[nl-real] ok= false | refusal: в ответе агента нет JSON-массива клипов — правка не применена (ответ агента: "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)")
+[nl-real] clips: a1:0.0-15.0(keep,x1), a1:15.0-32.0(keep,x1), a1:32.0-45.0(keep,x1), a2:0.0-30.0(highlight,x1.2)
+
+stdout | tests/nl-video-real.test.ts
+[nl-real] claude installed: true 2.1.295 (Claude Code)
+
+ ❯ tests/nl-video-real.test.ts (2 tests | 1 failed) 199025ms
+   ❯ REAL claude CLI video editing (2)
+     × request: "оставь самый насыщенный момент из первого файла и первый файл целиком, формат вертикальный" → valid timeline 198137ms
+(node:37964) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ ❯ tests/orchestrator-recovery.test.ts (4 tests | 1 failed) 4298ms
+   ❯ Orchestrator recovery (4)
+     × checkpoint restoration: a NEW Orchestrator over the same DB resumes the graph 648ms
