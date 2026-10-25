@@ -20,7 +20,11 @@ end
 print("== events registry ==")
 
 check("canonical tutorial_step registered", Events.isRegistered(Events.tutorial_step))
-check("all 14 canonical events registered", #Events.all() == 14)
+-- Taxonomy: 14 canonical funnel events (spec §6) + 13 deep player-action
+-- events (full activity taxonomy) = 27 registered before any custom event.
+check("all 14 funnel canonical events registered", Events.isRegistered("session_start") and Events.isRegistered("tutorial_start") and Events.isRegistered("tutorial_step") and Events.isRegistered("tutorial_abandon") and Events.isRegistered("tutorial_complete") and Events.isRegistered("training_start") and Events.isRegistered("first_throw") and Events.isRegistered("first_reward") and Events.isRegistered("upgrade_interact") and Events.isRegistered("world_transition") and Events.isRegistered("rebirth") and Events.isRegistered("purchase_interact") and Events.isRegistered("client_error") and Events.isRegistered("server_error"))
+check("deep-action events registered", Events.isRegistered("ui_click") and Events.isRegistered("input_action") and Events.isRegistered("zone_enter") and Events.isRegistered("distance_milestone") and Events.isRegistered("friend_invite") and Events.isRegistered("thumbnail_click") and Events.isRegistered("mechanic_use") and Events.isRegistered("world_visit") and Events.isRegistered("donate_prompt") and Events.isRegistered("purchase_complete") and Events.isRegistered("session_heartbeat") and Events.isRegistered("idle_timeout") and Events.isRegistered("social_open"))
+check("27 canonical events total (14 funnel + 13 deep-action)", #Events.all() == 27)
 check("tutorial_step flagged as step event", Events.get(Events.tutorial_step).tutorialStep == true)
 check("session_start not a step event", Events.get(Events.session_start).tutorialStep == false)
 
@@ -39,7 +43,7 @@ check("too-short name rejected", not ok)
 ok, err = Events.register(("a"):rep(65, "a"))
 check("too-long name rejected", not ok)
 
-check("list grows to 15 after custom", #Events.all() == 15)
+check("list grows to 28 after custom (27 canonical + 1)", #Events.all() == 28)
 
 print("== validate (untrusted payload) ==")
 

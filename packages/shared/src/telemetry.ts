@@ -8,6 +8,7 @@
 import { z } from 'zod'
 
 export const TELEMETRY_EVENT_NAMES = [
+  // Canonical onboarding/funnel set (spec §6)
   'session_start',
   'tutorial_start',
   'tutorial_step',
@@ -22,6 +23,21 @@ export const TELEMETRY_EVENT_NAMES = [
   'purchase_interact',
   'client_error',
   'server_error',
+  // Deep player-action tracking (full activity taxonomy; mirrors the Luau
+  // registry in roblox/nexus-telemetry/src/events.luau)
+  'ui_click',
+  'input_action',
+  'zone_enter',
+  'distance_milestone',
+  'friend_invite',
+  'thumbnail_click',
+  'mechanic_use',
+  'world_visit',
+  'donate_prompt',
+  'purchase_complete',
+  'session_heartbeat',
+  'idle_timeout',
+  'social_open',
 ] as const
 export type TelemetryEventName = (typeof TELEMETRY_EVENT_NAMES)[number]
 
