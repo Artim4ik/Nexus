@@ -86,6 +86,7 @@ export function ConnectedFoldersView() {
           <ul className="flex flex-col gap-2">
             {folders.map((f) => {
               const excludes = (JSON.parse(f.excludes) as string[]).join(', ')
+              const remote = f.root_path === '' // mirrored from a teammate through the Hub
               return (
                 <li key={f.id} className="bg-panel2 rounded-lg px-3 py-2.5 flex flex-col gap-2">
                   <div className="flex items-center gap-3">
@@ -93,21 +94,23 @@ export function ConnectedFoldersView() {
                       <div className="text-[13px] font-medium flex items-center gap-2">
                         {f.label}
                         <Badge tone={STATUS_TONE[f.status]}>{f.status === 'indexing' ? <><Spinner /> indexing</> : f.status}</Badge>
-                        <Badge tone={f.sync_policy === 'local' ? 'dim' : 'accent'}>{f.sync_policy === 'local' ? 'local' : 'shared'}</Badge>
+                        <Badge tone={f.sync_policy === 'local' ? 'dim' : 'accent'}>{remote ? `shared from ${f.machine_id}` : f.sync_policy === 'local' ? 'local' : 'shared'}</Badge>
                       </div>
-                      <div className="text-[11px] text-dim truncate font-mono">{f.root_path}</div>
+                      <div className="text-[11px] text-dim truncate font-mono">{remote ? `${POLICY_LABEL[f.sync_policy]} — file contents stay on ${f.machine_id}` : f.root_path}</div>
                       <div className="text-[11px] text-dim">
                         {f.file_count} files · last indexed {f.last_indexed_at ? new Date(f.last_indexed_at).toLocaleString() : 'never'}
                         {f.last_error && <span className="text-bad"> · {f.last_error}</span>}
                       </div>
                     </div>
+                    {!remote && <>
                     <Button onClick={() => void run(() => k.reindex(f.id))}>Reindex</Button>
                     {f.status === 'paused'
                       ? <Button onClick={() => void run(() => k.resume(f.id))}>Resume</Button>
                       : <Button onClick={() => void run(() => k.pause(f.id))}>Pause</Button>}
                     <Button variant="danger" onClick={() => { if (confirm(`Remove ${f.label} from the index? Source files are not touched.`)) void run(() => k.removeFolder(f.id)) }}>Remove</Button>
+                    </>}
                   </div>
-                  <div className="flex gap-2 items-center text-[12px]">
+                  {!remote && <div className="flex gap-2 items-center text-[12px]">
                     <span className="text-dim">Project</span>
                     <Select value={f.project_id ?? ''} onChange={(e) => void run(() => k.updateFolder(f.id, { projectId: e.target.value || null }))}>
                       <option value="">— none —</option>
@@ -127,14 +130,14 @@ export function ConnectedFoldersView() {
                       }}
                     />
                     <Button variant="ghost" onClick={() => void k.problems(f.id).then((p) => setProblems((s) => ({ ...s, [f.id]: p })))}>Skipped/errors</Button>
-                  </div>
+                  </div>}
                   {problems[f.id] && (
                     <ul className="text-[11px] font-mono text-dim max-h-32 overflow-auto">
                       {problems[f.id]!.length === 0 && <li>none</li>}
                       {problems[f.id]!.map((p) => <li key={p.rel_path}>{p.status} · {p.rel_path}{p.error ? ` · ${p.error}` : ''}</li>)}
                     </ul>
                   )}
-                  {f.sync_policy !== 'local' && (
+                  {f.sync_policy !== 'local' && !remote && (
                     <div className="text-[11px] text-warn">
                       {POLICY_LABEL[f.sync_policy]}: teammates in this Hub workspace can see {f.sync_policy === 'shared-metadata' ? 'paths, sizes and revisions' : f.sync_policy === 'shared-knowledge' ? 'extracted text, symbols and knowledge entries' : 'the full content of files you select'}. Secret and excluded files are never shared.
                     </div>

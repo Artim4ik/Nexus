@@ -14,7 +14,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { resolveInsideRoot } from '../knowledge/policy.js'
 import { FolderIndexer } from '../knowledge/indexer.js'
-import type { KnowledgeStore } from '../knowledge/store.js'
+import { isRemoteFolder, type KnowledgeStore } from '../knowledge/store.js'
 
 export interface NexusServerOptions {
   store: KnowledgeStore
@@ -109,6 +109,7 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
   }, tool('nexus_read_source', async ({ folderId, path, startLine, endLine }: { folderId: string; path: string; startLine: number; endLine?: number }) => {
     const folder = folderOrFail(folderId)
     if (!folder) return fail(`Folder ${folderId} is not connected to this workspace. Use nexus_list_folders.`)
+    if (isRemoteFolder(folder)) return fail(`"${path}" lives on ${folder.machine_id} (shared through the Hub as ${folder.sync_policy}); its content is not on this machine and will not be reconstructed. Ask the teammate, or use the shared symbols/knowledge.`)
     const abs = resolveInsideRoot(folder.root_path, path)
     if (!abs) return fail(`Path "${path}" is outside the connected folder and cannot be read.`)
     const before = store.getFile(folder.id, path)
@@ -188,6 +189,7 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     const folder = folderOrFail(folderId)
     if (!folder) return fail(`Folder ${folderId} is not connected to this workspace. Use nexus_list_folders.`)
     if (folder.status === 'paused') return fail(`Folder ${folder.label} is paused by the user.`)
+    if (isRemoteFolder(folder)) return fail(`Folder ${folder.label} is indexed on ${folder.machine_id}, not on this machine.`)
     const p = await indexer.scan(folder)
     return ok({ folderId, scanned: p.scanned, changed: p.changed, removed: p.removed })
   }))

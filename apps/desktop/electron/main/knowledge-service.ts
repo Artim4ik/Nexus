@@ -15,7 +15,8 @@ import type { CodeGraph } from '@nexus/shared'
 import { GraphifyRuntime, killGraphifyProcesses, readGraph } from '../graphify/runtime.js'
 import { buildFolderGraph } from '../graphify/folder-graph.js'
 import { combinedView, graphifyView } from '../graphify/adapter.js'
-import { KNOWLEDGE_KINDS, type GraphRow, type KnowledgeKind } from '../knowledge/store.js'
+import { KNOWLEDGE_KINDS, isRemoteFolder, type GraphRow, type KnowledgeKind } from '../knowledge/store.js'
+import { KnowledgeShare, type ShareSync } from '../knowledge/share.js'
 import { CORE_PROMPTS, PromptRegistry, type PromptRole, type PromptTemplate } from '../knowledge/prompt-registry.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -42,6 +43,7 @@ export class KnowledgeService {
   private retryTimer: NodeJS.Timeout | null = null
   private stopped = false
   private http: Server | null = null
+  private shareTimer: NodeJS.Timeout | null = null
 
   readonly graphify: GraphifyRuntime
   readonly prompts: PromptRegistry
@@ -80,7 +82,7 @@ export class KnowledgeService {
   async rebuildGraph(folderId: string): Promise<GraphRow | null> {
     if (this.stopped || !this.graphifyVersion) return null
     const folder = this.store.allFolders().find((f) => f.id === folderId)
-    if (!folder || folder.status === 'paused') return null
+    if (!folder || folder.status === 'paused' || isRemoteFolder(folder)) return null
     const row = await buildFolderGraph(this.store, this.graphify, folder, join(this.dbPath, '..', 'graphs'), this.graphifyVersion)
     this.emit('knowledge:graph', { folderId, status: row.status })
     return row
@@ -90,7 +92,7 @@ export class KnowledgeService {
   start(): void {
     void (async () => {
       for (const folder of this.store.allFolders()) {
-        if (folder.status === 'paused') continue
+        if (folder.status === 'paused' || isRemoteFolder(folder)) continue
         if (!existsSync(folder.root_path)) {
           this.store.setFolderStatus(folder.id, 'error', 'Folder not found on this machine')
           continue
@@ -107,6 +109,7 @@ export class KnowledgeService {
     if (this.retryTimer) clearTimeout(this.retryTimer)
     this.indexer.close()
     for (const t of this.graphQueue.values()) clearTimeout(t)
+    if (this.shareTimer) clearInterval(this.shareTimer)
     killGraphifyProcesses()
     await this.stopHttp()
     await this.client?.close().catch(() => undefined)
@@ -224,6 +227,28 @@ export class KnowledgeService {
     return await this.client.callTool({ name, arguments: args })
   }
 
+  /**
+   * Share/mirror knowledge through the Hub sync once it exists. Publishing is
+   * idempotent and policy-gated (see KnowledgeShare); runs after Hub pulls/events
+   * and on a slow timer so entries saved by out-of-process MCP agents go out too.
+   */
+  attachSync(sync: ShareSync & { on(ev: string, fn: () => void): unknown }, loggedIn: () => boolean): void {
+    const share = new KnowledgeShare(this.store, sync)
+    const tick = () => {
+      const ws = this.workspaceId()
+      if (this.stopped || !loggedIn() || ws === 'local') return
+      try {
+        share.importRemote(ws)
+        share.publish(ws)
+      } catch (err) {
+        this.emit('knowledge:share-error', String(err))
+      }
+    }
+    sync.on('pulled', tick)
+    sync.on('event', tick)
+    this.shareTimer = setInterval(tick, 30_000)
+  }
+
   /** Effective registry prompt for a role (core or workspace override). */
   rolePrompt(role: PromptRole): string {
     return this.prompts.render(role, this.workspaceId())
@@ -251,6 +276,12 @@ export class KnowledgeService {
       if (v === undefined) throw new Error(`${what} not found in this workspace`)
       return v
     }
+    /** A folder whose files are on this disk; teammates' mirrored folders are refused. */
+    const localFolder = (id: string) => {
+      const f = need(this.store.getFolder(ws(), id), 'Folder')
+      if (isRemoteFolder(f)) throw new Error(`${f.label} is indexed on ${f.machine_id}; its files are not on this machine`)
+      return f
+    }
     ipcMain.handle('knowledge:listFolders', () => this.store.listFolders(ws()))
     ipcMain.handle('knowledge:addFolder', (_e, rootPath: string, opts: { projectId?: string | null; syncPolicy?: SyncPolicy } = {}) => {
       if (!existsSync(rootPath)) throw new Error(`Folder does not exist: ${rootPath}`)
@@ -264,22 +295,22 @@ export class KnowledgeService {
       return this.store.removeFolder(ws(), id)
     })
     ipcMain.handle('knowledge:reindex', async (_e, id: string) => {
-      const folder = need(this.store.getFolder(ws(), id), 'Folder')
-      return await this.indexer.scan(folder)
+      return await this.indexer.scan(localFolder(id))
     })
     ipcMain.handle('knowledge:pause', (_e, id: string) => {
-      need(this.store.getFolder(ws(), id), 'Folder')
+      localFolder(id)
       this.indexer.unwatch(id)
       this.store.setFolderStatus(id, 'paused')
     })
     ipcMain.handle('knowledge:resume', (_e, id: string) => {
-      need(this.store.getFolder(ws(), id), 'Folder')
+      localFolder(id)
       this.store.setFolderStatus(id, 'idle')
       const folder = this.store.getFolder(ws(), id)!
       this.indexer.watch(folder)
       void this.indexer.scan(folder).catch(() => undefined)
     })
     ipcMain.handle('knowledge:updateFolder', async (_e, id: string, patch: { syncPolicy?: SyncPolicy; excludes?: string[]; projectId?: string | null }) => {
+      localFolder(id)
       const folder = need(this.store.updateFolder(ws(), id, patch), 'Folder')
       if (patch.excludes) {
         // new exclusions apply immediately: rescan drops now-excluded files from the index
@@ -292,7 +323,7 @@ export class KnowledgeService {
     ipcMain.handle('knowledge:status', () => ({ workspaceId: ws(), ...this.store.status(ws()) }))
     ipcMain.handle('knowledge:search', (_e, query: string, limit = 30) => this.store.search(ws(), query, limit))
     ipcMain.handle('knowledge:readSource', async (_e, folderId: string, relPath: string) => {
-      const folder = need(this.store.getFolder(ws(), folderId), 'Folder')
+      const folder = localFolder(folderId)
       const rec = this.store.getFile(folderId, relPath)
       const abs = resolveInsideRoot(folder.root_path, relPath)
       if (!rec || !abs || rec.status !== 'indexed') throw new Error(`${relPath} is not readable (excluded, secret or not indexed)`)
@@ -335,7 +366,7 @@ export class KnowledgeService {
       return info
     })
     ipcMain.handle('graphify:rebuild', async (_e, folderId: string) => {
-      need(this.store.getFolder(ws(), folderId), 'Folder')
+      localFolder(folderId)
       if (!this.graphifyVersion) throw new Error('Graphify is not installed — install it from Connected Folders first')
       return await this.rebuildGraph(folderId)
     })

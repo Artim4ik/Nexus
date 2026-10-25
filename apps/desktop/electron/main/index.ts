@@ -629,6 +629,7 @@ app.whenReady().then(async () => {
   sync.on('event', (ev: { kind: string; payload?: Record<string, unknown> }) => broadcast('sync:event', ev))
   sync.on('conflict', (c: unknown) => broadcast('sync:conflict', c))
   sync.on('ws-state', (st: string) => broadcast('sync:ws-state', st))
+  knowledge.attachSync(sync, () => hubClient.getState().loggedIn)
 
   // Pre-provisioned hub (tests / managed deployments): apply env config once,
   // persisted so renderer views derive the right collab URL.

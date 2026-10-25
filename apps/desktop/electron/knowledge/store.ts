@@ -6,6 +6,10 @@
  */
 import Database from 'better-sqlite3'
 import { createHash, randomUUID } from 'node:crypto'
+import { hostname } from 'node:os'
+
+/** Folders mirrored from a teammate's machine via the Hub have no local root: their content is never on this disk. */
+export const isRemoteFolder = (f: { root_path: string }): boolean => f.root_path === ''
 
 export type SyncPolicy = 'local' | 'shared-metadata' | 'shared-knowledge' | 'shared-files'
 
@@ -186,7 +190,7 @@ export function ftsQuery(text: string): string | null {
 export class KnowledgeStore {
   readonly raw: Database.Database
 
-  constructor(path: string, readonly machineId = 'local') {
+  constructor(path: string, readonly machineId = hostname()) {
     this.raw = new Database(path)
     this.raw.pragma('journal_mode = WAL')
     this.raw.pragma('busy_timeout = 5000')
@@ -382,6 +386,53 @@ export class KnowledgeStore {
       `SELECT * FROM knowledge WHERE workspace_id = ? AND (? IS NULL OR kind = ?) AND (? IS NULL OR agent_role = ?) ORDER BY created_at DESC LIMIT ?`,
     ).all(workspaceId, opts.kind ?? null, opts.kind ?? null, opts.agentRole ?? null, opts.agentRole ?? null, opts.limit ?? 50) as Record<string, string | number | null>[]
     return rows.map((r) => this.toEntry(r))
+  }
+
+  /** Mirror a teammate's shared folder (metadata + symbols only; root stays empty = remote). */
+  upsertRemoteFolder(workspaceId: string, rec: { folderId: string; label: string; machineId: string; syncPolicy: SyncPolicy; lastIndexedAt: string | null; files: Array<{ path: string; kind: string; size: number; revision: number; hash: string; symbols?: SymbolInput[] }> }): void {
+    this.raw.transaction(() => {
+      const existing = this.raw.prepare(`SELECT root_path FROM folders WHERE id = ?`).get(rec.folderId) as { root_path: string } | undefined
+      if (existing && existing.root_path !== '') return // never overwrite a local folder with a remote mirror
+      this.raw.prepare(
+        `INSERT INTO folders (id, workspace_id, root_path, label, sync_policy, machine_id, created_at, last_indexed_at, status)
+         VALUES (?, ?, '', ?, ?, ?, ?, ?, 'idle')
+         ON CONFLICT(id) DO UPDATE SET label = excluded.label, sync_policy = excluded.sync_policy, last_indexed_at = excluded.last_indexed_at`,
+      ).run(rec.folderId, workspaceId, rec.label, rec.syncPolicy, rec.machineId, new Date().toISOString(), rec.lastIndexedAt)
+      const keep = new Set(rec.files.map((f) => f.path))
+      for (const path of this.listFilePaths(rec.folderId)) if (!keep.has(path)) this.deleteFile(rec.folderId, path)
+      for (const f of rec.files) {
+        this.upsertFile(rec.folderId, f.path, { kind: f.kind, size: f.size, mtimeMs: 0, hash: f.hash, status: 'metadata-only' }, [], f.symbols ?? [])
+        this.raw.prepare(`UPDATE files SET revision = ? WHERE folder_id = ? AND rel_path = ?`).run(f.revision, rec.folderId, f.path)
+      }
+    })()
+  }
+
+  removeRemoteFolder(workspaceId: string, folderId: string): void {
+    const f = this.getFolder(workspaceId, folderId)
+    if (f && isRemoteFolder(f)) this.removeFolder(workspaceId, folderId)
+  }
+
+  /** Mirror a teammate's knowledge entry, keeping its id and provenance. */
+  upsertRemoteKnowledge(workspaceId: string, e: Omit<KnowledgeEntry, 'staleRefs'>): void {
+    if (this.getKnowledge(workspaceId, e.id)) {
+      this.raw.prepare(`UPDATE knowledge SET verified = ?, title = ?, body = ? WHERE id = ? AND workspace_id = ?`).run(e.verified ? 1 : 0, e.title, e.body, e.id, workspaceId)
+      return
+    }
+    const contentHash = createHash('sha256').update(`${e.kind}\n${e.title.trim()}\n${e.body.trim()}`).digest('hex')
+    this.raw.transaction(() => {
+      this.raw.prepare(
+        `INSERT INTO knowledge (id, workspace_id, title, body, source_refs, author, verified, created_at, kind, agent_role, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(e.id, workspaceId, e.title, e.body, JSON.stringify(e.sourceRefs), e.author, e.verified ? 1 : 0, e.createdAt, e.kind, e.agentRole, contentHash)
+      this.raw.prepare(`INSERT INTO knowledge_fts (title, body, knowledge_id) VALUES (?, ?, ?)`).run(e.title, e.body, e.id)
+    })()
+  }
+
+  deleteKnowledge(workspaceId: string, id: string): void {
+    this.raw.transaction(() => {
+      if (this.raw.prepare(`DELETE FROM knowledge WHERE workspace_id = ? AND id = ?`).run(workspaceId, id).changes) {
+        this.raw.prepare(`DELETE FROM knowledge_fts WHERE knowledge_id = ?`).run(id)
+      }
+    })()
   }
 
   /** Only a person (UI) calls this; promotes an entry to verified. */
