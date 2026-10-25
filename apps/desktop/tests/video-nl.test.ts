@@ -47,7 +47,17 @@ beforeAll(() => {
 })
 
 afterAll(() => {
-  rmSync(tmp, { recursive: true, force: true })
+  // killed agent children may still hold the tmp dir briefly on Windows —
+  // retry before giving up; cleanup is best-effort (OS temp cleaner catches strays)
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      rmSync(tmp, { recursive: true, force: true })
+      return
+    } catch {
+      const start = Date.now()
+      while (Date.now() - start < 400) { /* busy-wait 400ms */ }
+    }
+  }
 })
 
 describe('extractJsonArray', () => {
