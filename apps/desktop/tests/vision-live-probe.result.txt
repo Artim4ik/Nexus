@@ -1,1 +1,1 @@
-FALLBACK — agent path failed, local analyzer used (agent returned no parsable JSON — used local analyzer)
+VERIFIED — real vision agent (codex) produced a schema-valid tree in 20.9s

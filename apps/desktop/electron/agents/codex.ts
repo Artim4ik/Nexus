@@ -72,6 +72,9 @@ export class CodexAdapter implements AgentAdapter {
       shell: true,
       windowsHide: true,
       cwd: spec.cwd,
+      // stdin MUST be closed/empty: `codex exec` blocks forever reading
+      // "additional input from stdin" when a pipe stays open
+      stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, NEXUS_SUBAGENT: taskId },
     })
 
