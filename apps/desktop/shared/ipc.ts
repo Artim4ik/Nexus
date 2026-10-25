@@ -262,6 +262,20 @@ export interface NexusApi {
     set(key: string, value: string): Promise<void>
     all(): Promise<Record<string, string>>
   }
+
+  /* multiplayer sync */
+  sync: {
+    status(): Promise<{ loggedIn: boolean; workspaceId: string | null; me: { id: string; displayName: string } | null; collab: { url: string; token: string | null } }>
+    records(recordType: string, projectId?: string): Promise<Array<{ recordType: string; recordId: string; projectId: string | null; version: number; payload: Record<string, unknown>; updatedBy: string | null; updatedAt: string }>>
+    conflicts(): Promise<Array<{ mutationId: string; recordType: string; recordId: string; current: Record<string, unknown>; ourPayload: Record<string, unknown> | null }>>
+    resolve(mutationId: string, strategy: 'theirs' | 'mine'): Promise<void>
+    enqueue(input: { recordType: string; recordId: string; projectId?: string | null; payload: Record<string, unknown> }): Promise<string | null>
+    pull(): Promise<void>
+    patches(): Promise<Array<Record<string, unknown>>>
+    patch(patchId: string): Promise<Record<string, unknown> | null>
+    notifications(): Promise<TeamNotification[]>
+    markRead(id: string): Promise<TeamNotification[]>
+  }
 }
 
 /** Push events from main → renderer. */
@@ -270,4 +284,6 @@ export interface NexusEvents {
   onTaskChanged(handler: (task: TaskRecord) => void): () => void
   onStudioChanged(handler: (state: StudioConnection) => void): () => void
   onNotification(handler: (n: TeamNotification) => void): () => void
+  onSyncEvent(handler: (ev: { kind: string; payload?: Record<string, unknown> }) => void): () => void
+  onSyncConflict(handler: (c: unknown) => void): () => void
 }

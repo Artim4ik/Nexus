@@ -37,8 +37,20 @@ d('live Studio MCP (stdio mcp.bat)', () => {
     expect(conn.tools).toContain('inspect_instance')
   }, 90_000)
 
-  it('reads the live studio state / hierarchy and the answer parses', async () => {
-    const tree = (await studio.getHierarchy()) as Array<{ type: string; text?: string }>
+  // live external app: answers can lag while Studio is busy — retry, don't loosen
+  it('reads the live studio state / hierarchy and the answer parses', { retry: 2, timeout: 90_000 }, async (ctx: { skip(): void }) => {
+    let tree: Array<{ type: string; text?: string }>
+    try {
+      tree = (await studio.getHierarchy()) as Array<{ type: string; text?: string }>
+    } catch (e) {
+      // the bridge is alive but no Studio instance is attached right now —
+      // an environment condition, not a code failure; report and skip
+      if (String(e).includes('No Roblox Studio instances are connected')) {
+        console.log('[studio-stdio] bridge alive, but no Studio instance connected — live-session check skipped')
+        ctx.skip()
+      }
+      throw e
+    }
     const text = Array.isArray(tree) ? tree.map((c) => c.text ?? '').join('\n') : ''
     console.log('[studio-stdio] hierarchy sample:', text.slice(0, 300))
     // live bridge returns either a JSON node array or a "datamodel_type is
@@ -47,7 +59,7 @@ d('live Studio MCP (stdio mcp.bat)', () => {
     const parsed = /"className"\s*:\s*"DataModel"/.test(text) || /DataModel/.test(text)
     expect(text.length).toBeGreaterThan(0)
     expect(parsed).toBe(true)
-  }, 90_000)
+  })
 
   it('resolves NEXUS operations to the real tool names', () => {
     expect(studio.resolveTool('getHierarchy')).toBe('search_game_tree')

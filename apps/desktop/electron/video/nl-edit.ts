@@ -263,10 +263,12 @@ export async function nlEditWithAgent(input: {
   let failure: string | undefined
   const handle = await agent.run(taskId, { prompt, cwd, timeoutMs, extraArgs: [], sandbox: 'read-only' }, (ev) => {
     if (ev.type === 'finished') {
-      resultText = ev.resultText
-      if (!ev.resultText) failure = 'агент завершился без результата'
+      // agents/adapters may emit several finished events (own + synthetic) —
+      // a result-bearing one must never be overwritten by an empty one
+      if (ev.resultText) resultText = ev.resultText
+      else if (resultText === undefined) failure = 'агент завершился без результата'
     }
-    if (ev.type === 'error' && ev.text) failure = ev.text
+    if (ev.type === 'error' && !resultText && ev.text) failure = ev.text
   })
 
   const deadline = Date.now() + timeoutMs
@@ -285,7 +287,10 @@ export async function nlEditWithAgent(input: {
 
   const json = extractJsonArray(resultText)
   if (!json) {
-    return { ok: false, changed: false, reason: 'в ответе агента нет JSON-массива клипов — правка не применена', applied: [], project }
+    // keep a snippet of the raw answer — refusals must carry the agent's own
+    // words (e.g. session limits) so the user sees WHY, not just that it failed
+    const snippet = resultText.trim().slice(0, 160)
+    return { ok: false, changed: false, reason: `в ответе агента нет JSON-массива клипов — правка не применена (ответ агента: "${snippet}")`, applied: [], project }
   }
 
   let parsed: z.infer<typeof AgentClips>

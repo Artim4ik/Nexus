@@ -68,8 +68,11 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     args.push('--output-format', 'stream-json', '--verbose')
     for (const extra of spec.extraArgs) args.push(extra)
 
-    // Positional: prompt first, then image paths (Claude Code headless accepts file args)
-    const positionals = [spec.prompt, ...spec.images]
+    // Prompt travels over STDIN, never as a shell argument: Windows cmd.exe
+    // mangles multi-line prompts containing quotes (e.g. JSON snippets), and
+    // `claude -p` reads stdin when no positional prompt is given. Image file
+    // paths stay positional (plain paths survive quoting).
+    const positionals = [...spec.images]
 
     const cmdLine = [COMMAND, ...args.map(q), ...positionals.map(q)].join(' ')
     const child: ChildProcess = spawn(cmdLine, {
@@ -78,6 +81,11 @@ export class ClaudeCodeAdapter implements AgentAdapter {
       cwd: spec.cwd,
       env: { ...process.env, NEXUS_SUBAGENT: taskId },
     })
+
+    // feed the prompt; write errors (EPIPE on early exit) are non-fatal
+    child.stdin?.on('error', () => undefined)
+    child.stdin?.write(spec.prompt)
+    child.stdin?.end()
 
     let sessionId: string | undefined
     let lastAssistant = ''

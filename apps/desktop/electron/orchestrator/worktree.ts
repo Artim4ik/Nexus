@@ -4,6 +4,8 @@
  * main checkout is never dirtied by agent work. Merge is a human action.
  */
 import { execCapture } from '../agents/types.js'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 
 export interface WorktreeInfo {
   taskId: string
@@ -50,12 +52,19 @@ export async function createWorktree(root: string, taskId: string): Promise<Work
     { cwd: root, timeoutMs: 60_000 },
   )
   if (res.failed) {
-    // Recovery path (crash retry / task retry): the branch or worktree from
-    // the previous run may still exist and hold the branch checked out.
-    // Prune stale registrations, force the branch back to HEAD, re-check out.
-    console.log(`[worktree] recovery for ${branch}: initial add failed, resetting stale worktree`)
+    // Recovery path (crash retry / task retry): the worktree from the
+    // previous run may still be registered. Reuse it when valid — resuming
+    // in the same tree is exactly what a retry wants — else reset it.
+    const list = await execCapture('git', ['worktree', 'list', '--porcelain'], { cwd: root, timeoutMs: 15_000 })
+    const registered = !list.failed && list.stdout.split('\n\n').some((entry) => entry.includes(`worktree ${path}`))
+    if (registered && existsSync(join(path, '.git'))) {
+      console.log(`[worktree] reuse existing worktree for ${branch}`)
+      return { taskId, branch, path }
+    }
+    console.log(`[worktree] recovery for ${branch}: resetting stale worktree`)
     await execCapture('git', ['worktree', 'remove', '--force', path], { cwd: root, timeoutMs: 60_000 })
-    await execCapture('git', ['worktree', 'prune'], { cwd: root, timeoutMs: 15_000 })
+    await execCapture('git', ['worktree', 'remove', '--force', '--force', path], { cwd: root, timeoutMs: 60_000 })
+    await execCapture('git', ['worktree', 'prune', '--expire', 'now'], { cwd: root, timeoutMs: 15_000 })
     await execCapture('git', ['branch', '-f', branch, 'HEAD'], { cwd: root, timeoutMs: 15_000 })
     const retry = await execCapture('git', ['worktree', 'add', path, branch], { cwd: root, timeoutMs: 60_000 })
     if (retry.failed) {
