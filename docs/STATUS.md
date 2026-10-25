@@ -65,7 +65,7 @@ Merge conflicts: only `docs/STATUS.md` (kept main's rewrite, appended this secti
 | Shared | **12/12** |
 | Luau analyzer | **47/47** |
 | Lune telemetry | **43/43** (client 7, events 21, server 15) |
-| TypeScript | desktop app + hub: 0 errors. Pre-existing, unchanged from main: 2 errors in desktop test files (`collab-editor.test.ts` jsx flag, `two-instance.e2e.test.ts` `window`), and `packages/shared` / `luau-analyzer` reference `@types/node` without depending on it |
+| TypeScript | **0 errors in all four packages** (`pnpm -r typecheck`) after the hardening pass below |
 
 Real integrations, run against the merged code:
 
@@ -91,5 +91,22 @@ Bugs found and fixed during integration (all in shipped code, each with a test):
 - Orchestrator: Retry left a lone task `pending` forever (nothing called `tick()`).
 
 Packaging: `apps/desktop/release/NEXUS-Setup-0.1.0-x64.exe` (155 MB, unsigned, default icon) built from the integrated code. Silent install (`/S /D=…`, 34 s) → installed copy passed `packaged.e2e` (startup, internal MCP from `app.asar`, Graphify discovery, persistence across restart, bundled MCP for external clients without Node) → silent uninstall removed files, HKCU uninstall entry and desktop shortcut.
+
+### Hardening pass (2026-10-25, after integration)
+
+- Typecheck: `packages/shared` dropped an unused `node` types entry; `luau-analyzer` now declares `@nexus/shared` (workspace) and `@types/node`; the collab-editor test is checked by the DOM/JSX project; two-instance test declares `window`.
+- Two-instance launch: each retry uses a fresh profile and closes a half-started instance (a stuck first launch held the profile lock and failed all retries). Not reproduced in 4 loops + 2 reruns afterwards; first-launch cause unproven.
+- Repeatability: knowledge/MCP, Graphify, orchestrator (incl. recovery + lifecycle), agent adapters, prompt registry, Studio safe-edit suites: 5/5 identical runs (33 passed, 1 opt-in skipped).
+- Independent security review (read-only reviewer agent) → fixed:
+  - Graphify ran `python -m` with the user's folder as cwd (a repo `json.py`/`graphify/` would execute) → `-I` + cwd in NEXUS storage.
+  - Codex prompt was passed through cmd.exe argv (`%VAR%` expansion could break quoting) → prompt via stdin; one shared `shellQuote` (trailing backslashes doubled, `%` refused).
+  - Graph tools/Graphify MCP could reveal excluded or secret files → served graph is policy-filtered (`graph.nexus.json`).
+  - HTTP token followed the currently active workspace → bound at start.
+  - MCP output/errors could carry absolute local paths → removed/redacted.
+  - Shared knowledge bodies were not scanned → secrets and local absolute paths block sharing; citations must be indexed files.
+  - One malformed teammate record stopped all sharing → per-record validation.
+  - Case-sensitive exclusions on Windows → case-insensitive.
+- MCP runtime: killing the app's NEXUS MCP server process → app detects it and reconnects with all tools (real-app e2e).
+- Agent sessions: CLI session ids are emitted but not persisted or resumed — a retried/recovered task starts a fresh agent session (gap, see priorities).
 
 Still open: live Codex MCP conversation (account limit), PDF text extraction, shared Graphify snapshots, `shared-files` policy, execution-graph UI, task/artifact/patch-review MCP tools, physical two-computer test, code signing.
