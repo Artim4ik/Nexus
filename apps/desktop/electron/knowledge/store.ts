@@ -5,7 +5,7 @@
  * Every query is scoped by workspace_id — there is no cross-workspace read path.
  */
 import Database from 'better-sqlite3'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 
 export type SyncPolicy = 'local' | 'shared-metadata' | 'shared-knowledge' | 'shared-files'
 
@@ -55,6 +55,28 @@ export interface SearchHit {
   snippet: string
 }
 
+/**
+ * Knowledge classes. Agents may only write the unverified ones; source facts,
+ * decisions and preferences become authoritative only through a person in the UI.
+ */
+export const KNOWLEDGE_KINDS = ['source_fact', 'observation', 'decision', 'task_history', 'agent_memory', 'preference'] as const
+export type KnowledgeKind = (typeof KNOWLEDGE_KINDS)[number]
+export const AGENT_WRITABLE_KINDS: KnowledgeKind[] = ['observation', 'task_history', 'agent_memory']
+
+export interface KnowledgeEntry {
+  id: string
+  title: string
+  body: string
+  kind: KnowledgeKind
+  agentRole: string | null
+  verified: boolean
+  author: string
+  createdAt: string
+  sourceRefs: Array<{ folderId: string; path: string; line?: number; revision?: number }>
+  /** cited files whose indexed revision moved past the cited one, or that disappeared */
+  staleRefs: Array<{ path: string; cited?: number; current: number | null }>
+}
+
 /** Append-only: MIGRATIONS[n-1] upgrades schema version n → n+1. */
 const MIGRATIONS = [
   `ALTER TABLE folders ADD COLUMN project_id TEXT;`,
@@ -73,6 +95,10 @@ const MIGRATIONS = [
     error TEXT,
     index_rev_at_build TEXT
   );`,
+  `ALTER TABLE knowledge ADD COLUMN kind TEXT NOT NULL DEFAULT 'observation';
+   ALTER TABLE knowledge ADD COLUMN agent_role TEXT;
+   ALTER TABLE knowledge ADD COLUMN content_hash TEXT;
+   CREATE INDEX idx_knowledge_hash ON knowledge(workspace_id, content_hash);`,
 ]
 
 export interface GraphRow {
@@ -330,29 +356,67 @@ export class KnowledgeStore {
   }
 
   // ── curated knowledge ──────────────────────────────────────────────────
-  saveKnowledge(workspaceId: string, input: { title: string; body: string; sourceRefs: unknown[]; author: string; verified?: boolean }): string {
+  /** Dedupes identical entries (same kind/title/body) per workspace; returns the existing id then. */
+  saveKnowledge(workspaceId: string, input: { title: string; body: string; sourceRefs: unknown[]; author: string; verified?: boolean; kind?: KnowledgeKind; agentRole?: string | null }): string {
+    const kind = input.kind ?? 'observation'
+    const contentHash = createHash('sha256').update(`${kind}\n${input.title.trim()}\n${input.body.trim()}`).digest('hex')
+    const dup = this.raw.prepare(`SELECT id FROM knowledge WHERE workspace_id = ? AND content_hash = ?`).get(workspaceId, contentHash) as { id: string } | undefined
+    if (dup) return dup.id
     const id = randomUUID()
     this.raw.transaction(() => {
       this.raw.prepare(
-        `INSERT INTO knowledge (id, workspace_id, title, body, source_refs, author, verified, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(id, workspaceId, input.title, input.body, JSON.stringify(input.sourceRefs), input.author, input.verified ? 1 : 0, new Date().toISOString())
+        `INSERT INTO knowledge (id, workspace_id, title, body, source_refs, author, verified, created_at, kind, agent_role, content_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(id, workspaceId, input.title, input.body, JSON.stringify(input.sourceRefs), input.author, input.verified ? 1 : 0, new Date().toISOString(), kind, input.agentRole ?? null, contentHash)
       this.raw.prepare(`INSERT INTO knowledge_fts (title, body, knowledge_id) VALUES (?, ?, ?)`).run(input.title, input.body, id)
     })()
     return id
+  }
+
+  getKnowledge(workspaceId: string, id: string): KnowledgeEntry | undefined {
+    const r = this.raw.prepare(`SELECT * FROM knowledge WHERE workspace_id = ? AND id = ?`).get(workspaceId, id) as Record<string, string | number | null> | undefined
+    return r ? this.toEntry(r) : undefined
+  }
+
+  listKnowledge(workspaceId: string, opts: { kind?: KnowledgeKind; agentRole?: string; limit?: number } = {}): KnowledgeEntry[] {
+    const rows = this.raw.prepare(
+      `SELECT * FROM knowledge WHERE workspace_id = ? AND (? IS NULL OR kind = ?) AND (? IS NULL OR agent_role = ?) ORDER BY created_at DESC LIMIT ?`,
+    ).all(workspaceId, opts.kind ?? null, opts.kind ?? null, opts.agentRole ?? null, opts.agentRole ?? null, opts.limit ?? 50) as Record<string, string | number | null>[]
+    return rows.map((r) => this.toEntry(r))
+  }
+
+  /** Only a person (UI) calls this; promotes an entry to verified. */
+  setVerified(workspaceId: string, id: string, verified: boolean): boolean {
+    return this.raw.prepare(`UPDATE knowledge SET verified = ? WHERE workspace_id = ? AND id = ?`).run(verified ? 1 : 0, workspaceId, id).changes > 0
+  }
+
+  private toEntry(r: Record<string, string | number | null>): KnowledgeEntry {
+    const refs = JSON.parse(String(r.source_refs ?? '[]')) as KnowledgeEntry['sourceRefs']
+    const staleRefs: KnowledgeEntry['staleRefs'] = []
+    for (const ref of refs) {
+      if (!ref?.folderId || !ref.path) continue
+      const f = this.getFile(ref.folderId, ref.path)
+      if (!f) staleRefs.push({ path: ref.path, cited: ref.revision, current: null })
+      else if (ref.revision && f.revision > ref.revision) staleRefs.push({ path: ref.path, cited: ref.revision, current: f.revision })
+    }
+    return {
+      id: String(r.id), title: String(r.title), body: String(r.body), kind: (r.kind ?? 'observation') as KnowledgeKind,
+      agentRole: (r.agent_role as string | null) ?? null, verified: r.verified === 1, author: String(r.author), createdAt: String(r.created_at),
+      sourceRefs: refs, staleRefs,
+    }
   }
 
   searchKnowledge(workspaceId: string, text: string, limit = 10): SearchHit[] {
     const q = ftsQuery(text)
     if (!q) return []
     const rows = this.raw.prepare(
-      `SELECT k.id, k.title, snippet(knowledge_fts, 1, '[', ']', '…', 24) AS snip FROM knowledge_fts f
+      `SELECT k.id, k.title, k.kind, k.verified, snippet(knowledge_fts, 1, '[', ']', '…', 24) AS snip FROM knowledge_fts f
        JOIN knowledge k ON k.id = f.knowledge_id WHERE knowledge_fts MATCH ? AND k.workspace_id = ? ORDER BY rank LIMIT ?`,
-    ).all(q, workspaceId, limit) as { id: string; title: string; snip: string }[]
-    return rows.map((r) => ({ type: 'knowledge', knowledgeId: r.id, title: r.title, snippet: r.snip }))
+    ).all(q, workspaceId, limit) as { id: string; title: string; kind: string; verified: number; snip: string }[]
+    return rows.map((r) => ({ type: 'knowledge', knowledgeId: r.id, title: r.title, symbolKind: `${r.kind}${r.verified ? ' · verified' : ' · unverified'}`, snippet: r.snip }))
   }
 
-  recentKnowledge(workspaceId: string, limit = 10): { id: string; title: string; verified: number; created_at: string }[] {
-    return this.raw.prepare(`SELECT id, title, verified, created_at FROM knowledge WHERE workspace_id = ? ORDER BY created_at DESC LIMIT ?`).all(workspaceId, limit) as { id: string; title: string; verified: number; created_at: string }[]
+  recentKnowledge(workspaceId: string, limit = 10): { id: string; title: string; verified: number; kind: string; created_at: string }[] {
+    return this.raw.prepare(`SELECT id, title, verified, kind, created_at FROM knowledge WHERE workspace_id = ? ORDER BY created_at DESC LIMIT ?`).all(workspaceId, limit) as { id: string; title: string; verified: number; kind: string; created_at: string }[]
   }
 
   status(workspaceId: string): { folders: number; files: number; indexed: number; metadataOnly: number; skippedSecret: number; errors: number; symbols: number; knowledge: number } {

@@ -20,7 +20,7 @@ export interface OrchestratorDeps {
   dbBundle: DbBundle
   registry: AgentRegistry
   /** NEXUS knowledge: compact context for new runs + CLI args attaching the NEXUS MCP server. */
-  knowledge?: { contextPreamble(): string; agentArgs(kind: string): string[] }
+  knowledge?: { contextPreamble(): string; agentArgs(kind: string): string[]; rolePrompt?(role: SubagentRole): string }
 }
 
 function rowToRecord(row: TaskRow): TaskRecord {
@@ -258,7 +258,7 @@ export class Orchestrator extends EventEmitter {
     await this.addEvent(task.id, 'status', `dispatched to ${agentKind} (${role.title})${worktree ? ' [worktree]' : ''}`)
 
     const { registry, knowledge } = this.deps
-    const prompt = buildTaskPrompt(task.role, task.prompt, knowledge?.contextPreamble())
+    const prompt = buildTaskPrompt(task.role, task.prompt, knowledge?.contextPreamble(), knowledge?.rolePrompt?.(task.role))
     try {
       await registry.run(agentKind, task.id, {
         prompt,

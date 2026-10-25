@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { readGraph } from '../graphify/runtime.js'
 import { neighborhood } from '../graphify/adapter.js'
+import { PromptRegistry } from '../knowledge/prompt-registry.js'
 import { createHash } from 'node:crypto'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
@@ -37,6 +38,7 @@ function fail(message: string): ToolResult {
 export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
   const { store, workspaceId } = opts
   const indexer = new FolderIndexer(store)
+  const prompts = new PromptRegistry(store)
   const server = new McpServer(
     { name: 'nexus', version: opts.version ?? '0.1.0' },
     {
@@ -190,25 +192,80 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     return ok({ folderId, scanned: p.scanned, changed: p.changed, removed: p.removed })
   }))
 
+  const sourceRefsSchema = z.array(z.object({
+    folderId: z.string().uuid(),
+    path: z.string().max(1024),
+    line: z.number().int().min(1).optional(),
+    revision: z.number().int().min(1).optional(),
+  })).max(50).default([]).describe('Source files the entry is based on (from search/read results).')
+  type Ref = { folderId: string; path: string; line?: number; revision?: number }
+  const badRef = (refs: Ref[]) => refs.find((r) => !folderOrFail(r.folderId))
+
   server.registerTool('nexus_save_knowledge', {
     title: 'Save knowledge entry',
-    description: 'Save a durable knowledge entry (finding, decision, explanation) for this workspace so later conversations can find it with nexus_search_knowledge. Entries saved here are stored as unverified until a person verifies them in NEXUS.',
+    description: 'Save a durable knowledge entry for this workspace so later conversations can find it with nexus_search_knowledge. kind: "observation" (finding/hypothesis) or "task_history" (what a task did and its outcome). Always stored as unverified; verified facts and approved decisions are set by a person in NEXUS. Identical entries are deduplicated.',
     inputSchema: {
       title: z.string().min(3).max(200).describe('Short headline.'),
       body: z.string().min(1).max(20_000).describe('Markdown body.'),
-      sourceRefs: z.array(z.object({
-        folderId: z.string().uuid(),
-        path: z.string().max(1024),
-        line: z.number().int().min(1).optional(),
-        revision: z.number().int().min(1).optional(),
-      })).max(50).default([]).describe('Source files the entry is based on (from search/read results).'),
+      kind: z.enum(['observation', 'task_history']).default('observation').describe('Knowledge class.'),
+      sourceRefs: sourceRefsSchema,
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  }, tool('nexus_save_knowledge', ({ title, body, sourceRefs }: { title: string; body: string; sourceRefs: { folderId: string; path: string }[] }) => {
-    for (const r of sourceRefs) if (!folderOrFail(r.folderId)) return fail(`sourceRefs folder ${r.folderId} is not in this workspace.`)
-    const id = store.saveKnowledge(workspaceId, { title, body, sourceRefs, author: opts.actor, verified: false })
-    return ok({ id, title, verified: false })
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_save_knowledge', ({ title, body, kind, sourceRefs }: { title: string; body: string; kind: 'observation' | 'task_history'; sourceRefs: Ref[] }) => {
+    const bad = badRef(sourceRefs)
+    if (bad) return fail(`sourceRefs folder ${bad.folderId} is not in this workspace.`)
+    const id = store.saveKnowledge(workspaceId, { title, body, sourceRefs, kind, author: opts.actor, verified: false })
+    return ok({ id, title, kind, verified: false })
   }))
+
+  server.registerTool('nexus_get_knowledge', {
+    title: 'Get knowledge entry',
+    description: 'Full text of one knowledge entry (search returns only snippets), with its class, verification state, cited sources and which citations are stale because the file changed or disappeared since.',
+    inputSchema: { id: z.string().uuid().describe('knowledgeId from a search hit.') },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_get_knowledge', ({ id }: { id: string }) => {
+    const e = store.getKnowledge(workspaceId, id)
+    return e ? ok({ ...e }) : fail(`Knowledge entry ${id} not found in this workspace.`)
+  }))
+
+  server.registerTool('nexus_save_agent_memory', {
+    title: 'Save agent memory',
+    description: 'Persist a working memory for an agent role (lesson learned, where something lives, a convention) so the next run of that role in this workspace can recall it with nexus_get_agent_memory. Unverified by design.',
+    inputSchema: {
+      role: z.enum(['orchestrator', 'research', 'implementation', 'qa']).describe('Agent role the memory belongs to.'),
+      title: z.string().min(3).max(200),
+      body: z.string().min(1).max(8_000),
+      sourceRefs: sourceRefsSchema,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_save_agent_memory', ({ role, title, body, sourceRefs }: { role: string; title: string; body: string; sourceRefs: Ref[] }) => {
+    const bad = badRef(sourceRefs)
+    if (bad) return fail(`sourceRefs folder ${bad.folderId} is not in this workspace.`)
+    const id = store.saveKnowledge(workspaceId, { title, body, sourceRefs, kind: 'agent_memory', agentRole: role, author: opts.actor })
+    return ok({ id, role, title })
+  }))
+
+  server.registerTool('nexus_get_agent_memory', {
+    title: 'Get agent memory',
+    description: 'Recall memories saved for an agent role in this workspace (newest first), with stale-citation flags.',
+    inputSchema: {
+      role: z.enum(['orchestrator', 'research', 'implementation', 'qa']).optional().describe('Filter by role; omit for all roles.'),
+      limit: z.number().int().min(1).max(50).default(15),
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_get_agent_memory', ({ role, limit }: { role?: string; limit: number }) =>
+    ok({ memories: store.listKnowledge(workspaceId, { kind: 'agent_memory', agentRole: role, limit }) })))
+
+  // Effective role prompts as MCP prompts, so external clients get the same policies as NEXUS's own runs.
+  for (const role of ['orchestrator', 'research', 'implementation', 'qa'] as const) {
+    server.registerPrompt(`nexus-${role}`, {
+      title: `NEXUS ${role} agent`,
+      description: `Effective NEXUS ${role} instructions for this workspace (core template or workspace override).`,
+      argsSchema: { task: z.string().optional().describe('The task to work on.') },
+    }, ({ task }) => ({
+      messages: [{ role: 'user', content: { type: 'text', text: `${prompts.render(role, workspaceId)}${task ? `\n\n--- TASK ---\n${task}` : ''}` } }],
+    }))
+  }
 
   server.registerResource('workspace-summary', 'nexus://workspace/summary', {
     title: 'NEXUS workspace summary',

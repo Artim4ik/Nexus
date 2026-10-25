@@ -166,6 +166,15 @@ const api: NexusApi = {
     clients: () => ipcRenderer.invoke('knowledge:clients'),
     clientRegister: (kind) => ipcRenderer.invoke('knowledge:clientRegister', kind),
     clientUnregister: (kind) => ipcRenderer.invoke('knowledge:clientUnregister', kind),
+    prompts: {
+      list: () => ipcRenderer.invoke('prompts:list'),
+      history: (role) => ipcRenderer.invoke('prompts:history', role),
+      saveOverride: (t) => ipcRenderer.invoke('prompts:saveOverride', t),
+      restore: (versionId) => ipcRenderer.invoke('prompts:restore', versionId),
+      render: (role) => ipcRenderer.invoke('prompts:render', role),
+    },
+    listEntries: (opts) => ipcRenderer.invoke('knowledge:listEntries', opts),
+    setVerified: (id, verified) => ipcRenderer.invoke('knowledge:setVerified', id, verified),
     graphify: {
       status: () => ipcRenderer.invoke('graphify:status'),
       install: () => ipcRenderer.invoke('graphify:install'),

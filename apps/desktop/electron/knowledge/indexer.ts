@@ -9,6 +9,7 @@ import { lstat, readdir, readFile } from 'node:fs/promises'
 import { extname, join, relative } from 'node:path'
 import { containsSecret, isExcludedDir, isExcludedFile, isExcludedRelPath, toPosix } from './policy.js'
 import type { ChunkInput, FolderRow, KnowledgeStore, SymbolInput } from './store.js'
+import { docxToText } from './docx.js'
 
 const TEXT_KINDS: Record<string, string> = {
   '.ts': 'typescript', '.tsx': 'typescript', '.mts': 'typescript', '.cts': 'typescript',
@@ -18,7 +19,7 @@ const TEXT_KINDS: Record<string, string> = {
   '.md': 'markdown', '.mdx': 'markdown', '.txt': 'text', '.html': 'html', '.htm': 'html', '.css': 'css',
   '.srt': 'transcript', '.vtt': 'transcript',
 }
-// shortcut: binaries are indexed as metadata only (path, size, hash); add PDF/DOCX text extraction when a parser dep is approved.
+// binaries are indexed as metadata only (path, size, hash) — except DOCX, whose text is extracted (see textOf)
 const BINARY_KINDS: Record<string, string> = {
   '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.gif': 'image', '.webp': 'image', '.svg': 'image', '.psd': 'image',
   '.pdf': 'pdf', '.docx': 'docx', '.mp4': 'video', '.mov': 'video', '.mkv': 'video', '.webm': 'video',
@@ -67,6 +68,15 @@ export function extractSymbols(kind: string, lines: string[]): SymbolInput[] {
     }
   })
   return out
+}
+
+/** Searchable text of a file, or null when only metadata can be indexed. */
+function textOf(cls: { kind: string; text: boolean }, buf: Buffer): string | null {
+  if (buf.length === 0) return null
+  if (cls.kind === 'docx') return docxToText(buf)
+  // shortcut: PDF text is not extracted (needs a parser dependency); PDFs are indexed as metadata only
+  if (!cls.text || buf.subarray(0, 8192).includes(0)) return null
+  return buf.toString('utf8')
 }
 
 function chunk(lines: string[]): ChunkInput[] {
@@ -152,11 +162,11 @@ export class FolderIndexer {
       this.store.upsertFile(folder.id, rel, { ...meta, status: prev.status, error: prev.error }, ...this.contentFor(cls, buf))
       return false
     }
-    if (!cls.text || buf.length === 0 || buf.subarray(0, 8192).includes(0)) {
+    const text = textOf(cls, buf)
+    if (text === null) {
       this.store.upsertFile(folder.id, rel, { ...meta, status: 'metadata-only' }, [], [])
       return true
     }
-    const text = buf.toString('utf8')
     if (containsSecret(text)) {
       this.store.upsertFile(folder.id, rel, { ...meta, status: 'skipped-secret' }, [], [])
       return true
@@ -166,9 +176,8 @@ export class FolderIndexer {
   }
 
   private contentFor(cls: { kind: string; text: boolean }, buf: Buffer): [ChunkInput[], SymbolInput[]] {
-    if (!cls.text || buf.length === 0 || buf.subarray(0, 8192).includes(0)) return [[], []]
-    const text = buf.toString('utf8')
-    if (containsSecret(text)) return [[], []]
+    const text = textOf(cls, buf)
+    if (text === null || containsSecret(text)) return [[], []]
     const lines = text.split(/\r?\n/)
     return [chunk(lines), extractSymbols(cls.kind, lines)]
   }

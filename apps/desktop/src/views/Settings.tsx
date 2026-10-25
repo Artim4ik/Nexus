@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Panel, Button, Input, Field } from '../components/ui'
+import { AgentPrompts } from '../components/AgentPrompts'
 
 export function SettingsView() {
   const [settings, setSettings] = useState<Record<string, string>>({})
@@ -17,6 +18,7 @@ export function SettingsView() {
           <div>Shortcuts: <kbd>Ctrl+K</kbd> command palette · <kbd>Ctrl+B</kbd> toggle sidebar</div>
         </div>
       </Panel>
+      <AgentPrompts />
       <Panel title="Settings store">
         <div className="flex gap-2 items-end mb-3">
           <Field label="Key"><Input value={key} onChange={(e) => setKey(e.target.value)} placeholder="agent.research" /></Field>

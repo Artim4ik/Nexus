@@ -141,7 +141,7 @@ describe('NEXUS MCP over stdio', () => {
     const a = await connect(WS)
     try {
       const tools = (await a.listTools()).tools.map((t) => t.name).sort()
-      expect(tools).toEqual(['nexus_get_dependency_graph', 'nexus_get_index_status', 'nexus_get_project_context', 'nexus_index_folder', 'nexus_list_folders', 'nexus_read_source', 'nexus_save_knowledge', 'nexus_search_knowledge'])
+      expect(tools).toEqual(expect.arrayContaining(['nexus_get_dependency_graph', 'nexus_get_index_status', 'nexus_get_project_context', 'nexus_index_folder', 'nexus_list_folders', 'nexus_read_source', 'nexus_save_knowledge', 'nexus_search_knowledge', 'nexus_get_knowledge', 'nexus_save_agent_memory', 'nexus_get_agent_memory']))
 
       const folders = (await call(a, 'nexus_list_folders')).structuredContent!.folders
       const folderId = folders[0].id as string

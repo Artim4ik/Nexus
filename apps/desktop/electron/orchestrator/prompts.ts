@@ -64,9 +64,9 @@ export const ROLE_SPECS: Record<SubagentRole, RoleSpec> = {
 }
 
 /** Compose the final prompt sent to a subagent process. */
-export function buildTaskPrompt(role: SubagentRole, taskPrompt: string, context?: string): string {
+export function buildTaskPrompt(role: SubagentRole, taskPrompt: string, context?: string, instructions?: string): string {
   const spec = ROLE_SPECS[role]
-  const parts = [spec.systemPrompt, '', '--- TASK ---', taskPrompt]
+  const parts = [instructions ?? spec.systemPrompt, '', '--- TASK ---', taskPrompt]
   if (context && context.trim()) parts.push('', '--- CONTEXT ---', context.trim())
   parts.push(
     '',

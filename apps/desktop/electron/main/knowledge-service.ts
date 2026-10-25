@@ -15,7 +15,8 @@ import type { CodeGraph } from '@nexus/shared'
 import { GraphifyRuntime, killGraphifyProcesses, readGraph } from '../graphify/runtime.js'
 import { buildFolderGraph } from '../graphify/folder-graph.js'
 import { combinedView, graphifyView } from '../graphify/adapter.js'
-import type { GraphRow } from '../knowledge/store.js'
+import { KNOWLEDGE_KINDS, type GraphRow, type KnowledgeKind } from '../knowledge/store.js'
+import { CORE_PROMPTS, PromptRegistry, type PromptRole, type PromptTemplate } from '../knowledge/prompt-registry.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { KnowledgeStore, type SyncPolicy } from '../knowledge/store.js'
@@ -43,6 +44,7 @@ export class KnowledgeService {
   private http: Server | null = null
 
   readonly graphify: GraphifyRuntime
+  readonly prompts: PromptRegistry
   private graphifyVersion: string | null = null
   private graphQueue = new Map<string, NodeJS.Timeout>()
   private graphChain: Promise<unknown> = Promise.resolve()
@@ -56,6 +58,7 @@ export class KnowledgeService {
   ) {
     this.dbPath = join(userData, 'knowledge.db')
     this.store = new KnowledgeStore(this.dbPath, hostname())
+    this.prompts = new PromptRegistry(this.store)
     // NEXUS_GRAPHIFY_VENV lets dev/test runs share one install instead of re-provisioning per profile
     this.graphify = new GraphifyRuntime(process.env.NEXUS_GRAPHIFY_VENV ?? join(userData, 'graphify-venv'))
     this.indexer = new FolderIndexer(this.store, (p: IndexProgress) => {
@@ -221,6 +224,11 @@ export class KnowledgeService {
     return await this.client.callTool({ name, arguments: args })
   }
 
+  /** Effective registry prompt for a role (core or workspace override). */
+  rolePrompt(role: PromptRole): string {
+    return this.prompts.render(role, this.workspaceId())
+  }
+
   /** Compact orientation block for a new agent conversation — never file contents. */
   contextPreamble(): string {
     const ws = this.workspaceId()
@@ -232,8 +240,8 @@ export class KnowledgeService {
       '--- NEXUS PROJECT KNOWLEDGE ---',
       `Workspace ${ws}: ${st.folders} connected folder(s), ${st.indexed} indexed files, ${st.symbols} symbols, ${st.knowledge} knowledge entries.`,
       ...folders.map((f) => `- ${f.label} (folderId ${f.id}, ${f.file_count} files, ${f.status})`),
-      recent.length ? `Recent knowledge: ${recent.map((k) => `"${k.title}"${k.verified ? '' : ' (unverified)'}`).join('; ')}` : '',
-      'Use the nexus MCP tools (nexus_search_knowledge, nexus_read_source, nexus_get_project_context, nexus_save_knowledge) to retrieve exactly what you need; cite folderId/path/line/revision.',
+      recent.length ? `Recent knowledge: ${recent.map((k) => `"${k.title}" [${k.kind}${k.verified ? ', verified' : ', unverified'}]`).join('; ')}` : '',
+      'Use the nexus MCP tools (nexus_search_knowledge, nexus_read_source, nexus_get_dependency_graph, nexus_get_agent_memory, nexus_save_knowledge) to retrieve exactly what you need; cite folderId/path/line/revision.',
     ].filter(Boolean).join('\n')
   }
 
@@ -293,13 +301,29 @@ export class KnowledgeService {
       if (text === null) throw new Error(`${relPath} is unavailable on this machine`)
       return { path: relPath, revision: rec.revision, hash: rec.hash, content: text.length > 400_000 ? text.slice(0, 400_000) : text }
     })
-    ipcMain.handle('knowledge:saveEntry', (_e, input: { title: string; body: string; verified?: boolean }) =>
-      // entries created by a person in the UI may be marked verified; agent entries never are (see MCP tool)
-      this.store.saveKnowledge(ws(), { title: input.title, body: input.body, sourceRefs: [], author: 'user', verified: input.verified ?? false }))
+    ipcMain.handle('knowledge:saveEntry', (_e, input: { title: string; body: string; verified?: boolean; kind?: KnowledgeKind }) => {
+      if (input.kind && !KNOWLEDGE_KINDS.includes(input.kind)) throw new Error('unknown kind')
+      // entries created by a person in the UI may be marked verified; agent entries never are (see MCP tools)
+      return this.store.saveKnowledge(ws(), { title: input.title, body: input.body, sourceRefs: [], author: 'user', verified: input.verified ?? false, kind: input.kind ?? 'observation' })
+    })
     ipcMain.handle('knowledge:mcpHealth', () => this.mcpHealth())
     ipcMain.handle('knowledge:mcpReconnect', () => this.connectMcp())
     ipcMain.handle('knowledge:mcpCall', (_e, name: string, args: Record<string, unknown>) => this.callTool(name, args))
-    ipcMain.handle('graphify:status', async () => {
+    const role = (r: string): PromptRole => {
+      if (!(r in CORE_PROMPTS)) throw new Error(`unknown role ${r}`)
+      return r as PromptRole
+    }
+    ipcMain.handle('prompts:list', () => (Object.keys(CORE_PROMPTS) as PromptRole[]).map((r) => this.prompts.effective(r, ws())))
+    ipcMain.handle('prompts:history', (_e, r: string) => this.prompts.history(role(r), ws()))
+    ipcMain.handle('prompts:saveOverride', (_e, t: PromptTemplate) => this.prompts.saveOverride(ws(), { ...t, role: role(t.role) }, 'user'))
+    ipcMain.handle('prompts:restore', (_e, versionId: string) => this.prompts.restore(ws(), versionId, 'user'))
+    ipcMain.handle('prompts:render', (_e, r: string) => this.prompts.render(role(r), ws()))
+    ipcMain.handle('knowledge:listEntries', (_e, opts: { kind?: KnowledgeKind; limit?: number } = {}) => {
+      if (opts.kind && !KNOWLEDGE_KINDS.includes(opts.kind)) throw new Error('unknown kind')
+      return this.store.listKnowledge(ws(), opts)
+    })
+    ipcMain.handle('knowledge:setVerified', (_e, id: string, verified: boolean) => this.store.setVerified(ws(), id, verified))
+    ipcMain.handle('graphify:status',async () => {
       const info = await this.graphify.detect()
       this.graphifyVersion = info.installed ? info.version : null
       return { ...info, graphs: this.store.listFolders(ws()).map((f) => ({ folderId: f.id, label: f.label, graph: this.store.getGraph(ws(), f.id) ?? null })) }

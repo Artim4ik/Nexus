@@ -98,8 +98,30 @@ export interface GraphifyApi {
   onGraph(handler: (e: { folderId: string; status: string }) => void): () => void
 }
 
+export type PromptRole = 'orchestrator' | 'research' | 'implementation' | 'qa'
+export interface PromptTemplate { role: PromptRole; instructions: string; contextPolicy: string; tools: string[]; completion: string; verification: string }
+export interface PromptVersion extends PromptTemplate { id: string; promptId: string; version: number; workspaceId: string | null; author: string; createdAt: string }
+
+export interface PromptsApi {
+  list(): Promise<PromptVersion[]>
+  history(role: PromptRole): Promise<{ core: PromptVersion[]; overrides: PromptVersion[] }>
+  saveOverride(t: PromptTemplate): Promise<PromptVersion>
+  restore(versionId: string): Promise<PromptVersion>
+  render(role: PromptRole): Promise<string>
+}
+
+export type KnowledgeKind = 'source_fact' | 'observation' | 'decision' | 'task_history' | 'agent_memory' | 'preference'
+export interface KnowledgeEntry {
+  id: string; title: string; body: string; kind: KnowledgeKind; agentRole: string | null; verified: boolean; author: string; createdAt: string
+  sourceRefs: Array<{ folderId: string; path: string; line?: number; revision?: number }>
+  staleRefs: Array<{ path: string; cited?: number; current: number | null }>
+}
+
 export interface KnowledgeApi {
   graphify: GraphifyApi
+  prompts: PromptsApi
+  listEntries(opts?: { kind?: KnowledgeKind; limit?: number }): Promise<KnowledgeEntry[]>
+  setVerified(id: string, verified: boolean): Promise<boolean>
   httpStart(opts: { port: number; host: string; rotate?: boolean }): Promise<{ url: string; token: string }>
   httpStop(): Promise<void>
   clients(): Promise<ExternalClientStatus[]>
@@ -116,7 +138,7 @@ export interface KnowledgeApi {
   status(): Promise<KnowledgeStatus>
   search(query: string, limit?: number): Promise<KnowledgeHit[]>
   readSource(folderId: string, path: string): Promise<{ path: string; revision: number; hash: string; content: string }>
-  saveEntry(input: { title: string; body: string; verified?: boolean }): Promise<string>
+  saveEntry(input: { title: string; body: string; verified?: boolean; kind?: KnowledgeKind }): Promise<string>
   mcpHealth(): Promise<McpHealth>
   mcpReconnect(): Promise<McpHealth>
   onProgress(handler: (p: IndexProgress) => void): () => void
