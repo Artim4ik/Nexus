@@ -527,7 +527,11 @@ export class SyncService extends EventEmitter {
     dbg('start()')
     void this.pull().then(() => dbg('pull done')).catch((e) => dbg(`pull FAILED ${String(e).slice(0, 200)}`))
     this.connectWs()
-    this.pullTimer = setInterval(() => void this.pull(), 5 * 60_000)
+    // 10s bounded staleness: covers silent (half-open) websocket drops where
+    // onclose never fires — a full reconnect cycle would otherwise wait for
+    // the OS to notice the dead socket. GET /records is cursor-scoped, so
+    // the frequent poll is cheap.
+    this.pullTimer = setInterval(() => void this.pull(), 10_000)
     this.scheduleFlush(2000)
   }
 
