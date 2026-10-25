@@ -482,7 +482,10 @@ app.whenReady().then(async () => {
   mkdirSync(userData, { recursive: true })
   dbBundle = openDatabase(join(userData, 'nexus.sqlite'))
   registry = new AgentRegistry()
-  knowledge = new KnowledgeService(userData, join(__dirname, 'nexus-mcp.js'), () => hubClient.getState().activeWorkspaceId ?? 'local', broadcast)
+  knowledge = new KnowledgeService(userData, join(__dirname, 'nexus-mcp.js'), () => hubClient.getState().activeWorkspaceId ?? 'local', broadcast, async (projectId) => {
+    const [row] = await dbBundle.db.select().from(schema.graphCache).where(eq(schema.graphCache.projectId, projectId))
+    return (row?.graph as CodeGraph | undefined) ?? null
+  })
   orchestrator = new Orchestrator({ dbBundle, registry, knowledge })
   knowledge.registerIpc(ipcMain)
   knowledge.start()

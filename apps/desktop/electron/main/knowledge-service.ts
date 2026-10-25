@@ -11,6 +11,11 @@ import { randomBytes } from 'node:crypto'
 import type { Server } from 'node:http'
 import { safeStorage, type IpcMain } from 'electron'
 import { startNexusHttp } from '../mcp/nexus-http.js'
+import type { CodeGraph } from '@nexus/shared'
+import { GraphifyRuntime, killGraphifyProcesses, readGraph } from '../graphify/runtime.js'
+import { buildFolderGraph } from '../graphify/folder-graph.js'
+import { combinedView, graphifyView } from '../graphify/adapter.js'
+import type { GraphRow } from '../knowledge/store.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { KnowledgeStore, type SyncPolicy } from '../knowledge/store.js'
@@ -37,15 +42,45 @@ export class KnowledgeService {
   private stopped = false
   private http: Server | null = null
 
+  readonly graphify: GraphifyRuntime
+  private graphifyVersion: string | null = null
+  private graphQueue = new Map<string, NodeJS.Timeout>()
+  private graphChain: Promise<unknown> = Promise.resolve()
+
   constructor(
     userData: string,
     private readonly mcpEntry: string,
     private readonly workspaceId: () => string,
     private readonly emit: (channel: string, payload: unknown) => void,
+    private readonly nativeGraph: (projectId: string) => Promise<CodeGraph | null> = async () => null,
   ) {
     this.dbPath = join(userData, 'knowledge.db')
     this.store = new KnowledgeStore(this.dbPath, hostname())
-    this.indexer = new FolderIndexer(this.store, (p: IndexProgress) => this.emit('knowledge:progress', p))
+    // NEXUS_GRAPHIFY_VENV lets dev/test runs share one install instead of re-provisioning per profile
+    this.graphify = new GraphifyRuntime(process.env.NEXUS_GRAPHIFY_VENV ?? join(userData, 'graphify-venv'))
+    this.indexer = new FolderIndexer(this.store, (p: IndexProgress) => {
+      this.emit('knowledge:progress', p)
+      if (p.done && (p.changed > 0 || p.removed > 0 || !this.store.getGraph(this.store.allFolders().find((f) => f.id === p.folderId)?.workspace_id ?? '', p.folderId))) this.scheduleGraph(p.folderId)
+    })
+    void this.graphify.detect().then((i) => { this.graphifyVersion = i.installed ? i.version : null })
+  }
+
+  /** Debounced, one-at-a-time Graphify refresh after index changes; never blocks indexing, no-op if not installed. */
+  scheduleGraph(folderId: string, delayMs = 1500): void {
+    clearTimeout(this.graphQueue.get(folderId))
+    this.graphQueue.set(folderId, setTimeout(() => {
+      this.graphQueue.delete(folderId)
+      this.graphChain = this.graphChain.then(() => this.rebuildGraph(folderId)).catch(() => undefined)
+    }, delayMs))
+  }
+
+  async rebuildGraph(folderId: string): Promise<GraphRow | null> {
+    if (this.stopped || !this.graphifyVersion) return null
+    const folder = this.store.allFolders().find((f) => f.id === folderId)
+    if (!folder || folder.status === 'paused') return null
+    const row = await buildFolderGraph(this.store, this.graphify, folder, join(this.dbPath, '..', 'graphs'), this.graphifyVersion)
+    this.emit('knowledge:graph', { folderId, status: row.status })
+    return row
   }
 
   /** Restore watchers and catch up on changes made while the app was closed. */
@@ -68,6 +103,8 @@ export class KnowledgeService {
     this.stopped = true
     if (this.retryTimer) clearTimeout(this.retryTimer)
     this.indexer.close()
+    for (const t of this.graphQueue.values()) clearTimeout(t)
+    killGraphifyProcesses()
     await this.stopHttp()
     await this.client?.close().catch(() => undefined)
     this.store.close()
@@ -88,19 +125,28 @@ export class KnowledgeService {
    */
   agentArgs(kind: string): string[] {
     const launch = this.mcpLaunch()
+    // Graphify's own MCP server, one per folder graph, when the runtime is installed
+    const graphServers = this.graphifyVersion
+      ? this.store.listFolders(this.workspaceId()).flatMap((f, i) => {
+        const g = this.store.getGraph(this.workspaceId(), f.id)
+        return g && g.status !== 'error' && existsSync(g.graph_path) ? [[`graphify-${i + 1}`, this.graphify.mcpLaunch(g.graph_path)] as [string, McpLaunch]] : []
+      })
+      : []
     if (kind === 'claude-code') {
       const file = join(this.dbPath, '..', 'nexus-mcp.claude.json')
-      writeFileSync(file, JSON.stringify({ mcpServers: { nexus: { type: 'stdio', ...launch } } }, null, 2))
-      return ['--mcp-config', file]
+      const all: [string, McpLaunch][] = [['nexus', launch], ...graphServers]
+      const servers = Object.fromEntries(all.map(([n, l]) => [n, { type: 'stdio', ...l }]))
+      writeFileSync(file, JSON.stringify({ mcpServers: servers }, null, 2))
+      return ['--mcp-config', file, ...graphServers.flatMap(([n]) => ['--allowedTools', `mcp__${n}`])]
     }
     if (kind === 'codex') {
       const toml = (s: string) => `'${s.replaceAll('\\', '/')}'`
-      const env = Object.entries(launch.env).map(([k, v]) => `${k}=${toml(v)}`).join(', ')
-      return [
-        '-c', `mcp_servers.nexus.command=${toml(launch.command)}`,
-        '-c', `mcp_servers.nexus.args=[${launch.args.map(toml).join(', ')}]`,
-        '-c', `mcp_servers.nexus.env={ ${env} }`,
+      const server = (name: string, l: McpLaunch) => [
+        '-c', `mcp_servers.${name}.command=${toml(l.command)}`,
+        '-c', `mcp_servers.${name}.args=[${l.args.map(toml).join(', ')}]`,
+        '-c', `mcp_servers.${name}.env={ ${Object.entries(l.env).map(([k, v]) => `${k}=${toml(v)}`).join(', ')} }`,
       ]
+      return [...server('nexus', launch), ...graphServers.flatMap(([n, l]) => server(n.replace('-', '_'), l))]
     }
     return []
   }
@@ -253,7 +299,33 @@ export class KnowledgeService {
     ipcMain.handle('knowledge:mcpHealth', () => this.mcpHealth())
     ipcMain.handle('knowledge:mcpReconnect', () => this.connectMcp())
     ipcMain.handle('knowledge:mcpCall', (_e, name: string, args: Record<string, unknown>) => this.callTool(name, args))
-    ipcMain.handle('knowledge:httpStart', (_e, opts: { port: number; host: string; rotate?: boolean }) => {
+    ipcMain.handle('graphify:status', async () => {
+      const info = await this.graphify.detect()
+      this.graphifyVersion = info.installed ? info.version : null
+      return { ...info, graphs: this.store.listFolders(ws()).map((f) => ({ folderId: f.id, label: f.label, graph: this.store.getGraph(ws(), f.id) ?? null })) }
+    })
+    ipcMain.handle('graphify:install', async () => {
+      const info = await this.graphify.install((line) => this.emit('graphify:log', line))
+      this.graphifyVersion = info.installed ? info.version : null
+      for (const f of this.store.listFolders(ws())) this.scheduleGraph(f.id, 0)
+      return info
+    })
+    ipcMain.handle('graphify:rebuild', async (_e, folderId: string) => {
+      need(this.store.getFolder(ws(), folderId), 'Folder')
+      if (!this.graphifyVersion) throw new Error('Graphify is not installed — install it from Connected Folders first')
+      return await this.rebuildGraph(folderId)
+    })
+    /** Visual Brain overlay for a project: native | graphify | combined. */
+    ipcMain.handle('graphify:view', async (_e, projectId: string, mode: 'graphify' | 'combined') => {
+      const folder = this.store.listFolders(ws()).find((f) => f.project_id === projectId)
+      const row = folder ? this.store.getGraph(ws(), folder.id) : undefined
+      const g = row ? readGraph(join(row.graph_path, '..')) : null
+      if (!folder || !row || !g) return { available: false, reason: !folder ? 'No connected folder is linked to this project (set it in Connected Folders)' : 'Graphify graph not built yet' }
+      const native = mode === 'combined' ? await this.nativeGraph(projectId) : null
+      const view = mode === 'combined' && native ? combinedView(native, g) : graphifyView(g)
+      return { available: true, graph: row, gaps: JSON.parse(row.gaps), view, nativeMissing: mode === 'combined' && !native }
+    })
+    ipcMain.handle('knowledge:httpStart',(_e, opts: { port: number; host: string; rotate?: boolean }) => {
       if (!Number.isInteger(opts.port) || opts.port < 0 || opts.port > 65535) throw new Error('invalid port')
       return this.startHttp(opts)
     })

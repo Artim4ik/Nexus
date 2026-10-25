@@ -60,7 +60,46 @@ export interface ExternalClientStatus {
   detail: string
 }
 
+export interface GraphInfo {
+  folder_id: string
+  status: 'building' | 'ready' | 'partial' | 'error'
+  version: string | null
+  built_at: string | null
+  duration_ms: number | null
+  nodes: number
+  edges: number
+  warnings: string
+  gaps: string
+  error: string | null
+  stale: boolean
+}
+
+export interface GraphifyStatus {
+  installed: boolean
+  version: string | null
+  python: string
+  mcp: boolean
+  error?: string
+  graphs: Array<{ folderId: string; label: string; graph: GraphInfo | null }>
+}
+
+export interface ViewNode { id: string; kind: string; name: string; filePath?: string; line?: number; source: 'native' | 'graphify' | 'both' }
+export interface ViewEdge { from: string; to: string; kind: string; provenance: string; filePath?: string; line?: number }
+export type GraphView =
+  | { available: false; reason: string }
+  | { available: true; graph: GraphInfo; gaps: Array<{ path: string; name: string; line: number }>; view: { nodes: ViewNode[]; edges: ViewEdge[]; conflicts: string[]; warnings: string[] }; nativeMissing: boolean }
+
+export interface GraphifyApi {
+  status(): Promise<GraphifyStatus>
+  install(): Promise<{ installed: boolean; version: string | null; error?: string }>
+  rebuild(folderId: string): Promise<GraphInfo | null>
+  view(projectId: string, mode: 'graphify' | 'combined'): Promise<GraphView>
+  onLog(handler: (line: string) => void): () => void
+  onGraph(handler: (e: { folderId: string; status: string }) => void): () => void
+}
+
 export interface KnowledgeApi {
+  graphify: GraphifyApi
   httpStart(opts: { port: number; host: string; rotate?: boolean }): Promise<{ url: string; token: string }>
   httpStop(): Promise<void>
   clients(): Promise<ExternalClientStatus[]>

@@ -58,7 +58,39 @@ export interface SearchHit {
 /** Append-only: MIGRATIONS[n-1] upgrades schema version n → n+1. */
 const MIGRATIONS = [
   `ALTER TABLE folders ADD COLUMN project_id TEXT;`,
+  `CREATE TABLE graphs (
+    folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,
+    engine TEXT NOT NULL,
+    version TEXT,
+    status TEXT NOT NULL,
+    graph_path TEXT NOT NULL,
+    built_at TEXT,
+    duration_ms INTEGER,
+    nodes INTEGER NOT NULL DEFAULT 0,
+    edges INTEGER NOT NULL DEFAULT 0,
+    warnings TEXT NOT NULL DEFAULT '[]',
+    gaps TEXT NOT NULL DEFAULT '[]',
+    error TEXT,
+    index_rev_at_build TEXT
+  );`,
 ]
+
+export interface GraphRow {
+  folder_id: string
+  engine: 'graphify'
+  version: string | null
+  status: 'building' | 'ready' | 'partial' | 'error'
+  graph_path: string
+  built_at: string | null
+  duration_ms: number | null
+  nodes: number
+  edges: number
+  warnings: string
+  gaps: string
+  error: string | null
+  /** folders.last_indexed_at when the graph was built — newer index ⇒ graph is stale */
+  index_rev_at_build: string | null
+}
 const SCHEMA_VERSION = MIGRATIONS.length + 1
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS folders (
@@ -189,6 +221,28 @@ export class KnowledgeStore {
       `SELECT fi.rel_path, fi.status, fi.error, fi.kind FROM files fi JOIN folders fo ON fo.id = fi.folder_id
        WHERE fo.workspace_id = ? AND fi.folder_id = ? AND fi.status IN ('error', 'skipped-secret') ORDER BY fi.rel_path LIMIT ?`,
     ).all(workspaceId, folderId, limit) as Pick<FileRow, 'rel_path' | 'status' | 'error' | 'kind'>[]
+  }
+
+  getGraph(workspaceId: string, folderId: string): (GraphRow & { stale: boolean }) | undefined {
+    const row = this.raw.prepare(
+      `SELECT g.*, fo.last_indexed_at AS li FROM graphs g JOIN folders fo ON fo.id = g.folder_id WHERE fo.workspace_id = ? AND g.folder_id = ?`,
+    ).get(workspaceId, folderId) as (GraphRow & { li: string | null }) | undefined
+    if (!row) return undefined
+    const { li, ...g } = row
+    return { ...g, stale: g.status !== 'building' && !!li && li !== g.index_rev_at_build }
+  }
+
+  putGraph(row: GraphRow): void {
+    this.raw.prepare(
+      `INSERT OR REPLACE INTO graphs (folder_id, engine, version, status, graph_path, built_at, duration_ms, nodes, edges, warnings, gaps, error, index_rev_at_build)
+       VALUES (@folder_id, @engine, @version, @status, @graph_path, @built_at, @duration_ms, @nodes, @edges, @warnings, @gaps, @error, @index_rev_at_build)`,
+    ).run(row)
+  }
+
+  symbolsForFolder(folderId: string): Array<{ path: string; name: string; line: number; kind: string }> {
+    return this.raw.prepare(
+      `SELECT fi.rel_path AS path, s.name, s.line, s.kind FROM symbols s JOIN files fi ON fi.id = s.file_id WHERE fi.folder_id = ?`,
+    ).all(folderId) as Array<{ path: string; name: string; line: number; kind: string }>
   }
 
   removeFolder(workspaceId: string, folderId: string): boolean {

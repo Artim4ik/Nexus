@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Panel, Badge, Button, Input, Select, Empty, Spinner, StatCard } from '../components/ui'
+import { GraphifyPanel } from '../components/GraphifyPanel'
 import type { ProjectRow } from '../../shared/ipc'
 import type { ExternalClientStatus, KnowledgeFolder, KnowledgeHit, KnowledgeStatus, McpHealth, SyncPolicy } from '../../shared/knowledge-ipc'
 
@@ -177,6 +178,8 @@ export function ConnectedFoldersView() {
           )}
         </div>
       </Panel>
+
+      <GraphifyPanel />
 
       <Panel title="NEXUS MCP server" actions={<Button onClick={() => void k.mcpReconnect().then(setMcp)}>Test connection</Button>}>
         <div className="flex flex-col gap-2 text-[12px]">

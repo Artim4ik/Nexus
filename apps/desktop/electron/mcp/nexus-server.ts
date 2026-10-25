@@ -5,6 +5,9 @@
  * accepted (secrets/excluded files never enter the index, so they can't be read).
  */
 import { readFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { readGraph } from '../graphify/runtime.js'
+import { neighborhood } from '../graphify/adapter.js'
 import { createHash } from 'node:crypto'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
@@ -140,6 +143,38 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
       fileKinds: kinds,
       recentKnowledge: store.recentKnowledge(workspaceId, 10),
     })
+  }))
+
+  server.registerTool('nexus_get_dependency_graph', {
+    title: 'Get dependency subgraph',
+    description: 'Callers, callees, imports and containment around a symbol or file, from the Graphify code graph of connected folders. Every edge carries Graphify\'s confidence (EXTRACTED / INFERRED / AMBIGUOUS) and a source location. Reports graph freshness and known extraction gaps; a symbol missing from the graph is not proof it does not exist — confirm with nexus_search_knowledge / nexus_read_source.',
+    inputSchema: {
+      query: z.string().min(1).max(200).describe('Symbol name (e.g. "startTraining") or folder-relative file path.'),
+      folderId: z.string().uuid().optional().describe('Limit to one folder; defaults to every folder with a graph.'),
+      depth: z.number().int().min(1).max(3).default(1).describe('Neighbour hops to include (1-3).'),
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_get_dependency_graph', ({ query, folderId, depth }: { query: string; folderId?: string; depth: number }) => {
+    const folders = store.listFolders(workspaceId).filter((f) => !folderId || f.id === folderId)
+    if (folderId && folders.length === 0) return fail(`Folder ${folderId} is not connected to this workspace.`)
+    const results = []
+    for (const f of folders) {
+      const g = store.getGraph(workspaceId, f.id)
+      if (!g) { results.push({ folderId: f.id, label: f.label, graph: 'not built' }); continue }
+      const graph = readGraph(dirname(g.graph_path))
+      if (!graph) { results.push({ folderId: f.id, label: f.label, graph: 'unavailable', status: g.status, error: g.error }); continue }
+      const sub = neighborhood(graph, query, depth)
+      const files = new Set(sub.matches.map((n) => n.source_file))
+      const label = new Map(sub.nodes.map((n) => [n.id, n.label]))
+      results.push({
+        folderId: f.id, label: f.label,
+        graph: { status: g.status, stale: g.stale, builtAt: g.built_at, engine: `graphify ${g.version ?? ''}`.trim(), nodes: g.nodes, edges: g.edges },
+        knownGaps: (JSON.parse(g.gaps) as Array<{ path: string; name: string; line: number }>).filter((x) => files.has(x.path) || x.name.toLowerCase().includes(query.toLowerCase())),
+        matches: sub.matches.map((n) => ({ id: n.id, label: n.label, path: n.source_file, location: n.source_location })),
+        edges: sub.edges.map((e) => ({ from: label.get(e.source), relation: e.relation, to: label.get(e.target), confidence: e.confidence, path: e.source_file, location: e.source_location })),
+      })
+    }
+    return ok({ query, depth, results })
   }))
 
   server.registerTool('nexus_index_folder', {
