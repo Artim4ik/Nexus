@@ -181,7 +181,10 @@ export class Orchestrator extends EventEmitter {
 
   async retry(id: string): Promise<TaskRecord | null> {
     await this.addEvent(id, 'status', 'retry queued')
-    return this.patchTask(id, { status: 'pending', errorText: null, resultText: null, diff: null, startedAt: null, finishedAt: null })
+    const task = await this.patchTask(id, { status: 'pending', errorText: null, resultText: null, diff: null, startedAt: null, finishedAt: null })
+    // nothing else schedules a lone retried task (no periodic tick) — without this, Retry in the UI never ran
+    await this.tick()
+    return task
   }
 
   /** Pick the agent binary for a role from settings, else first installed. */
