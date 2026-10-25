@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { openDatabase, type DbBundle } from '../db/index.js'
 import { AgentRegistry } from '../agents/registry.js'
 import { Orchestrator } from '../orchestrator/engine.js'
-import { StudioMcpClient } from '../mcp/studio-client.js'
+import { StudioMcpClient, studioMcpBatPath } from '../mcp/studio-client.js'
 import { prepareEdit, applyEdit, rollbackSnapshot } from '../mcp/safe-edit.js'
 import { analyzeScreenshot, decodeImage } from '../uigen/local-analyzer.js'
 import { analyzeWithVision } from '../uigen/vision-agent.js'
@@ -272,7 +272,7 @@ function registerIpc(): void {
     }
   })
   ipcMain.handle('studio:bridgeInfo', async () => {
-    const { studioMcpBatPath } = await import('../mcp/studio-client.js')
+    // static import above: mixing static + dynamic imports of one module panics rolldown
     const { existsSync } = await import('node:fs')
     const path = studioMcpBatPath()
     return { path, exists: existsSync(path) }
