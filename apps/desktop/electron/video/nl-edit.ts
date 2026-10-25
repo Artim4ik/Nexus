@@ -327,10 +327,19 @@ export async function nlEditWithAgent(input: {
     return { ok: false, changed: false, reason: `таймлайн агента невалиден: ${errors[0]} — правка не применена`, applied: [], project }
   }
 
+  // The agent contract carries clips only; a format intent in the same request
+  // («вертикальный», "9:16") is applied by the deterministic rules instead of being dropped.
+  const format = INTENTS
+    .map((intent) => {
+      const m = new RegExp(intent.re.source, 'i').exec(request.toLowerCase())
+      return m ? intent.apply(project, intentArg(m)) : null
+    })
+    .find((r) => r?.patch?.exportFormat)
+
   return {
     ok: true,
     changed: true,
-    applied: [`AI-монтаж: ${clips.length} клип(ов) из запроса «${request.slice(0, 60)}»`],
-    project: { ...project, clips, updatedAt: new Date().toISOString() },
+    applied: [`AI-монтаж: ${clips.length} клип(ов) из запроса «${request.slice(0, 60)}»`, ...(format ? [format.note] : [])],
+    project: { ...project, clips, exportFormat: format?.patch?.exportFormat ?? project.exportFormat, updatedAt: new Date().toISOString() },
   }
 }
