@@ -10,6 +10,9 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+// page.evaluate callbacks run in the renderer, where the preload exposes window.nexus
+declare const window: { nexus: import('../shared/ipc').NexusApi }
+
 const OUT = join(__dirname, '..', 'out', 'main', 'index.js')
 const d = existsSync(OUT) ? describe : describe.skip
 
@@ -53,7 +56,7 @@ d('Connected Folders in the real app', () => {
       await page.getByPlaceholder(/Symbol, keyword or phrase/).fill('computeFunnelDropoff')
       await page.getByRole('button', { name: 'Search', exact: true }).click()
       await page.getByText('src/funnel.ts:1').first().click()
-      await page.getByText('return steps[0] - steps[steps.length - 1]').waitFor({ timeout: 10_000 })
+      await page.locator('pre').getByText('return steps[0] - steps[steps.length - 1]').waitFor({ timeout: 10_000 })
 
       await page.getByText('nexus_search_knowledge', { exact: false }).first().waitFor({ timeout: 20_000 })
       const health = await page.evaluate(() => window.nexus.knowledge.mcpHealth())

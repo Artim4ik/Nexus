@@ -51,7 +51,21 @@ export interface McpHealth {
   launch: { command: string; args: string[]; env: Record<string, string> } | null
 }
 
+export interface ExternalClientStatus {
+  kind: 'claude-code' | 'codex'
+  label: string
+  installed: boolean
+  version: string | null
+  registered: boolean
+  detail: string
+}
+
 export interface KnowledgeApi {
+  httpStart(opts: { port: number; host: string; rotate?: boolean }): Promise<{ url: string; token: string }>
+  httpStop(): Promise<void>
+  clients(): Promise<ExternalClientStatus[]>
+  clientRegister(kind: ExternalClientStatus['kind']): Promise<ExternalClientStatus>
+  clientUnregister(kind: ExternalClientStatus['kind']): Promise<ExternalClientStatus>
   listFolders(): Promise<KnowledgeFolder[]>
   addFolder(rootPath: string, opts?: { projectId?: string | null; syncPolicy?: SyncPolicy }): Promise<KnowledgeFolder>
   removeFolder(id: string): Promise<boolean>

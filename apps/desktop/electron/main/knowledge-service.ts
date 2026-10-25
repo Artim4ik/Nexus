@@ -4,15 +4,19 @@
  * over IPC, and keeps a live MCP client connection to the first-party NEXUS
  * MCP server so the app itself (and every agent run) talks to the same tools.
  */
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { hostname } from 'node:os'
-import type { IpcMain } from 'electron'
+import { randomBytes } from 'node:crypto'
+import type { Server } from 'node:http'
+import { safeStorage, type IpcMain } from 'electron'
+import { startNexusHttp } from '../mcp/nexus-http.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { KnowledgeStore, type SyncPolicy } from '../knowledge/store.js'
 import { FolderIndexer, type IndexProgress } from '../knowledge/indexer.js'
 import { resolveInsideRoot } from '../knowledge/policy.js'
+import { EXTERNAL_CLIENTS, clientStatus, registerClient, unregisterClient, type ExternalClientKind } from './mcp-clients.js'
 
 export interface McpLaunch {
   command: string
@@ -31,6 +35,7 @@ export class KnowledgeService {
   private health: McpHealth = { state: 'stopped', tools: [], error: null, launch: null }
   private retryTimer: NodeJS.Timeout | null = null
   private stopped = false
+  private http: Server | null = null
 
   constructor(
     userData: string,
@@ -63,6 +68,7 @@ export class KnowledgeService {
     this.stopped = true
     if (this.retryTimer) clearTimeout(this.retryTimer)
     this.indexer.close()
+    await this.stopHttp()
     await this.client?.close().catch(() => undefined)
     this.store.close()
   }
@@ -135,6 +141,32 @@ export class KnowledgeService {
 
   mcpHealth(): McpHealth {
     return this.health
+  }
+
+  /** Bearer token for the HTTP transport, encrypted at rest with the OS keychain (DPAPI on Windows). */
+  private httpToken(rotate = false): string {
+    const file = join(this.dbPath, '..', 'mcp-http.token')
+    if (!rotate && existsSync(file)) {
+      const raw = readFileSync(file)
+      return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(raw) : raw.toString('utf8')
+    }
+    const token = randomBytes(32).toString('base64url')
+    writeFileSync(file, safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(token) : token, { mode: 0o600 })
+    return token
+  }
+
+  async startHttp(opts: { port: number; host: string; rotate?: boolean }): Promise<{ url: string; token: string }> {
+    await this.stopHttp()
+    const token = this.httpToken(opts.rotate)
+    this.http = await startNexusHttp({ store: this.store, port: opts.port, host: opts.host, grants: () => [{ token, workspaceId: this.workspaceId(), actor: 'http-client' }] })
+    const port = (this.http.address() as { port: number }).port
+    return { url: `http://${opts.host}:${port}/mcp`, token }
+  }
+
+  async stopHttp(): Promise<void> {
+    const h = this.http
+    this.http = null
+    if (h) await new Promise((r) => h.close(r))
   }
 
   /** Call a NEXUS MCP tool through the live client (same path agents use). */
@@ -221,5 +253,19 @@ export class KnowledgeService {
     ipcMain.handle('knowledge:mcpHealth', () => this.mcpHealth())
     ipcMain.handle('knowledge:mcpReconnect', () => this.connectMcp())
     ipcMain.handle('knowledge:mcpCall', (_e, name: string, args: Record<string, unknown>) => this.callTool(name, args))
+    ipcMain.handle('knowledge:httpStart', (_e, opts: { port: number; host: string; rotate?: boolean }) => {
+      if (!Number.isInteger(opts.port) || opts.port < 0 || opts.port > 65535) throw new Error('invalid port')
+      return this.startHttp(opts)
+    })
+    ipcMain.handle('knowledge:httpStop', () => this.stopHttp())
+    ipcMain.handle('knowledge:clients',() => Promise.all(EXTERNAL_CLIENTS.map(clientStatus)))
+    ipcMain.handle('knowledge:clientRegister', (_e, kind: ExternalClientKind) => {
+      if (!EXTERNAL_CLIENTS.includes(kind)) throw new Error(`unknown client ${kind}`)
+      return registerClient(kind, this.mcpLaunch())
+    })
+    ipcMain.handle('knowledge:clientUnregister', (_e, kind: ExternalClientKind) => {
+      if (!EXTERNAL_CLIENTS.includes(kind)) throw new Error(`unknown client ${kind}`)
+      return unregisterClient(kind)
+    })
   }
 }

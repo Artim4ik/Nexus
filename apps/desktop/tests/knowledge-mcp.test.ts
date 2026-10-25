@@ -192,3 +192,34 @@ describe('NEXUS MCP over stdio', () => {
     }
   })
 })
+
+describe('NEXUS MCP over authenticated Streamable HTTP', () => {
+  it('rejects missing/wrong tokens and scopes each token to its workspace', async () => {
+    const { startNexusHttp } = await import('../electron/mcp/nexus-http')
+    const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js')
+    const store = new KnowledgeStore(dbPath)
+    const http = await startNexusHttp({ store, port: 0, grants: () => [
+      { token: 'alpha-token-123', workspaceId: WS, actor: 'teammate' },
+      { token: 'beta-token-456', workspaceId: 'ws-beta', actor: 'other' },
+    ] })
+    const url = new URL(`http://127.0.0.1:${(http.address() as { port: number }).port}/mcp`)
+    const client = async (token?: string) => {
+      const c = new Client({ name: 'http-test', version: '0' })
+      await c.connect(new StreamableHTTPClientTransport(url, { requestInit: token ? { headers: { Authorization: `Bearer ${token}` } } : {} }))
+      return c
+    }
+    try {
+      await expect(client()).rejects.toThrow()
+      await expect(client('wrong-token-000')).rejects.toThrow()
+      const a = await client('alpha-token-123')
+      expect((await call(a, 'nexus_search_knowledge', { query: 'computeFunnelDropoff' })).structuredContent!.count).toBeGreaterThan(0)
+      await a.close()
+      const b = await client('beta-token-456')
+      expect((await call(b, 'nexus_search_knowledge', { query: 'computeFunnelDropoff' })).structuredContent!.count).toBe(0)
+      await b.close()
+    } finally {
+      await new Promise((r) => http.close(r))
+      store.close()
+    }
+  })
+})

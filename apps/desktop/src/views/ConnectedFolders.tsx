@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Panel, Badge, Button, Input, Select, Empty, Spinner, StatCard } from '../components/ui'
 import type { ProjectRow } from '../../shared/ipc'
-import type { KnowledgeFolder, KnowledgeHit, KnowledgeStatus, McpHealth, SyncPolicy } from '../../shared/knowledge-ipc'
+import type { ExternalClientStatus, KnowledgeFolder, KnowledgeHit, KnowledgeStatus, McpHealth, SyncPolicy } from '../../shared/knowledge-ipc'
 
 const POLICY_LABEL: Record<SyncPolicy, string> = {
   local: 'Local only',
@@ -22,6 +22,9 @@ export function ConnectedFoldersView() {
   const [preview, setPreview] = useState<{ title: string; content: string; line?: number } | null>(null)
   const [problems, setProblems] = useState<Record<string, Array<{ rel_path: string; status: string; error: string | null }>>>({})
   const [error, setError] = useState<string | null>(null)
+  const [clients, setClients] = useState<ExternalClientStatus[] | null>(null)
+  const [http, setHttp] = useState<{ url: string; token: string } | null>(null)
+  const [httpHost, setHttpHost] = useState('127.0.0.1')
 
   const reload = () => {
     void k.listFolders().then(setFolders)
@@ -183,11 +186,31 @@ export function ConnectedFoldersView() {
           </div>
           {mcp?.error && <div className="text-bad font-mono">{mcp.error}</div>}
           {mcp && mcp.tools.length > 0 && <div className="font-mono text-dim">{mcp.tools.join(' · ')}</div>}
-          {claudeCmd && (
-            <div>
-              <div className="text-dim mb-1">Use from an external Claude Code terminal (user scope; leaves your other MCP servers untouched):</div>
-              <code className="block bg-bg2 rounded p-2 text-[11px] break-all select-all">{claudeCmd}</code>
+          <div className="text-dim mt-2">External clients (registered through each CLI's own <code>mcp add</code>; your other MCP servers are left untouched):</div>
+          {clients === null && <Button onClick={() => void k.clients().then(setClients)}>Detect installed clients</Button>}
+          {clients?.map((c) => (
+            <div key={c.kind} className="flex items-center gap-2 bg-panel2 rounded-lg px-3 py-2">
+              <span className="font-medium">{c.label}</span>
+              <Badge tone={!c.installed ? 'dim' : c.registered ? 'ok' : 'warn'}>{!c.installed ? 'not installed' : c.registered ? 'NEXUS registered' : 'not registered'}</Badge>
+              <span className="text-dim truncate flex-1">{c.version}</span>
+              {c.installed && (c.registered
+                ? <Button variant="danger" onClick={() => void run(async () => { const s = await k.clientUnregister(c.kind); setClients((l) => l!.map((x) => x.kind === s.kind ? s : x)) })}>Remove</Button>
+                : <Button variant="primary" onClick={() => void run(async () => { const s = await k.clientRegister(c.kind); setClients((l) => l!.map((x) => x.kind === s.kind ? s : x)) })}>Register NEXUS</Button>)}
             </div>
+          ))}
+          <div className="flex items-center gap-2 mt-2">
+            <span className="text-dim">Remote (Streamable HTTP, bearer token):</span>
+            <Input value={httpHost} onChange={(e) => setHttpHost(e.target.value)} placeholder="127.0.0.1 or your Tailscale IP" />
+            {http
+              ? <Button onClick={() => void run(async () => { await k.httpStop(); setHttp(null) })}>Stop</Button>
+              : <Button onClick={() => void run(async () => setHttp(await k.httpStart({ port: 7341, host: httpHost.trim() || '127.0.0.1' })))}>Start</Button>}
+          </div>
+          {http && <code className="block bg-bg2 rounded p-2 text-[11px] break-all select-all">{`claude mcp add --transport http nexus-remote ${http.url} --header "Authorization: Bearer ${http.token}"`}</code>}
+          {claudeCmd && (
+            <details>
+              <summary className="text-dim cursor-pointer">Manual command</summary>
+              <code className="block bg-bg2 rounded p-2 text-[11px] break-all select-all">{claudeCmd}</code>
+            </details>
           )}
         </div>
       </Panel>
