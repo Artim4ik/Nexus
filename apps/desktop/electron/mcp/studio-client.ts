@@ -56,6 +56,8 @@ function stripLineNumbers(text: string): string {
 export class StudioMcpClient {
   private client: Client | null = null
   private tools: string[] = []
+  /** Tools whose input schema declares studio_id (required when several Studio instances are open). */
+  private studioScoped = new Set<string>()
   private url: string | null = null
   private transportKind: 'stdio' | 'http' | null = null
   private studioId: string | undefined
@@ -97,6 +99,7 @@ export class StudioMcpClient {
       await client.connect(transport, { timeout: 25_000 })
       const list = await client.listTools()
       this.tools = (list.tools ?? []).map((t) => t.name)
+      this.studioScoped = new Set((list.tools ?? []).filter((t) => 'studio_id' in ((t.inputSchema as { properties?: object }).properties ?? {})).map((t) => t.name))
       this.client = client
       this.lastError = undefined
       console.log(`[studio-mcp] transport=${this.transportKind} tools(${this.tools.length}): ${this.tools.join(', ')}`)
@@ -129,8 +132,10 @@ export class StudioMcpClient {
       try {
         const parsed = JSON.parse(text) as unknown
         const arr = Array.isArray(parsed) ? parsed : ((parsed as { studios?: unknown[] }).studios ?? [])
-        const first = arr[0] as { id?: string; studio_id?: string } | undefined
-        this.studioId = first?.id ?? first?.studio_id
+        const studios = arr as Array<{ id?: string; studio_id?: string; name?: string | null }>
+        // an instance without a name is a Studio window with no place open (start page) — prefer one with a place
+        const pick = studios.find((s) => s.name) ?? studios[0]
+        this.studioId = pick?.id ?? pick?.studio_id
       } catch {
         const m = /"id"\s*:\s*"([^"]+)"/.exec(text) ?? /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i.exec(text)
         this.studioId = m?.[1]
@@ -148,6 +153,7 @@ export class StudioMcpClient {
   async adopt(client: Client): Promise<StudioConnection> {
     const list = await client.listTools()
     this.tools = (list.tools ?? []).map((t) => t.name)
+    this.studioScoped = new Set((list.tools ?? []).filter((t) => 'studio_id' in ((t.inputSchema as { properties?: object }).properties ?? {})).map((t) => t.name))
     this.client = client
     this.lastError = undefined
     return this.connection
@@ -196,7 +202,8 @@ export class StudioMcpClient {
 
   async callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
     const client = this.requireClient()
-    const result = await client.callTool({ name, arguments: args })
+    const scoped = this.studioId && this.studioScoped.has(name) && args['studio_id'] === undefined
+    const result = await client.callTool({ name, arguments: scoped ? { ...args, studio_id: this.studioId } : args })
     if (result.isError) {
       throw new Error(`Studio tool ${name} failed: ${JSON.stringify(result.content).slice(0, 500)}`)
     }
