@@ -75,8 +75,15 @@ export class KnowledgeService {
     clearTimeout(this.graphQueue.get(folderId))
     this.graphQueue.set(folderId, setTimeout(() => {
       this.graphQueue.delete(folderId)
-      this.graphChain = this.graphChain.then(() => this.rebuildGraph(folderId)).catch(() => undefined)
+      void this.queueGraph(folderId)
     }, delayMs))
+  }
+
+  /** Every Graphify build goes through this chain: two builds must never write one graph dir at once. */
+  queueGraph(folderId: string): Promise<GraphRow | null> {
+    const run = this.graphChain.then(() => this.rebuildGraph(folderId))
+    this.graphChain = run.catch(() => undefined)
+    return run
   }
 
   async rebuildGraph(folderId: string): Promise<GraphRow | null> {
@@ -368,7 +375,8 @@ export class KnowledgeService {
     ipcMain.handle('graphify:rebuild', async (_e, folderId: string) => {
       localFolder(folderId)
       if (!this.graphifyVersion) throw new Error('Graphify is not installed — install it from Connected Folders first')
-      return await this.rebuildGraph(folderId)
+      clearTimeout(this.graphQueue.get(folderId))
+      return await this.queueGraph(folderId)
     })
     /** Visual Brain overlay for a project: native | graphify | combined. */
     ipcMain.handle('graphify:view', async (_e, projectId: string, mode: 'graphify' | 'combined') => {
