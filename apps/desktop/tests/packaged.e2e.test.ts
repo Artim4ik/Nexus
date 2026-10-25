@@ -14,8 +14,11 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 declare const window: { nexus: import('../shared/ipc').NexusApi }
 
-const EXE = join(__dirname, '..', 'release', 'win-unpacked', 'NEXUS.exe')
-const ENTRY = join(__dirname, '..', 'release', 'win-unpacked', 'resources', 'app.asar', 'out', 'main', 'nexus-mcp.js')
+// NEXUS_PACKAGED_DIR points at an installed copy (e.g. after a silent NSIS install); default: the unpacked build
+const DIR = process.env.NEXUS_PACKAGED_DIR ?? join(__dirname, '..', 'release', 'win-unpacked')
+const EXE = join(DIR, 'NEXUS.exe')
+const ENTRY = join(DIR, 'resources', 'app.asar', 'out', 'main', 'nexus-mcp.js')
+const VENV = process.env.NEXUS_GRAPHIFY_VENV ?? join(process.env.LOCALAPPDATA ?? '', 'NEXUS-dev', 'graphify-venv')
 let tmp: string
 
 describe.skipIf(!existsSync(EXE))('packaged NEXUS.exe', () => {
@@ -29,7 +32,7 @@ describe.skipIf(!existsSync(EXE))('packaged NEXUS.exe', () => {
   }, 30_000)
 
   it('launches, indexes a folder, internal MCP client is ready, and knowledge survives restart', async () => {
-    const launch = () => electron.launch({ executablePath: EXE, args: [`--user-data-dir=${join(tmp, 'ud')}`], env: { ...process.env, NEXUS_USER_DATA: join(tmp, 'ud') } as Record<string, string> })
+    const launch = () => electron.launch({ executablePath: EXE, args: [`--user-data-dir=${join(tmp, 'ud')}`], env: { ...process.env, NEXUS_USER_DATA: join(tmp, 'ud'), NEXUS_GRAPHIFY_VENV: VENV } as Record<string, string> })
     let app = await launch()
     let page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
@@ -43,6 +46,9 @@ describe.skipIf(!existsSync(EXE))('packaged NEXUS.exe', () => {
     for (let i = 0; health.state !== 'ready' && i < 40; i++) { await page.waitForTimeout(250); health = await page.evaluate(() => window.nexus.knowledge.mcpHealth()) }
     expect(health).toMatchObject({ state: 'ready', error: null })
     expect(health.launch!.args[0]).toContain('app.asar')
+    const gfy = await page.evaluate(() => window.nexus.knowledge.graphify.status())
+    expect(gfy.installed).toBe(existsSync(join(VENV, 'Scripts', 'python.exe')))
+    if (gfy.installed) expect(gfy).toMatchObject({ version: '0.9.95', mcp: true })
     await app.close()
 
     app = await launch()

@@ -54,23 +54,42 @@ Hub includes unit checks, REST integration using embedded PostgreSQL, and two-cl
 
 `apps/desktop/release/NEXUS-Setup-0.1.0-x64.exe` and `apps/desktop/out/main/index.js` exist on disk. GUI E2E launches the existing `out/` app; the commands above do not rebuild or verify the installer. No fresh packaging, code-signing or installer smoke claim is made.
 
-## Knowledge index, NEXUS MCP, Graphify, prompt registry, sharing (branch `feature/knowledge-mcp`, 2026-10-25)
+## Integrated build verification (`integration/knowledge-mcp` = main `e93289c` + `feature/knowledge-mcp`, 2026-10-25)
 
-| Suite | Result | Notes |
+Merge conflicts: only `docs/STATUS.md` (kept main's rewrite, appended this section). `main/index.ts`, `preload/index.ts`, `shared/ipc.ts`, `claude-code.ts` (stdin prompts + `mcp__nexus` allowed tools) merged automatically; both sides' features verified below.
+
+| Suite | Result |
+|---|---|
+| Desktop (`vitest run`, 23 files) | **99 passed, 4 skipped, 0 failed** — skips are the opt-in real-model tests, run separately below |
+| Hub | **39/39** |
+| Shared | **12/12** |
+| Luau analyzer | **47/47** |
+| Lune telemetry | **43/43** (client 7, events 21, server 15) |
+| TypeScript | desktop app + hub: 0 errors. Pre-existing, unchanged from main: 2 errors in desktop test files (`collab-editor.test.ts` jsx flag, `two-instance.e2e.test.ts` `window`), and `packages/shared` / `luau-analyzer` reference `@types/node` without depending on it |
+
+Real integrations, run against the merged code:
+
+| Workflow | Evidence | Result |
 |---|---|---|
-| `knowledge-mcp.test.ts` — index, watcher, restart, real stdio MCP, HTTP auth | **5/5** | secrets/traversal refused, unavailable files not invented, workspace isolation |
-| `knowledge-app.e2e.test.ts` — built app: add folder via UI, search, source preview, internal MCP ready, restart, Graphify → Visual Brain combined | **3/3** | 3/3 repeated runs under load after queue fix |
-| `mcp-clients.e2e.test.ts` — Claude Code + Codex `mcp add/get/remove` in isolated homes | **2/2** (+1 opt-in) | opt-in: two real Claude Code conversations share knowledge — passed |
-| `graphify.test.ts` — real graphifyy 0.9.95 runtime | **6/6** (+1 opt-in) | opt-in: fresh Claude Code answers a dependency question from graph data — passed |
-| `knowledge-classes.test.ts` — prompt registry, classes, dedup, stale citations, agent memory, MCP prompts, DOCX | **5/5** | |
-| `knowledge-share.e2e.test.ts` — two clients, real embedded-PG Hub | **3/3** | policy-gated; no absolute paths/contents cross; withdraw works |
-| `packaged.e2e.test.ts` — `release/win-unpacked/NEXUS.exe` | **2/2** | asar-hosted MCP ready; bundled MCP via node mode |
-| Hub suite after adding record types | **39/39** | |
+| Add folder in UI, index, search, source preview | `knowledge-app.e2e` (built app) | pass |
+| Fresh Claude Code session reads indexed knowledge | `mcp-clients.e2e` + `graphify` opt-in (`NEXUS_E2E_AGENTS=1`) | pass |
+| Second independent conversation retrieves saved knowledge | `mcp-clients.e2e` opt-in | pass |
+| Codex via NEXUS MCP | registration in Codex config verified; a live Codex conversation was **not** verified — the ChatGPT account hit its usage limit | unverified |
+| Graphify graph generate + query (NEXUS MCP and Graphify MCP) | `graphify.test` (real graphifyy 0.9.95) | pass |
+| Real three-agent task (research → implementation in worktree → QA) | `real-agents.e2e` opt-in, real `claude -p` runs with NEXUS MCP attached | pass |
+| Recover an interrupted real agent task | `real-agents.e2e` opt-in: crash → parked failed → retry → done | pass (after fix) |
+| Share knowledge between two authenticated clients | `knowledge-share.e2e` (real embedded-PG hub) | pass |
+| Multiplayer workspace/CRDT/presence/shared records | `two-instance.e2e` (two Electron instances) | pass (1 intermittent launch failure in 1 of 4 full runs; passes alone and in reruns) |
+| Video Studio AI interface | `video-ui.e2e` (built app): import → scenes → highlights → NL edit → real Claude edit (`NEXUS_REAL_AI=1`) → 1080×1920 MP4 verified by ffprobe; `nl-video-real` | pass (after fixes) |
+| Real Roblox Studio MCP | `studio-stdio` live against "FPV GAME" (two Studio instances open), read-only hierarchy | pass (after fix) |
 
-Full desktop run on the branch: 86 passed, 2 failed, 2 skipped. The 2 failures are outside this work: `studio-stdio` (live Studio was in Play mode: "Edit datamodel is not available in Play mode") and `video-nl` "non-JSON agent answer" (already failing on `main` at `96d910b`; touches only `video/nl-edit` + `ScriptAdapter`).
+Bugs found and fixed during integration (all in shipped code, each with a test):
+- Studio MCP: `studio_id` was not sent to most tools and the first instance (a start page with no place) was picked → every hierarchy call failed when several Studios were open.
+- Video: Detect scenes and Export always failed in the app (`projectAssetPath` read the asset registry as strings, it stores objects → ffprobe received `[object Object]`).
+- Video: single-clip exports failed on older ffmpeg (`concat=n=1` rejected).
+- Video NL: agent edits silently ignored format requests ("vertical", "9:16").
+- Orchestrator: Retry left a lone task `pending` forever (nothing called `tick()`).
 
-Installer: `apps/desktop/release/NEXUS-Setup-0.1.0-x64.exe` (155 MB, unsigned, default icon) built from this branch.
+Packaging: `apps/desktop/release/NEXUS-Setup-0.1.0-x64.exe` (155 MB, unsigned, default icon) built from the integrated code. Silent install (`/S /D=…`, 34 s) → installed copy passed `packaged.e2e` (startup, internal MCP from `app.asar`, Graphify discovery, persistence across restart, bundled MCP for external clients without Node) → silent uninstall removed files, HKCU uninstall entry and desktop shortcut.
 
-Bug fixed in shared code: `SyncService.pull()` never removed records deleted on the Hub (snapshot did not prune; cursor skipped the `record.deleted` events). Now prunes from the complete snapshot.
-
-Not implemented / not verified: PDF text extraction (metadata only), local embeddings, shared Graphify snapshots, `shared-files` policy (behaves as shared-knowledge), execution-graph UI, task/artifact/patch-review MCP tools, Phases 8–10 (AI-first modules, AI video editor, Studio/LiveOps graph workflow — active area of the other session), real two-computer manual test (automated two-client only).
+Still open: live Codex MCP conversation (account limit), PDF text extraction, shared Graphify snapshots, `shared-files` policy, execution-graph UI, task/artifact/patch-review MCP tools, physical two-computer test, code signing.
