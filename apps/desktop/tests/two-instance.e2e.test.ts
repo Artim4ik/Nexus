@@ -39,14 +39,17 @@ async function launchInstance(hubUrl: string, collabUrl: string): Promise<Instan
   const userData = mkdtempSync(join(tmpdir(), 'nexus-e2e-win-'))
   let lastError: unknown
   for (let attempt = 1; attempt <= 3; attempt++) {
+    // fresh profile per attempt: a half-started instance keeps the Chromium profile lock and would doom the retries
+    const profile = attempt === 1 ? userData : mkdtempSync(join(tmpdir(), 'nexus-e2e-win-'))
+    let electron: ElectronApplication | undefined
     try {
-      const electron = await _electron.launch({
+      electron = await _electron.launch({
         args: ['.'],
         executablePath: join(here, '..', 'node_modules', 'electron', 'dist', 'electron.exe'),
         cwd: join(here, '..'),
         env: {
           ...process.env,
-          NEXUS_USER_DATA: userData,
+          NEXUS_USER_DATA: profile,
           NEXUS_HUB_URL: hubUrl,
           NEXUS_COLLAB_URL: collabUrl,
           ELECTRON_ENABLE_LOGGING: '0',
@@ -54,10 +57,11 @@ async function launchInstance(hubUrl: string, collabUrl: string): Promise<Instan
       })
       const page = await electron.firstWindow()
       await page.waitForLoadState('domcontentloaded')
-      return { electron, page, userData }
+      return { electron, page, userData: profile }
     } catch (e) {
       lastError = e
-      console.error(`[e2e] launch attempt ${attempt} failed:`, e instanceof Error ? e.message.slice(0, 200) : e)
+      console.error(`[e2e] launch attempt ${attempt} failed:`, e instanceof Error ? e.message.slice(0, 300) : e)
+      await electron?.close().catch(() => undefined)
       await new Promise((r) => setTimeout(r, 2000))
     }
   }
