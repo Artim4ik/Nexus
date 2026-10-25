@@ -288,8 +288,13 @@ export function buildExportArgs(input: {
 
   const vParts = clips.map((_, i) => `[v${i}]`).join('')
   const aParts = clips.map((_, i) => `[a${i}]`).join('')
-  filters.push(`${vParts}concat=n=${clips.length}:v=1:a=0[vcat]`)
-  filters.push(`${aParts}concat=n=${clips.length}:v=0:a=1[acat]`)
+  if (clips.length > 1) {
+    filters.push(`${vParts}concat=n=${clips.length}:v=1:a=0[vcat]`)
+    filters.push(`${aParts}concat=n=${clips.length}:v=0:a=1[acat]`)
+  } else {
+    // older ffmpeg builds reject concat with n=1 ("out of range [2 - …]"); one clip needs no concat
+    filters.push('[v0]null[vcat]', '[a0]anull[acat]')
+  }
 
   let finalVideo = '[vcat]'
   if (srtPath) {

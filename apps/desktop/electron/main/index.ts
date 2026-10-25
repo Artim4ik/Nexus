@@ -625,8 +625,10 @@ function registerIpc(): void {
 /** Asset registry kept in settings JSON: projectId → {assetId: path} */
 async function projectAssetPath(projectId: string, assetId: string): Promise<string> {
   const [row] = await dbBundle.db.select().from(schema.settings).where(eq(schema.settings.key, `video.assets.${projectId}`))
-  const map = row ? (JSON.parse(row.value) as Record<string, string>) : {}
-  const path = map[assetId]
+  // entries are { path, …probe } since importAsset stores probe data; older projects stored the bare path string
+  const map = row ? (JSON.parse(row.value) as Record<string, string | { path: string }>) : {}
+  const entry = map[assetId]
+  const path = typeof entry === 'string' ? entry : entry?.path
   if (!path) throw new Error('asset not found — re-import')
   return path
 }

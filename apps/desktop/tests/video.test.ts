@@ -97,6 +97,14 @@ describe('export args (pure)', () => {
     expect(joined).toContain('iw*1.500')
   })
 
+  it('a single-clip timeline skips concat (old ffmpeg rejects concat n=1)', () => {
+    const one = { ...project, clips: project.clips.filter((c) => c.kind !== 'cut').slice(0, 1) }
+    const joined = buildExportArgs({ project: one, assets, outPath: 'C:/out/one.mp4' }).join(' ')
+    expect(joined).not.toContain('concat=')
+    expect(joined).toContain('[v0]null[vcat]')
+    expect(joined).toContain('[a0]anull[acat]')
+  })
+
   it('adds subtitles filter when srt provided (capable build)', () => {
     const args = buildExportArgs({ project, assets, srtPath: 'C:/cap/subs.srt', outPath: 'C:/out/final.mp4', burnCaptions: true })
     expect(args.join(' ')).toMatch(/subtitles=/)
