@@ -134,6 +134,7 @@ const api: NexusApi = {
     importAsset: (projectId, path) => ipcRenderer.invoke('video:importAsset', projectId, path),
     detectScenes: (projectId, assetId, threshold) => ipcRenderer.invoke('video:detectScenes', projectId, assetId, threshold),
     updateProject: (id, patch) => ipcRenderer.invoke('video:updateProject', id, patch),
+    nlEdit: (projectId, request, mode) => ipcRenderer.invoke('video:nlEdit', projectId, request, mode),
     addClip: (projectId, clip) => ipcRenderer.invoke('video:addClip', projectId, clip),
     importCaptions: (projectId, srtPath) => ipcRenderer.invoke('video:importCaptions', projectId, srtPath),
     transcribeStatus: () => ipcRenderer.invoke('video:transcribeStatus'),

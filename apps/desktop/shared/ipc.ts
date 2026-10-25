@@ -249,6 +249,7 @@ export interface NexusApi {
     importAsset(projectId: string, path: string): Promise<{ project: VideoProject; asset: { id: string; path: string; durationSec: number; width: number; height: number; fps: number; hasAudio: boolean } }>
     detectScenes(projectId: string, assetId: string, threshold: number): Promise<VideoProject>
     updateProject(id: string, patch: Partial<VideoProject>): Promise<VideoProject>
+    nlEdit(projectId: string, request: string, mode: 'deterministic' | 'agent'): Promise<{ ok: boolean; changed: boolean; applied: string[]; reason?: string }>
     addClip(projectId: string, clip: { assetId: string; startSec: number; endSec: number; kind?: 'keep' | 'cut' | 'highlight'; zoom?: number }): Promise<VideoProject>
     importCaptions(projectId: string, srtPath: string): Promise<VideoProject>
     transcribeStatus(): Promise<{ available: boolean; engine: string | null }>

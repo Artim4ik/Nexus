@@ -20,12 +20,13 @@ import {
   resolveVideoBinaries, videoBinaryInfo, probeAsset, detectSceneCuts, cutsToScenes,
   parseSrt, exportTimeline, transcribeStatus,
 } from '../video/ffmpeg.js'
+import { applyNlEdit, nlEditWithAgent } from '../video/nl-edit.js'
 import { HubClient } from './hub-client.js'
 import { SyncService, type HubSyncApi } from '../sync/sync-service.js'
 import { ingestLocal, localFunnel, localEventCounts, getGlossary, setGlossaryEntry, buildFocusPrompt } from './local-liveops.js'
 import { scanSkills, toggleSkill, readSkillBody, writeSkillBody, createSkill, type SkillItem } from './skills-manager.js'
 import type { NexusApi } from '../../shared/ipc.js'
-import type { EditPlan, UiElementTree, VideoProject, CodeGraph, TaskRecord, SubagentRole } from '@nexus/shared'
+import type { AgentEvent, EditPlan, UiElementTree, VideoProject, CodeGraph, TaskRecord, SubagentRole } from '@nexus/shared'
 import { analyzeProject } from '@nexus/luau-analyzer'
 import * as schema from '../db/schema.js'
 import { eq, desc, and, like } from 'drizzle-orm'
@@ -489,6 +490,65 @@ function registerIpc(): void {
     project.updatedAt = now()
     await dbBundle.db.update(schema.videoProjects).set({ data: project, updatedAt: now() }).where(eq(schema.videoProjects.id, projectId))
     return project
+  })
+  ipcMain.handle('video:nlEdit', async (_e, projectId: string, request: string, mode: 'deterministic' | 'agent'): ReturnType<NexusApi['video']['nlEdit']> => {
+    if (typeof projectId !== 'string' || typeof request !== 'string' || !request.trim() || (mode !== 'deterministic' && mode !== 'agent')) {
+      return { ok: false, changed: false, applied: [], reason: 'Некорректный запрос монтажа' }
+    }
+    try {
+      const [row] = await dbBundle.db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId))
+      if (!row) return { ok: false, changed: false, applied: [], reason: 'Видеопроект не найден' }
+      const project = row.data as VideoProject
+      const assets = new Map(await videoAssetMap(projectId))
+      let result
+      if (mode === 'deterministic') {
+        result = applyNlEdit(project, assets, request)
+      } else {
+        const agent = (await registry.discoverCached()).find((d) => d.installed && (d.capabilities.includes('images') || d.kind === 'claude-code'))
+        if (!agent) return { ok: false, changed: false, applied: [], reason: 'Нет установленного vision/Claude агента' }
+        result = await nlEditWithAgent({
+          project, assets, request, cwd: process.cwd(),
+          agent: {
+            async run(taskId, spec, onEvent) {
+              const listener = (payload: { taskId: string; ev: AgentEvent }): void => {
+                if (payload.taskId !== taskId) return
+                onEvent(payload.ev)
+                if (payload.ev.type === 'finished') registry.off('agent-event', listener)
+              }
+              registry.on('agent-event', listener)
+              try {
+                const handle = await registry.run(agent.kind, taskId, {
+                  ...spec, images: spec.images ?? [], timeoutMs: spec.timeoutMs ?? 120_000,
+                  extraArgs: spec.extraArgs ?? [], sandbox: spec.sandbox ?? 'read-only',
+                })
+                return {
+                  taskId,
+                  async cancel() {
+                    registry.off('agent-event', listener)
+                    await handle.cancel()
+                  },
+                }
+              } catch (e) {
+                registry.off('agent-event', listener)
+                throw e
+              }
+            },
+          },
+        })
+      }
+      if (result.ok) {
+        const updatedAt = now()
+        const updated = { ...result.project, updatedAt }
+        // The agent may take minutes; preserve edits made while it was running.
+        const saved = await dbBundle.db.update(schema.videoProjects).set({ data: updated, updatedAt })
+          .where(and(eq(schema.videoProjects.id, projectId), eq(schema.videoProjects.data, project))).returning()
+        if (!saved.length) return { ok: false, changed: false, applied: [], reason: 'Проект изменился во время монтажа — повторите запрос' }
+        syncVideoProject(updated)
+      }
+      return { ok: result.ok, changed: result.changed, applied: result.applied, reason: result.reason }
+    } catch (e) {
+      return { ok: false, changed: false, applied: [], reason: `Монтаж не выполнен: ${String(e)}` }
+    }
   })
   ipcMain.handle('video:importCaptions', async (_e, projectId: string, srtPath: string) => {
     const { readFileSync } = await import('node:fs')

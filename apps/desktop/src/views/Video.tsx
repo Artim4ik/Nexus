@@ -14,6 +14,8 @@ export function VideoView() {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
+  const [nlRequest, setNlRequest] = useState('')
+  const [nlStatus, setNlStatus] = useState('')
 
   const reload = () => void window.nexus.video.listProjects().then(setProjects)
   useEffect(reload, [])
@@ -24,6 +26,8 @@ export function VideoView() {
     if (!name.trim()) return
     const p = await window.nexus.video.createProject(name.trim())
     setName('')
+    setNlRequest('')
+    setNlStatus('')
     reload()
     setActiveId(p.id)
   }
@@ -98,13 +102,28 @@ export function VideoView() {
     }
   }
 
+  const nlEdit = async (mode: 'deterministic' | 'agent') => {
+    if (!activeId || busy || !nlRequest.trim()) return
+    setBusy(true)
+    setNlStatus(mode === 'agent' ? 'Агент монтирует…' : 'Применяем монтаж…')
+    try {
+      const result = await window.nexus.video.nlEdit(activeId, nlRequest.trim(), mode)
+      setNlStatus([...result.applied, result.reason].filter(Boolean).join('; ') || (result.ok ? 'Без изменений' : 'Монтаж не выполнен'))
+      if (result.ok) await window.nexus.video.listProjects().then(setProjects)
+    } catch (e) {
+      setNlStatus(`Монтаж не выполнен: ${String(e)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="grid grid-cols-[280px_1fr] gap-4 max-w-6xl">
       <div className="flex flex-col gap-4">
         <Panel title="New project">
           <div className="flex flex-col gap-2">
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Week 3 highlights" />
-            <Button variant="primary" onClick={() => void create()} disabled={!name.trim()}>Create</Button>
+            <Button variant="primary" onClick={() => void create()} disabled={busy || !name.trim()}>Create</Button>
           </div>
         </Panel>
         <Panel title={`Projects (${projects.length})`}>
@@ -113,7 +132,8 @@ export function VideoView() {
               {projects.map((p) => (
                 <li key={p.id}>
                   <button
-                    onClick={() => { setActiveId(p.id); setStatus('') }}
+                    disabled={busy}
+                    onClick={() => { setActiveId(p.id); setStatus(''); setNlRequest(''); setNlStatus('') }}
                     className={`w-full text-left px-3 py-2 rounded-lg text-[13px] ${activeId === p.id ? 'bg-accent/15 text-accent' : 'hover:bg-panel2 text-dim'}`}
                   >
                     {p.name} <Badge>{p.clips.length} clips</Badge>
@@ -142,6 +162,16 @@ export function VideoView() {
             }
           >
             {status && <div className="text-[12px] text-dim mb-3 flex items-center gap-2">{busy && <Spinner />}{status}</div>}
+            <Panel title="AI-монтаж" className="mb-3">
+              <div className="flex flex-col gap-2">
+                <Input aria-label="Запрос AI-монтажа" value={nlRequest} onChange={(e) => setNlRequest(e.target.value)} placeholder="первые 30 секунд; вертикальный формат" disabled={busy} />
+                <div className="flex gap-2">
+                  <Button variant="primary" onClick={() => void nlEdit('deterministic')} disabled={busy || !nlRequest.trim()}>Применить</Button>
+                  <Button onClick={() => void nlEdit('agent')} disabled={busy || !nlRequest.trim()}>Спросить агента</Button>
+                </div>
+                <div role="status" className="text-[12px] text-dim">{nlStatus}</div>
+              </div>
+            </Panel>
             {active.assetIds.length === 0 ? (
               <Empty icon="⬒" title="No footage" hint="Import an MP4/MOV file to begin" />
             ) : (
@@ -170,7 +200,7 @@ export function VideoView() {
                       <span className="font-mono text-dim">{fmt(c.startSec)} → {fmt(c.endSec)}</span>
                       {c.zoom > 1 && <Badge>zoom {c.zoom}×</Badge>}
                       <div className="flex-1" />
-                      <Button variant="ghost" onClick={async () => {
+                      <Button variant="ghost" disabled={busy} onClick={async () => {
                         await window.nexus.video.updateProject(active.id, { clips: active.clips.filter((x) => x.id !== c.id) })
                         reload()
                       }}>✕</Button>
