@@ -5,7 +5,7 @@ Refined one step at a time against the actual code (`main`, 2026-10-25). Statuse
 ```
 You are the lead engineer of NEXUS (github.com/Artim4ik/Nexus, main branch; Electron desktop + Hub (Fastify/PostgreSQL) + NEXUS MCP).
 Product: two friends build Roblox games with shared AI memory, draw UI, make viral AI videos and steer their game's analytics through AI.
-Currently ~6/10. Bring it to 10/10.
+Currently ~5.5/10. Bring it to 10/10. Order: STEP 0 (harness) → 4a (creating instances via execute_luau) → 1 → 2 → 3 → 4 → 5 → 6.
 
 HARD RULES
 - Roblox Studio ONLY through Roblox Studio MCP + the existing safe-edit pipeline (snapshot → classify → confirm → apply → rollback).
@@ -24,18 +24,74 @@ Exists: ✅ own telemetry (roblox/nexus-telemetry: Luau client/server, Lune 43/4
 ✅ AnalyticsSetup panel generates the Luau bootstrap, ✅ local funnels / LiveOps with an event glossary and AI diagnosis.
 ⚠️ the Open Cloud API key field in AnalyticsSetup only stores the key — nothing in the code uses it.
 ❌ no Roblox account login, ❌ no data from the official analytics, ❌ no automatic search for good/bad segments and alerts.
+CHECKED against the official docs (create.roblox.com/docs/cloud, 2026-10-25): Open Cloud returns almost the whole Creator Dashboard.
+ - Auth: OAuth 2.0 (authorize https://apis.roblox.com/oauth/v1/authorize, token .../oauth/v1/token) or an API key
+   (x-api-key). Scopes: universe.analytics:read, universe.analytics:write, universe.analytics.alert:read/write.
+ - Analytics Query API [BETA]: POST /analytics-query-api/v1/universes/{id}/metrics (time series; breakdown, filter,
+   granularity) → long-running operation → GET .../operations/metrics/{opId}; dimension values via /dimension-values.
+   Limit 30 req/min per key/authorization (429 → exponential backoff), operation polling 3000/min.
+ - Metrics (examples): ForwardD1/D7/D30Retention, DailyCohortRetention, DauMauStickiness, DailyActiveUsers,
+   MonthlyActiveUsers, AveragePlayTimeMinutesPerDAU, AverageSessionLengthMinutes, Visits, TotalSessionsEndedInBucket,
+   DailyRevenue, AverageRevenuePerPayingUser, PayingUsersCVR, ItemMonetizationRevenue, Discover funnel (ImpressionCVR,
+   ClickCVR, EndToEndCVR, QualifiedEndToEndCVR, RFYDuration0To60 = bounce in the first minute), performance (ClientCrashRate15m,
+   ClientFps*, ClientMemory*, ServerFrameRate*, ServerCrashCount, PeakConcurrentPlayers — 28 days), economy
+   (EconomyTransaction*), funnels (FunnelStepChurnRate, FunnelStepCompletionRate, by FunnelName/FunnelStep),
+   custom events (CustomEvent*), thumbnails (Thumbnail*), DataStore/MemoryStore usage, abuse reports.
+   Dimensions: Platform, OperatingSystem, Country, Locale, AgeGroupV2, IsNewUser, AcquisitionSource, PayerStatus,
+   PlaceVersion, CustomField1-3 and others (they differ per metric — check the table in docs/cloud/guides/analytics/metrics).
+ - Benchmarks [EXPERIMENTAL]: POST /analytics-benchmark/v1/universes/{id}/benchmarks — percentiles against other games.
+ - Alerts [EXPERIMENTAL]: CRUD of alerts on a metric + incidents (/analytics-alert-control-plane/...), webhookReceiverConfig.
+ - Error logs [EXPERIMENTAL]: /universe-performance-raqi/v1/events/logging/universe/{id}/log-details.
+Conclusion: official data is the primary source; own telemetry is for gameplay events, and funnels/economy/custom
+are better sent through AnalyticsService (then they arrive in Open Cloud with dimensions). Mark BETA/EXPERIMENTAL in the UI.
 Do:
- a) Roblox OAuth 2.0 (Open Cloud, PKCE, local redirect) → token in safeStorage → list of the user's experiences → choose a game.
-    FIRST check against the official Open Cloud docs which analytics data the API actually returns for a universe;
-    in the UI mark honestly what is official, what is own telemetry and what is unavailable through public APIs.
- b) Wire up the stored Open Cloud key (or remove the field if OAuth fully replaces it).
- c) Anomaly detector over telemetry (+ official metrics where available): funnel drops, D1/D7 retention, sessions,
-    errors, monetization; per segment (platform, new/returning). Each anomaly carries sample size,
-    period and confidence. Separate "statistical correlation" from "confirmed defect".
- d) Good/bad segments → event-to-code (analyzer + Graphify) → the Research agent investigates → proposed measures →
-    task/patch ONLY after approval in the UI. Alerts to both friends via Hub notifications.
- Acceptance: real OAuth login with your own account, a real experience is chosen, the anomaly report is built from real
- telemetry events, and the AI investigation cites code files and metric numbers.
+ a) Roblox OAuth 2.0 (PKCE, local redirect, scopes above) → token+refresh in safeStorage → choose an experience (universeId).
+    Fallback: an API key (the existing AnalyticsSetup field — wire it up, don't remove it).
+ b) Analytics client: query → operation polling → cache in SQLite/Hub (shared by both friends), backoff on 429,
+    a request quota (30/min) via a queue. Dashboard: retention, DAU/MAU, playtime, revenue/ARPPU/CVR, Discover funnel,
+    performance, funnels, custom events; breakdowns by platform/new/payers/PlaceVersion.
+ c) Instrumentation via the Studio MCP skill rbx-instrument-analytics: the AI audits the game and adds Funnel/Economy/Custom
+    events via AnalyticsService (through safe-edit, after confirmation) → in a day the data is in Open Cloud.
+ d) Anomaly detector: change vs baseline and vs benchmarks, per segment and per PlaceVersion (release regressions!),
+    sample size and confidence; correlation ≠ defect. Good segments (what works) are shown too.
+ e) Agents get access through new NEXUS MCP tools: nexus_get_metrics, nexus_get_anomalies, nexus_get_error_logs,
+    nexus_compare_benchmarks (read-only), so the Research agent can link a drop → events → code (Graphify) → error logs.
+ f) Measures: proposed patch/ConfigService value (skill rbx-configs-experimentation — A/B and live values without a restart),
+    applied ONLY after approval; Roblox alerts are created via the API by the user's decision, webhook → Hub → both friends.
+ Acceptance: real OAuth login with your own account, real experience metrics in the dashboard (with dimensions),
+ an anomaly report with numbers, and an AI investigation citing metrics + code files + error logs.
+
+STEP 0 — agent harness (do it first: steps 1–5 are built on it)
+Checked (engine.ts, agents/*, 2026-10-25). Exists: ✅ durable tasks in SQLite (status, events, agent output = checkpoint),
+✅ crash recovery (running → failed with a reason, retry), ✅ cancel kills the process tree, ✅ approval gates, ✅ worktree
+for implementation, ✅ dependencies (DAG validation), ✅ real Claude/Codex CLIs with stdin prompts, ✅ NEXUS/Graphify MCP is
+attached to every run, ✅ prompt registry, ✅ verified by real three-agent and recovery e2e tests.
+❌ NO HANDOFF: a task's prompt is fixed at creation; QA does not receive the research findings or the implementation diff.
+❌ QA checks the WRONG TREE: QA's cwd = the main repo, while the implementation changes live in the worktree.
+❌ rejected counts as "done" for dependencies → QA starts after a REJECTED implementation.
+❌ no feedback loop: the QA verdict (PASS/FAIL) is not parsed, FAIL does not return the work to implementation.
+❌ no orchestrator agent: plans come from code templates (createInvestigationTasks), there is no LLM decomposition of an
+   arbitrary request into a task DAG with acceptance criteria.
+❌ no automatic retries/backoff, a fixed 20-minute timeout, no token/cost/step budget, no concurrency limit.
+❌ CLI sessions (sessionId) are not saved/resumed; no context compaction on long runs.
+❌ no merge of the worktree back after a QA PASS + approval (mergeWorktree exists, no UI/flow).
+❌ no execution-graph UI (task → subagents → tool calls → checkpoints → artifacts).
+Do:
+ a) Task contract: {goal, acceptanceCriteria[], inputs (links to artifacts of dependencies), outputSchema}. When launching
+    a dependent task, inject a compact summary of the dependency results + diff/artifacts (with a size limit).
+ b) QA runs in the implementation worktree (or gets the diff + a checked-out tree), returns structured JSON
+    {verdict, passed[], failed[], repro[]} (validate with zod). FAIL → automatically a new implementation iteration with
+    the failure list (max N iterations), then escalation to a human.
+ c) Rejected ≠ satisfied: dependents of a rejected task move to blocked/cancelled.
+ d) Orchestrator agent: request → plan (DAG JSON, validated by validateTaskGraph) → shown to the user → run.
+ e) Policies: retries with backoff for transient errors (rate limit, network), per-role timeouts, budget
+    (tokens/minutes/steps) with a stop, a concurrency limit, a global "stop everything".
+ f) Persist sessionId and resume (claude --resume / codex exec resume) + compaction (summary of the event log).
+ g) After QA PASS + approval: merge the worktree into the branch (via the patch-review from step 4e), conflicts → a task to the agent.
+ h) Execution graph UI and an audit of tool calls (from stream-json events) per task.
+ Acceptance: one request "fix the drop at tutorial step 4" → the orchestrator builds a plan → research → implementation
+ (worktree) → QA in the same worktree with a FAIL → automatic re-implementation → PASS → approval → merge; all
+ artifacts and handoffs are visible in the graph; an app restart in the middle resumes the session.
 
 STEP 2 — UI: draw it entirely yourself
 Exists: ✅ screenshot import, ✅ local analyzer (blocks/palette) and Codex vision → UiElementTree (strict schema),
@@ -83,6 +139,16 @@ Do:
  g) Original files are never modified; every revision is a new timeline version, with "undo" and A/B comparison.
  Acceptance: "make a 30-second TikTok from this playtest with captions and music on the beat" → playable 1080×1920
  MP4 ≥ 30 fps with burned-in captions and music; "make it faster" → a new version, the previous one preserved.
+Video engine (choice, checked 2026-10-25):
+ - Base: keep FFmpeg for capture, cuts and final encoding; for motion graphics/captions/transitions use Remotion
+   (React → MP4; there is a Claude plugin "Remotion" with skills for captions/audio/render; mind the Remotion license
+   for teams — free for individuals and small companies, check the terms).
+ - Ready-made Claude plugins to use as a reference or inside the pipeline: "IT Reelsmaker" (local: word-level captions,
+   virtual camera, loudness, 1080×1920 via Remotion), "Motion Reel" (beat grid, synthesized music/SFX, contact-sheet critique,
+   no API keys). Remote services (ManyMotions etc.) only optionally, with a clear account warning.
+ - Do NOT reverse-engineer Adobe or any other closed apps (licenses/ToS, legal risk). If export to a "pro"
+   editor is needed — through official paths: OpenTimelineIO (.otio/.xml) → Premiere Pro / DaVinci Resolve,
+   Premiere UXP/ExtendScript scripts and the DaVinci Resolve Python API are official and allowed.
 Note: SPINOFF.md (from the previous agent) is stale — its "first actions" are already done (commit 6aace4a);
 take its useful details about the Studio bridge, but rely on docs/STATUS.md.
 
