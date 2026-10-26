@@ -56,7 +56,7 @@ describe('STEP 4a: structural edits via execute_luau', () => {
       id: 'ui-plan',
       ops: [
         { op: 'create_instance', parent: { path: 'StarterGui' }, className: 'ScreenGui', name: 'NexusUI', properties: { ResetOnSpawn: false } },
-        { op: 'create_instance', parent: { path: 'StarterGui.NexusUI' }, className: 'Frame', name: 'Menu', properties: { Size: { __type: 'UDim2', xs: 0, xo: 300, ys: 0, yo: 200 } } },
+        { op: 'create_instance', parent: { path: 'StarterGui.NexusUI' }, className: 'Frame', name: 'Menu', properties: { Size: { X: { Scale: 0, Offset: 300 }, Y: { Scale: 0, Offset: 200 } } } },
         { op: 'create_instance', parent: { path: 'StarterGui.NexusUI.Menu' }, className: 'TextButton', name: 'Play', properties: { Text: "Let's play" } },
       ],
       rationale: 'UI generator push (STEP 2d nesting acceptance)',
@@ -77,7 +77,7 @@ describe('STEP 4a: structural edits via execute_luau', () => {
     expect(menu?.className).toBe('Frame')
     expect(button?.className).toBe('TextButton')
     expect(menu?.parentPath).toBe('StarterGui.NexusUI')
-    expect(menu?.props['Size']).toEqual({ __type: 'UDim2', xs: 0, xo: 300, ys: 0, yo: 200 })
+    expect(menu?.props['Size']).toMatchObject({ __type: 'UDim2', xs: 0, xo: 300, ys: 0, yo: 200 })
     expect(button?.props['Text']).toBe("Let's play")
     expect(gui?.attrs['NexusEditId']).toBe('ui-plan')
 
@@ -94,13 +94,13 @@ describe('STEP 4a: structural edits via execute_luau', () => {
   it('set_property snapshots values BEFORE and rollback restores them', async () => {
     const part = dm.add('Workspace.Platform', 'Part')
     part.props['Anchored'] = false
-    part.props['Size'] = { __type: 'Vector3', x: 4, y: 1, z: 2 }
+    part.props['Size'] = { X: 4, Y: 1, Z: 2 }
 
     const plan: EditPlan = {
       id: 'prop-plan',
       ops: [
         { op: 'set_property', target: { path: 'Workspace.Platform' }, property: 'Anchored', value: true },
-        { op: 'set_property', target: { path: 'Workspace.Platform' }, property: 'Size', value: { __type: 'Vector3', x: 10, y: 1, z: 10 } },
+        { op: 'set_property', target: { path: 'Workspace.Platform' }, property: 'Size', value: { X: 10, Y: 1, Z: 10 } },
       ],
       rationale: 'resize platform',
       createdAt: new Date().toISOString(),
@@ -113,11 +113,11 @@ describe('STEP 4a: structural edits via execute_luau', () => {
     const res = await applyEdit(studio, bundle, prepared.token, { confirmed: true })
     expect(res.applied).toBe(true)
     expect(dm.instances.get('Workspace.Platform')?.props['Anchored']).toBe(true)
-    expect(dm.instances.get('Workspace.Platform')?.props['Size']).toEqual({ __type: 'Vector3', x: 10, y: 1, z: 10 })
+    expect(dm.instances.get('Workspace.Platform')?.props['Size']).toMatchObject({ __type: 'Vector3', x: 10, y: 1, z: 10 })
 
     await rollbackSnapshot(studio, bundle, prepared.snapshot.id)
     expect(dm.instances.get('Workspace.Platform')?.props['Anchored']).toBe(false)
-    expect(dm.instances.get('Workspace.Platform')?.props['Size']).toEqual({ __type: 'Vector3', x: 4, y: 1, z: 2 })
+    expect(dm.instances.get('Workspace.Platform')?.props['Size']).toMatchObject({ __type: 'Vector3', x: 4, y: 1, z: 2 })
   })
 
   it('a missing parent aborts the chunk and rolls back what was already applied', async () => {

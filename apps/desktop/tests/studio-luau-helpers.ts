@@ -320,6 +320,19 @@ function execLoopBody(dm: DataModel, body: string[], env: Map<string, unknown>):
       }
       continue
     }
+    if (/^return\b/.test(line)) continue
+    // method calls inside if/pcall bodies
+    if ((m = /^(\w+):Destroy\(\)$/.exec(line))) {
+      const inst = env.get(m[1]!) as Inst
+      if (inst && inst.path !== '(new)') dm.instances.delete(inst.path)
+      continue
+    }
+    if ((m = /^(\w+):SetAttribute\((.+)\)$/.exec(line))) {
+      const inst = env.get(m[1]!) as Inst
+      const args = (m[2] ?? '').split(',').map((x) => parseLuaValue(substituteEnv(x.trim(), env)))
+      inst.attrs[String(args[0])] = String(args[1])
+      continue
+    }
     // bracket assignment inside pcall/if bodies (builder form)
     if ((m = /^(\w+)\["([\w_]+)"\] = (.+)$/.exec(line))) {
       const inst = env.get(m[1]!) as Inst
