@@ -296,9 +296,44 @@ Still open: live Codex MCP conversation (account limit), PDF text extraction, sh
 - **Verification**:
   - `tests/shared-memory.test.ts`: **7/7 tests passing**, verifying task search, continuation, graph snapshots, shared-files explicit mirroring, host address detection, and hub latency checks.
 
-### 10. Aggregate Test & Typecheck Evidence
+### 10. STEP 6: Product & Distribution (2026-10-26)
+- **Code Signing & Notarization (`electron-builder.yml`, `entitlements.mac.plist`)**:
+  - Configured Windows Authenticode signing (`CSC_LINK`, `CSC_KEY_PASSWORD`, `signAndEditExecutable: true`) in `electron-builder.yml`.
+  - Configured macOS Hardened Runtime with standard entitlements (`entitlements.mac.plist`), and Notarization (`APPLE_TEAM_ID`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`).
+  - Configured Linux AppImage and deb targets.
+  - Zero certificate/secret leaks: signing strictly consumes standard environment variables.
+- **Auto-Update via `electron-updater` (GitHub Releases)**:
+  - Configured GitHub Releases publishing provider (`owner: 'Artim4ik'`, `repo: 'Nexus'`).
+  - Implemented `apps/desktop/electron/main/updater.ts` with `autoUpdater` lifecycle (`checking`, `available`, `downloading`, `downloaded`, `error`, `quitAndInstall`).
+  - Wired typed IPC API (`updater:check`, `updater:download`, `updater:install`, `updater:getStatus`) and `updater:status` push event across main, preload, and renderer.
+  - User-facing UI notification banner (`UpdateNotification.tsx`) with download progress bar and 1-click "Restart & Install" action.
+  - Added manual "Check for Updates" trigger in Settings.
+- **Professional App Icons (`apps/desktop/build/`)**:
+  - Generated multi-resolution high-resolution brand icons:
+    - Windows `icon.ico` (16, 32, 48, 64, 128, 256 px frames).
+    - macOS `icon.icns` Retina bundle.
+    - 512x512 master `icon.png`.
+    - Linux icons directory `icons/{16..512}.png`.
+    - Custom generator script `scripts/generate-icons.mjs`.
+- **3-Step Onboarding Flow (`OnboardingModal.tsx`)**:
+  - Step 1: Multiplayer Hub — start local Host Hub (displays Tailscale/LAN IP) or connect to teammate Hub.
+  - Step 2: Connect Game Folder — choose local Roblox directory with native folder picker; auto-registers Connected Folder & Project.
+  - Step 3: Studio & Agent CLIs — live status probe for Roblox Studio MCP bridge and Claude/Codex CLI tools with re-check capability.
+  - Auto-launches on first app startup and can be replayed anytime via Settings.
+- **Unified i18n Layer (RU / EN Toggle) (`src/i18n/`)**:
+  - Lightweight, type-safe i18n store with 100% key parity between Russian and English.
+  - Instant language switcher (`EN / RU`) in header and Settings.
+  - Dynamic localized navigation, sidebar status, breadcrumbs, onboarding, updater, and common actions.
+- **E2E Flake Hardening**:
+  - Replaced arbitrary sleeps in tests with dynamic condition polling (`waitFor`).
+  - Hardened cross-platform electron executable discovery in `two-instance.e2e.test.ts`.
+  - Removed `{ retry: 2 }` in `studio-stdio.test.ts` in favor of dynamic readiness polling.
+- **Verification**:
+  - `tests/product-distribution.test.ts`: **5/5 tests passing**, verifying icon headers/resolutions, i18n dictionary parity, and updater contract.
+
+### 11. Aggregate Test & Typecheck Evidence
 - `pnpm -r typecheck`: **0 errors across all 4 packages**.
-- Core unit & integration suites: **124 passing tests**, 0 failed (`shared-memory` 7, `studio-building` 10, `viral-video` 17, `roblox-analytics` 14, `flokzy-client` 23, `video` 8, `video-nl` 25, `autodirector` 5, `orchestrator` 2, `studio-mcp` 6, `nexus-mcp-full` 7).
+- Core unit & integration suites: **129 passing tests**, 0 failed (`product-distribution` 5, `shared-memory` 7, `studio-building` 10, `viral-video` 17, `roblox-analytics` 14, `flokzy-client` 23, `video` 8, `video-nl` 25, `autodirector` 5, `orchestrator` 2, `studio-mcp` 6, `nexus-mcp-full` 7).
 - Clean working tree and build verification.
 
 ---

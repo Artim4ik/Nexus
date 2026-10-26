@@ -37,6 +37,7 @@ import { RobloxOAuthManager } from '../roblox/oauth.js'
 import { RobloxOpenCloudClient } from '../roblox/open-cloud.js'
 import { AnomalyDetector } from '../roblox/anomaly-detector.js'
 import { startHostHub, stopHostHub, getHostHubStatus, checkHubConnectivity } from './host-hub.js'
+import { initAutoUpdater } from './updater.js'
 import type { NexusApi, FlokzyStatus } from '../../shared/ipc.js'
 import type { AgentEvent, EditPlan, EditOp, UiElementTree, VideoProject, CodeGraph, TaskRecord, SubagentRole, MetricQueryRequest } from '@nexus/shared'
 import { analyzeProject } from '@nexus/luau-analyzer'
@@ -1249,6 +1250,7 @@ async function videoAssetMap(projectId: string): Promise<Array<[string, { id: st
 /* ---------------- boot ---------------- */
 
 function createWindow(): void {
+  const iconPath = join(__dirname, '../../build/icon.png')
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -1257,6 +1259,7 @@ function createWindow(): void {
     backgroundColor: '#edeff3',
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#edeff3', symbolColor: '#565c69', height: 34 },
+    icon: iconPath,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -1270,6 +1273,7 @@ function createWindow(): void {
     void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
   mainWindow.on('closed', () => (mainWindow = null))
+  initAutoUpdater(mainWindow)
 }
 
 // userData MUST be resolved before app 'ready': Chromium takes its profile

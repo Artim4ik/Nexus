@@ -11,15 +11,58 @@ files:
 asarUnpack:
   - "**/node_modules/better-sqlite3/**"
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch:
         - x64
   artifactName: NEXUS-Setup-${version}-${arch}.${ext}
+  # Code signing: uses standard environment variables without committing secrets to repository
+  # Windows Authenticode: CSC_LINK (path/base64 to .pfx) and CSC_KEY_PASSWORD
+  signAndEditExecutable: true
+
 nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   shortcutName: NEXUS
-publish: null
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+
+mac:
+  icon: build/icon.icns
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+    - target: zip
+      arch:
+        - x64
+        - arm64
+  category: public.app-category.developer-tools
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # macOS Notarization: uses APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, and APPLE_TEAM_ID from environment
+  notarize:
+    teamId: ${APPLE_TEAM_ID}
+
+linux:
+  icon: build/icons
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+  category: Development
+
+publish:
+  provider: github
+  owner: Artim4ik
+  repo: Nexus
+  releaseType: release

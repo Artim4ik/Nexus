@@ -38,6 +38,21 @@ import type {
 } from '@nexus/shared'
 import type { KnowledgeApi } from './knowledge-ipc.js'
 
+export interface UpdateStatus {
+  state: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error'
+  version?: string
+  releaseNotes?: string
+  progressPercent?: number
+  error?: string
+}
+
+export interface UpdaterApi {
+  check(): Promise<UpdateStatus>
+  download(): Promise<{ ok: boolean; error?: string }>
+  install(): Promise<void>
+  getStatus(): Promise<UpdateStatus>
+}
+
 export interface RobloxApi {
   getAuthStatus(): Promise<RobloxAuthStatus>
   login(): Promise<{ tokens: RobloxOAuthTokens; user: RobloxUserInfo }>
@@ -370,6 +385,9 @@ export interface NexusApi {
     hostHubStatus(): Promise<{ running: boolean; restUrl?: string; collabUrl?: string; tailscaleIp?: string | null; lanIp?: string }>
     hostHubCheck(url: string): Promise<{ ok: boolean; latencyMs: number; error?: string }>
   }
+
+  /* auto updater */
+  updater: UpdaterApi
 }
 
 /** Push events from main → renderer. */
@@ -380,4 +398,5 @@ export interface NexusEvents {
   onNotification(handler: (n: TeamNotification) => void): () => void
   onSyncEvent(handler: (ev: { kind: string; payload?: Record<string, unknown> }) => void): () => void
   onSyncConflict(handler: (c: unknown) => void): () => void
+  onUpdateStatus(handler: (status: UpdateStatus) => void): () => void
 }

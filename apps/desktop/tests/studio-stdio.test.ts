@@ -37,20 +37,29 @@ d('live Studio MCP (stdio mcp.bat)', () => {
     expect(conn.tools).toContain('inspect_instance')
   }, 90_000)
 
-  // live external app: answers can lag while Studio is busy — retry, don't loosen
-  it('reads the live studio state / hierarchy and the answer parses', { retry: 2, timeout: 90_000 }, async (ctx: { skip(): void }) => {
-    let tree: Array<{ type: string; text?: string }>
-    try {
-      tree = (await studio.getHierarchy()) as Array<{ type: string; text?: string }>
-    } catch (e) {
-      // the bridge is alive but no Studio instance is attached right now —
-      // an environment condition, not a code failure; report and skip
-      if (String(e).includes('No Roblox Studio instances are connected')) {
-        console.log('[studio-stdio] bridge alive, but no Studio instance connected — live-session check skipped')
-        ctx.skip()
+  // live external app: answers can lag while Studio is busy — wait for readiness
+  it('reads the live studio state / hierarchy and the answer parses', { timeout: 90_000 }, async (ctx: { skip(): void }) => {
+    let tree: Array<{ type: string; text?: string }> = []
+    const start = Date.now()
+    let lastErr: unknown
+    while (Date.now() - start < 45_000) {
+      try {
+        tree = (await studio.getHierarchy()) as Array<{ type: string; text?: string }>
+        if (Array.isArray(tree) && tree.length > 0) break
+      } catch (e) {
+        // the bridge is alive but no Studio instance is attached right now —
+        // an environment condition, not a code failure; report and skip
+        if (String(e).includes('No Roblox Studio instances are connected')) {
+          console.log('[studio-stdio] bridge alive, but no Studio instance connected — live-session check skipped')
+          ctx.skip()
+          return
+        }
+        lastErr = e
       }
-      throw e
+      await new Promise((r) => setTimeout(r, 1000))
     }
+    if (tree.length === 0 && lastErr) throw lastErr
+
     const text = Array.isArray(tree) ? tree.map((c) => c.text ?? '').join('\n') : ''
     console.log('[studio-stdio] hierarchy sample:', text.slice(0, 300))
     // live bridge returns either a JSON node array or a "datamodel_type is

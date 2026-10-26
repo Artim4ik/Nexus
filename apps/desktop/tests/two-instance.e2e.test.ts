@@ -10,6 +10,7 @@
  */
 import { beforeAll, afterAll, describe, expect, it } from 'vitest'
 import { _electron, type ElectronApplication, type Page } from 'playwright-core'
+import electronBinary from 'electron'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
@@ -45,7 +46,7 @@ async function launchInstance(hubUrl: string, collabUrl: string): Promise<Instan
     try {
       electron = await _electron.launch({
         args: ['.'],
-        executablePath: join(here, '..', 'node_modules', 'electron', 'dist', 'electron.exe'),
+        executablePath: (typeof electronBinary === 'string' ? electronBinary : undefined) ?? join(here, '..', 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron'),
         cwd: join(here, '..'),
         env: {
           ...process.env,

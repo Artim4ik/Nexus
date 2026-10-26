@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUpRight, AudioLines, BookOpen, Boxes, ChartNoAxesCombined, ChevronRight,
   Command, Folder, FolderSync, LayoutDashboard, Moon, Network, PanelLeftClose,
-  PanelLeftOpen, Plug, Search, Settings2, Sun, Users, X, type LucideIcon,
+  PanelLeftOpen, Plug, Search, Settings2, Sun, Users, X, Languages, type LucideIcon,
 } from 'lucide-react'
 import { DashboardView } from './views/Dashboard'
 import { CommandCenterView } from './views/CommandCenter'
@@ -17,27 +17,16 @@ import { IntegrationsView } from './views/Integrations'
 import { SettingsView } from './views/Settings'
 import { ConnectedFoldersView } from './views/ConnectedFolders'
 import { StatusDot } from './components/ui'
+import { useI18n } from './i18n/index'
+import { OnboardingModal } from './components/OnboardingModal'
+import { UpdateNotification } from './components/UpdateNotification'
 
 export type ViewId =
   | 'dashboard' | 'command' | 'projects' | 'liveops' | 'brain'
   | 'uigen' | 'video' | 'brain2' | 'team' | 'integrations' | 'settings' | 'knowledge'
 
-const SECTIONS: Array<{ id: ViewId; label: string; icon: LucideIcon; group: string; description: string }> = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Workspace', description: '' },
-  { id: 'command', label: 'AI Command Center', icon: Command, group: 'Workspace', description: 'Dispatch tasks, follow agent work, and review changes.' },
-  { id: 'projects', label: 'Projects', icon: Folder, group: 'Workspace', description: 'Your source folders and code indexes.' },
-  { id: 'knowledge', label: 'Connected Folders', icon: FolderSync, group: 'Workspace', description: 'Connect source material and give your agents context.' },
-  { id: 'liveops', label: 'Roblox LiveOps', icon: ChartNoAxesCombined, group: 'Build & understand', description: 'Find where players leave and investigate the cause.' },
-  { id: 'brain', label: 'Visual Brain', icon: Network, group: 'Build & understand', description: 'Explore the relationships across your codebase.' },
-  { id: 'uigen', label: 'UI Generator', icon: Boxes, group: 'Build & understand', description: 'Turn a reference screenshot into an editable Studio interface.' },
-  { id: 'video', label: 'Video Studio', icon: AudioLines, group: 'Create & collaborate', description: 'Edit footage, add captions, and export gameplay clips.' },
-  { id: 'brain2', label: 'Second Brain', icon: BookOpen, group: 'Create & collaborate', description: 'Keep documents, decisions, and project knowledge together.' },
-  { id: 'team', label: 'Team Workspace', icon: Users, group: 'Create & collaborate', description: 'Connect your team and keep shared work in sync.' },
-  { id: 'integrations', label: 'Integrations', icon: Plug, group: 'Preferences', description: 'Manage agents, Studio connections, and installed skills.' },
-  { id: 'settings', label: 'Settings', icon: Settings2, group: 'Preferences', description: 'Configure your workspace and agent defaults.' },
-]
-
 export default function App() {
+  const { t, language, setLanguage } = useI18n()
   const [view, setView] = useState<ViewId>('dashboard')
   const [collapsed, setCollapsed] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -45,11 +34,27 @@ export default function App() {
   const [paletteIndex, setPaletteIndex] = useState(0)
   const [studioState, setStudioState] = useState('disconnected')
   const [hubState, setHubState] = useState('offline')
+  const [onboardingOpen, setOnboardingOpen] = useState(() => !localStorage.getItem('nexus.onboarding_done'))
   const [theme, setTheme] = useState<'light' | 'dark'>(() => localStorage.getItem('nexus.theme') === 'dark' ? 'dark' : 'light')
   const dialog = useRef<HTMLDialogElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const apple = navigator.platform.toLowerCase().includes('mac')
+
+  const sections: Array<{ id: ViewId; label: string; icon: LucideIcon; group: string; description: string }> = useMemo(() => [
+    { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard, group: t.nav.workspaceGroup, description: '' },
+    { id: 'command', label: t.nav.command, icon: Command, group: t.nav.workspaceGroup, description: 'Dispatch tasks, follow agent work, and review changes.' },
+    { id: 'projects', label: t.nav.projects, icon: Folder, group: t.nav.workspaceGroup, description: 'Your source folders and code indexes.' },
+    { id: 'knowledge', label: t.nav.knowledge, icon: FolderSync, group: t.nav.workspaceGroup, description: 'Connect source material and give your agents context.' },
+    { id: 'liveops', label: t.nav.liveops, icon: ChartNoAxesCombined, group: t.nav.buildGroup, description: 'Find where players leave and investigate the cause.' },
+    { id: 'brain', label: t.nav.brain, icon: Network, group: t.nav.buildGroup, description: 'Explore the relationships across your codebase.' },
+    { id: 'uigen', label: t.nav.uigen, icon: Boxes, group: t.nav.buildGroup, description: 'Turn a reference screenshot into an editable Studio interface.' },
+    { id: 'video', label: t.nav.video, icon: AudioLines, group: t.nav.createGroup, description: 'Edit footage, add captions, and export gameplay clips.' },
+    { id: 'brain2', label: t.nav.brain2, icon: BookOpen, group: t.nav.createGroup, description: 'Keep documents, decisions, and project knowledge together.' },
+    { id: 'team', label: t.nav.team, icon: Users, group: t.nav.createGroup, description: 'Connect your team and keep shared work in sync.' },
+    { id: 'integrations', label: t.nav.integrations, icon: Plug, group: t.nav.prefGroup, description: 'Manage agents, Studio connections, and installed skills.' },
+    { id: 'settings', label: t.nav.settings, icon: Settings2, group: t.nav.prefGroup, description: 'Configure your workspace and agent defaults.' },
+  ], [t])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -91,13 +96,14 @@ export default function App() {
     } else dialog.current?.close()
   }, [paletteOpen])
 
-  const filtered = useMemo(() => SECTIONS.filter((s) => s.label.toLowerCase().includes(paletteQuery.toLowerCase())), [paletteQuery])
+  const filtered = useMemo(() => sections.filter((s) => s.label.toLowerCase().includes(paletteQuery.toLowerCase())), [sections, paletteQuery])
   useEffect(() => {
     if (paletteOpen && filtered[paletteIndex]) document.getElementById(`search-${filtered[paletteIndex].id}`)?.scrollIntoView({ block: 'nearest' })
   }, [paletteIndex, paletteOpen, filtered])
 
-  const active = SECTIONS.find((s) => s.id === view)!
-  const groups = [...new Set(SECTIONS.map((s) => s.group))]
+  const active = sections.find((s) => s.id === view) || sections[0]!
+  const groups = useMemo(() => [...new Set(sections.map((s) => s.group))], [sections])
+
   const navigate = (id: ViewId) => {
     setView(id)
     setPaletteOpen(false)
@@ -113,14 +119,14 @@ export default function App() {
           <div className="sidebar-brand"><span className="brand-mark" aria-hidden="true">n.</span><span className="brand-name">nexus</span></div>
           <button className="workspace-switch" onClick={() => navigate('team')} title="Team Workspace">
             <span className="workspace-avatar"><Users size={17} /></span>
-            <span className="sidebar-label"><strong>Local workspace</strong><small>{hubState === 'online' ? 'Team connected' : 'Personal workspace'}</small></span>
+            <span className="sidebar-label"><strong>{t.sidebar.localWorkspace}</strong><small>{hubState === 'online' ? t.sidebar.teamConnected : t.sidebar.personalWorkspace}</small></span>
             <ChevronRight size={14} className="sidebar-label" />
           </button>
           <nav className="sidebar-nav" aria-label="Main navigation">
             {groups.map((group) => (
               <div className="nav-group" key={group}>
                 <p className="nav-group-label">{group}</p>
-                {SECTIONS.filter((s) => s.group === group).map(({ id, label, icon: Icon }) => (
+                {sections.filter((s) => s.group === group).map(({ id, label, icon: Icon }) => (
                   <button key={id} onClick={() => navigate(id)} className={`nav-item ${view === id ? 'active' : ''}`}
                     title={label} aria-label={label} aria-current={view === id ? 'page' : undefined}>
                     <Icon size={18} strokeWidth={1.65} aria-hidden="true" /><span className="sidebar-label">{label}</span>
@@ -132,20 +138,29 @@ export default function App() {
           <div className="sidebar-status">
             <button onClick={() => navigate('integrations')} title={`Studio: ${studioState}`}>
               <StatusDot color={`var(--color-${studioState === 'connected' ? 'ok' : studioState === 'error' ? 'bad' : 'faint'})`} />
-              <span className="sidebar-label">Studio <span>{studioState === 'connected' ? 'connected' : studioState === 'error' ? 'connection error' : 'not connected'}</span></span>
+              <span className="sidebar-label">Studio <span>{studioState === 'connected' ? t.sidebar.studioConnected : studioState === 'error' ? t.sidebar.studioError : t.sidebar.studioNotConnected}</span></span>
               <ArrowUpRight size={14} className="sidebar-label" />
             </button>
             <button className="collapse-control" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
-              {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}<span className="sidebar-label">Collapse sidebar <kbd>{apple ? '⌘' : 'Ctrl'} B</kbd></span>
+              {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}<span className="sidebar-label">{t.sidebar.collapse} <kbd>{apple ? '⌘' : 'Ctrl'} B</kbd></span>
             </button>
           </div>
         </aside>
         <main className="main-workspace">
           <header className="workspace-header">
-            <div className="breadcrumb"><span>Workspace</span><ChevronRight size={13} /><span>{active.label}</span></div>
+            <div className="breadcrumb"><span>{t.header.workspace}</span><ChevronRight size={13} /><span>{active.label}</span></div>
             <div className="header-actions">
               <button className="search-trigger" onClick={() => setPaletteOpen(true)} aria-label="Search views">
-                <Search size={16} /><span>Search anything</span><kbd>{apple ? '⌘' : 'Ctrl'} K</kbd>
+                <Search size={16} /><span>{t.header.searchPlaceholder}</span><kbd>{apple ? '⌘' : 'Ctrl'} K</kbd>
+              </button>
+              <button
+                className="icon-button"
+                onClick={() => setLanguage(language === 'en' ? 'ru' : 'en')}
+                title={t.header.langToggle}
+                aria-label={t.header.langToggle}
+                style={{ fontWeight: 700, fontSize: '11px', minWidth: '34px', letterSpacing: '0.05em' }}
+              >
+                {language === 'en' ? 'RU' : 'EN'}
               </button>
               <button className="icon-button" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}>
                 {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
@@ -197,6 +212,8 @@ export default function App() {
         {!filtered.length && <p className="command-empty">No views found. Try “projects” or “video”.</p>}
         <div className="command-footer"><span>↑ ↓ to move</span><span>Enter to open</span><span>Esc to close</span></div>
       </dialog>
+      <UpdateNotification />
+      <OnboardingModal isOpen={onboardingOpen} onClose={() => setOnboardingOpen(false)} onFinish={() => setOnboardingOpen(false)} />
     </div>
   )
 }

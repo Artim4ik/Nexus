@@ -255,6 +255,13 @@ const api: NexusApi = {
     hostHubStatus: () => ipcRenderer.invoke('hub:host:status'),
     hostHubCheck: (url) => ipcRenderer.invoke('hub:host:check', url),
   },
+
+  updater: {
+    check: () => ipcRenderer.invoke('updater:check'),
+    download: () => ipcRenderer.invoke('updater:download'),
+    install: () => ipcRenderer.invoke('updater:install'),
+    getStatus: () => ipcRenderer.invoke('updater:getStatus'),
+  },
 }
 
 contextBridge.exposeInMainWorld('nexus', api)
@@ -265,6 +272,7 @@ contextBridge.exposeInMainWorld('nexusEvents', {
   onNotification: subscribe<TeamNotification>('nexus:notification'),
   onSyncEvent: subscribe<{ kind: string; payload?: Record<string, unknown> }>('sync:event'),
   onSyncConflict: subscribe<unknown>('sync:conflict'),
+  onUpdateStatus: subscribe<any>('updater:status'),
 })
 
 export type { Comment }
