@@ -98,6 +98,8 @@ export const SnapshotRecord = z.object({
       className: z.string().optional(),
       source: z.string().optional(),
       properties: z.record(z.string(), z.unknown()).optional(),
+      /** NexusEditId attribute stamped on instances created by a plan (rollback key) */
+      nexusEditId: z.string().optional(),
     }),
   ),
   createdAt: z.string(),

@@ -434,6 +434,14 @@ export class StudioMcpClient {
     return TOOL_CANDIDATES.executeLuau.some((t) => this.tools.includes(t))
   }
 
+  hasExecuteLuau(): boolean {
+    return this.canExecuteLuau()
+  }
+
+  hasNativeStructuralTools(): boolean {
+    return TOOL_CANDIDATES.createInstance.some((t) => this.tools.includes(t))
+  }
+
   async executeLuau(code: string, datamodelType: 'Edit' | 'Client' | 'Server' = 'Edit'): Promise<unknown> {
     const tool = this.resolveTool('executeLuau')
     return this.callTool(tool, {
