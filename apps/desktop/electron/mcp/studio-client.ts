@@ -36,6 +36,7 @@ const TOOL_CANDIDATES = {
   setProperty: ['set_instance_properties', 'set_property', 'update_instance'],
   createInstance: ['create_instance', 'insert_asset'],
   deleteInstance: ['delete_instance'],
+  executeLuau: ['execute_luau'],
 } as const
 
 export type StudioOperation = keyof typeof TOOL_CANDIDATES
@@ -300,5 +301,53 @@ export class StudioMcpClient {
   async deleteInstance(path: string): Promise<void> {
     const tool = this.resolveTool('deleteInstance')
     await this.callTool(tool, StudioMcpClient.pathArgs(path))
+  }
+
+  /**
+   * Run generated Luau in the live place (STEP 4a: the real bridge's only
+   * structural write path). `context` selects Edit/Client/Server; structural
+   * edits must use the Edit context.
+   */
+  async executeLuau(code: string, context: 'Edit' | 'Client' | 'Server' = 'Edit'): Promise<string> {
+    const tool = this.resolveTool('executeLuau')
+    const content = await this.callTool(tool, { code, context })
+    return this.contentToText(content)
+  }
+
+  hasExecuteLuau(): boolean {
+    return this.tools.includes('execute_luau')
+  }
+
+  /**
+   * True when the bridge exposes real (non-asset) structural tools, i.e.
+   * create/set/delete can be called directly without the Luau codegen path.
+   */
+  hasNativeStructuralTools(): boolean {
+    try {
+      return this.resolveTool('createInstance') !== 'insert_asset' && this.resolveTool('deleteInstance') !== undefined
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * Snapshot an instance's property values (best-effort) for the pre-change
+   * snapshot. Uses inspect_instance on the real bridge; returns {} when the
+   * bridge exposes no inspector or the instance does not exist.
+   */
+  async snapshotProperties(path: string): Promise<Record<string, unknown>> {
+    try {
+      const raw = await this.getInstance(path)
+      const text = this.contentToText(raw as unknown[])
+      const parsed = JSON.parse(text) as unknown
+      if (parsed && typeof parsed === 'object') {
+        const o = parsed as Record<string, unknown>
+        if (o['properties'] && typeof o['properties'] === 'object') return o['properties'] as Record<string, unknown>
+        return o
+      }
+      return {}
+    } catch {
+      return {}
+    }
   }
 }
