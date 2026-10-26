@@ -24,6 +24,9 @@ import { prepareEdit, applyEdit, rollbackSnapshot } from './safe-edit.js'
 import { Orchestrator } from '../orchestrator/engine.js'
 import { AgentRegistry } from '../agents/registry.js'
 import { localFunnel, getGlossary } from '../main/local-liveops.js'
+import { RobloxOpenCloudClient } from '../roblox/open-cloud.js'
+import { AnomalyDetector } from '../roblox/anomaly-detector.js'
+import { RobloxOAuthManager } from '../roblox/oauth.js'
 import type { HubSyncApi } from '../sync/sync-service.js'
 import type { EditPlan, EditOp } from '@nexus/shared'
 
@@ -38,6 +41,8 @@ export interface NexusServerOptions {
   studioClient?: StudioMcpClient
   orchestrator?: Orchestrator
   hubSyncApi?: () => HubSyncApi | null
+  openCloudClient?: RobloxOpenCloudClient
+  anomalyDetector?: AnomalyDetector
 }
 
 type ToolResult = { content: { type: 'text'; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean }
@@ -83,6 +88,28 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     if (!bundle) return undefined
     const registry = new AgentRegistry([])
     return new Orchestrator({ dbBundle: bundle, registry })
+  }
+
+  let cachedOpenCloud: RobloxOpenCloudClient | undefined = opts.openCloudClient
+  const getOpenCloud = (): RobloxOpenCloudClient => {
+    if (!cachedOpenCloud) {
+      const storageDir = process.env.NEXUS_STORAGE_DIR || (process.env.HOME ? `${process.env.HOME}/.nexus` : '.')
+      const oauth = new RobloxOAuthManager({ storageDir })
+      cachedOpenCloud = new RobloxOpenCloudClient({ oauth })
+    }
+    return cachedOpenCloud
+  }
+
+  const detector = opts.anomalyDetector ?? new AnomalyDetector()
+
+  const resolveUniverseId = async (provided?: string): Promise<string> => {
+    if (provided && provided.trim()) return provided.trim()
+    const db = getDb()
+    if (db) {
+      const row = await db.db.select().from(settings).where(eq(settings.key, 'analytics.gameId'))
+      if (row[0]?.value) return row[0].value
+    }
+    return ''
   }
   const server = new McpServer(
     { name: 'nexus', version: opts.version ?? '0.1.0' },
@@ -797,6 +824,112 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
       })
     }
     return ok({ patchId, verdict, comment, reviewed: true })
+  }))
+
+  /* ----------------- Roblox Open Cloud Analytics Tools ----------------- */
+
+  server.registerTool('nexus_get_metrics', {
+    title: 'Get Roblox Open Cloud metrics',
+    description: 'Query official Creator Dashboard metrics (retention, DAU/MAU, playtime, revenue, CVR, Discover funnel, performance, custom events) via Open Cloud Analytics Query API with breakdowns and filters.',
+    inputSchema: {
+      universeId: z.string().optional().describe('Roblox Universe ID (optional if configured in settings)'),
+      metricType: z.string().describe('Metric name (e.g. ForwardD1Retention, DailyActiveUsers, ClientCrashRate15m, DailyRevenue)'),
+      granularity: z.enum(['Hourly', 'Daily', 'Weekly', 'Monthly']).default('Daily').describe('Aggregation interval'),
+      breakdowns: z.array(z.string()).default([]).describe('Breakdown dimensions, e.g. ["Platform"], ["PlaceVersion"], ["IsNewUser"]'),
+      startTime: z.string().optional().describe('Start ISO 8601 timestamp (default: 14 days ago)'),
+      endTime: z.string().optional().describe('End ISO 8601 timestamp (default: today)'),
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_get_metrics', async (args: { universeId?: string; metricType: string; granularity?: 'Hourly' | 'Daily' | 'Weekly' | 'Monthly'; breakdowns?: string[]; startTime?: string; endTime?: string }) => {
+    const universeId = await resolveUniverseId(args.universeId)
+    if (!universeId) return fail('Universe ID is required. Pass universeId or configure analytics.gameId in settings.')
+    const now = new Date()
+    const defaultStart = new Date(now.getTime() - 14 * 24 * 3600 * 1000).toISOString()
+    const defaultEnd = now.toISOString()
+    const client = getOpenCloud()
+    const result = await client.queryMetrics({
+      universeId,
+      metricType: args.metricType,
+      granularity: args.granularity ?? 'Daily',
+      breakdowns: args.breakdowns ?? [],
+      startTime: args.startTime ?? defaultStart,
+      endTime: args.endTime ?? defaultEnd,
+    })
+    return ok(result as unknown as Record<string, unknown>)
+  }))
+
+  server.registerTool('nexus_get_anomalies', {
+    title: 'Get Roblox metric anomalies',
+    description: 'Detects statistically significant drops, spikes, release regressions by PlaceVersion, and positive wins across metrics and segments using Z-score confidence scoring.',
+    inputSchema: {
+      universeId: z.string().optional().describe('Roblox Universe ID (optional if configured in settings)'),
+      metricTypes: z.array(z.string()).optional().describe('Metrics to evaluate (defaults to ForwardD1Retention, ClientCrashRate15m, DailyActiveUsers)'),
+      zThreshold: z.number().optional().describe('Z-score confidence threshold (default 2.0 = ~95% confidence)'),
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_get_anomalies', async (args: { universeId?: string; metricTypes?: string[]; zThreshold?: number }) => {
+    const universeId = await resolveUniverseId(args.universeId)
+    if (!universeId) return fail('Universe ID is required. Pass universeId or configure analytics.gameId in settings.')
+    const client = getOpenCloud()
+    const metricsToQuery = args.metricTypes && args.metricTypes.length > 0
+      ? args.metricTypes
+      : ['ForwardD1Retention', 'ClientCrashRate15m', 'DailyActiveUsers']
+    const now = new Date()
+    const startTime = new Date(now.getTime() - 14 * 24 * 3600 * 1000).toISOString()
+    const endTime = now.toISOString()
+
+    const allAnomalies = []
+    for (const m of metricsToQuery) {
+      try {
+        const qRes = await client.queryMetrics({
+          universeId,
+          metricType: m,
+          granularity: 'Daily',
+          breakdowns: ['PlaceVersion'],
+          startTime,
+          endTime,
+        })
+        const found = detector.analyzeTimeSeries(qRes)
+        allAnomalies.push(...found)
+      } catch {
+        // continue
+      }
+    }
+
+    return ok({ universeId, count: allAnomalies.length, anomalies: allAnomalies })
+  }))
+
+  server.registerTool('nexus_get_error_logs', {
+    title: 'Get Roblox RAQI performance error logs',
+    description: 'Fetch official Universe Performance RAQI error logs from Open Cloud with place versions, stack traces, and occurrence counts.',
+    inputSchema: {
+      universeId: z.string().optional().describe('Roblox Universe ID (optional if configured in settings)'),
+      placeVersion: z.number().optional().describe('Filter by PlaceVersion'),
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_get_error_logs', async (args: { universeId?: string; placeVersion?: number }) => {
+    const universeId = await resolveUniverseId(args.universeId)
+    if (!universeId) return fail('Universe ID is required. Pass universeId or configure analytics.gameId in settings.')
+    const client = getOpenCloud()
+    const logs = await client.getErrorLogs(universeId, args.placeVersion)
+    return ok({ universeId, count: logs.length, logs: logs as unknown as Record<string, unknown>[] })
+  }))
+
+  server.registerTool('nexus_compare_benchmarks', {
+    title: 'Compare Roblox category benchmarks',
+    description: 'Compare game metrics against genre and platform percentiles (25th, median 50th, 75th, 90th percentile) to identify lagging or leading areas.',
+    inputSchema: {
+      universeId: z.string().optional().describe('Roblox Universe ID (optional if configured in settings)'),
+      metrics: z.array(z.string()).describe('Metrics to compare against category benchmarks'),
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_compare_benchmarks', async (args: { universeId?: string; metrics: string[] }) => {
+    const universeId = await resolveUniverseId(args.universeId)
+    if (!universeId) return fail('Universe ID is required. Pass universeId or configure analytics.gameId in settings.')
+    const client = getOpenCloud()
+    const benchmarks = await client.getBenchmarks(universeId, args.metrics)
+    const anomalies = detector.analyzeBenchmarks(universeId, benchmarks)
+    return ok({ universeId, benchmarks: benchmarks as unknown as Record<string, unknown>[], anomalies })
   }))
 
   // Effective role prompts as MCP prompts, so external clients get the same policies as NEXUS's own runs.

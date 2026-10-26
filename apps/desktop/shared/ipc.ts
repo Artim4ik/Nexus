@@ -26,8 +26,28 @@ import type {
   UiElementTree,
   VideoProject,
   WorkspaceSummary,
+  RobloxAuthStatus,
+  RobloxOAuthTokens,
+  RobloxUserInfo,
+  MetricQueryRequest,
+  MetricQueryResult,
+  MetricAnomaly,
+  BenchmarkPercentile,
+  RaqiErrorLog,
 } from '@nexus/shared'
 import type { KnowledgeApi } from './knowledge-ipc.js'
+
+export interface RobloxApi {
+  getAuthStatus(): Promise<RobloxAuthStatus>
+  login(): Promise<{ tokens: RobloxOAuthTokens; user: RobloxUserInfo }>
+  logout(): Promise<void>
+  setApiKey(key: string | null): Promise<void>
+  setActiveUniverse(universeId: string | null): Promise<void>
+  queryMetrics(req: MetricQueryRequest, forceFresh?: boolean): Promise<MetricQueryResult>
+  getAnomalies(universeId?: string, metricTypes?: string[], zThreshold?: number): Promise<{ universeId: string; count: number; anomalies: MetricAnomaly[] }>
+  getBenchmarks(universeId?: string, metrics?: string[]): Promise<{ universeId: string; benchmarks: BenchmarkPercentile[]; anomalies: MetricAnomaly[] }>
+  getErrorLogs(universeId?: string, placeVersion?: number): Promise<RaqiErrorLog[]>
+}
 
 export interface IpcError {
   message: string
@@ -317,6 +337,9 @@ export interface NexusApi {
 
   /* flokzy durable knowledge & tasks */
   flokzy: FlokzyApi
+
+  /* roblox open cloud analytics & oauth */
+  roblox: RobloxApi
 
   /* multiplayer sync */
   sync: {

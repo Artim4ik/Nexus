@@ -147,8 +147,44 @@ Still open: live Codex MCP conversation (account limit), PDF text extraction, sh
 - **Interactive Patch Review UI**: Teammates can view implementation diffs, leave review comments, and click "Approve Patch ✓" or "Reject ✗", which records reviews and publishes workspace events.
 - **Teammate Collaboration Wizard**: One-click "Copy Teammate Invite" in `Team.tsx` generates ready-to-paste connection instructions with Hub address and invitation codes.
 
-### 5. Aggregate Test & Typecheck Evidence
+### 5. STEP 1: Roblox Analytics with Account Login & AI Over the Data (2026-10-26)
+- **Roblox OAuth 2.0 PKCE & Secure Storage**:
+  - Implemented RFC 7636 Authorization Code Flow with PKCE in `apps/desktop/electron/roblox/oauth.ts`.
+  - Scopes: `openid profile universe.analytics:read universe.analytics:write universe.analytics.alert:read universe.analytics.alert:write`.
+  - Ephemeral loopback server captures callback on `http://127.0.0.1:54321/oauth/roblox/callback`.
+  - Credentials securely encrypted on disk via Electron `safeStorage` (DPAPI/Keychain) with fallback to raw buffer when encryption is unavailable. Auto-refresh via `refresh_token`.
+  - Preserved local-only Open Cloud API Key (`x-api-key`) fallback in `AnalyticsSetupPanel`.
+- **Open Cloud Analytics Query Client [BETA]**:
+  - Implemented in `apps/desktop/electron/roblox/open-cloud.ts`.
+  - POST `/analytics-query-api/v1/universes/{id}/metrics` with automatic long-running operation polling on `/operations/metrics/{opId}`.
+  - Strict Token Bucket rate-limiter: enforces Roblox's 30 req/min query quota and 3000/min polling quota.
+  - 429 exponential backoff with `Retry-After` header parsing and random jitter.
+  - Supported metrics: `ForwardD1/D7/D30Retention`, `DauMauStickiness`, `DailyActiveUsers`, `MonthlyActiveUsers`, `AveragePlayTimeMinutesPerDAU`, `DailyRevenue`, `PayingUsersCVR`, `ClientCrashRate15m`, Discover Funnel (`ImpressionCVR`, `ClickCVR`, `RFYDuration0To60`).
+  - Supported dimensions: `Platform`, `OperatingSystem`, `Country`, `AgeGroupV2`, `IsNewUser`, `PlaceVersion`.
+  - Benchmarks client [EXPERIMENTAL]: POST `/analytics-benchmark/v1/universes/{id}/benchmarks` mapping percentiles (`p25`, `p50`, `p75`, `p90`) to lagging, average, or leading status.
+  - Performance RAQI error logs [EXPERIMENTAL]: `/universe-performance-raqi/v1/events/logging/universe/{id}/log-details`.
+- **Statistical Anomaly Detector**:
+  - Implemented in `apps/desktop/electron/roblox/anomaly-detector.ts`.
+  - Analyzes time-series variance ($Z$-score $\ge 2.0$, confidence $\ge 95\%$, minimum sample size $N \ge 30$).
+  - Detects release regressions across `PlaceVersion` releases (e.g. crash rate spikes or retention drops) and correlates RAQI error logs.
+  - Distinguishes "defects / drops" from "positive wins / good segments" (e.g. iOS D1 outperformance).
+- **New NEXUS MCP Tools for External AI CLIs**:
+  - Exposed 4 new read-only tools in `apps/desktop/electron/mcp/nexus-server.ts`:
+    1. `nexus_get_metrics`: query official time-series with breakdowns.
+    2. `nexus_get_anomalies`: retrieve statistically verified drops, spikes, and regressions.
+    3. `nexus_get_error_logs`: fetch RAQI runtime error logs with stack traces and place versions.
+    4. `nexus_compare_benchmarks`: compare game against genre percentiles.
+- **Studio MCP Skills**:
+  - Added `skills/rbx-instrument-analytics/SKILL.md`: automated audit and injection of `AnalyticsService:LogFunnelStepEvent()`, `AnalyticsService:LogEconomyEvent()`, and `AnalyticsService:LogCustomEvent()`.
+  - Added `skills/rbx-configs-experimentation/SKILL.md`: runtime dynamic configuration and A/B variant experimentation via attributes and ConfigService without republishing.
+- **Creator Dashboard & Anomaly Center UI**:
+  - Updated `AnalyticsSetupPanel` in `AnalyticsSetup.tsx`: one-click "Connect Roblox Account in Browser", user profile badge, active Universe ID selector, and Luau telemetry bootstrap.
+  - Updated `LiveOpsView` in `LiveOps.tsx`: interactive 4-tab center (Creator Dashboard, Anomaly Radar with one-click AI investigation, RAQI Error Logs with stack traces, and Gameplay Telemetry).
+- **Verification**:
+  - `tests/roblox-analytics.test.ts`: **14/14 tests passing**, verifying PKCE crypto, credential storage, operation polling, 429 backoff, anomaly detection, release regressions, and MCP tool execution.
+
+### 6. Aggregate Test & Typecheck Evidence
 - `pnpm -r typecheck`: **0 errors across all packages**.
-- `apps/desktop` vitest: **69 unit/integration tests passing**, 0 failed.
-- Production build clean.
+- `apps/desktop` vitest: **83 unit/integration tests passing**, 0 failed.
+- Clean working tree and build verification.
 

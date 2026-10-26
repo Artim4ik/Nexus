@@ -171,6 +171,18 @@ const api: NexusApi = {
     syncToSecondBrain: (opts) => ipcRenderer.invoke('flokzy:syncToSecondBrain', opts),
   },
 
+  roblox: {
+    getAuthStatus: () => ipcRenderer.invoke('roblox:auth:status'),
+    login: () => ipcRenderer.invoke('roblox:auth:login'),
+    logout: () => ipcRenderer.invoke('roblox:auth:logout'),
+    setApiKey: (key) => ipcRenderer.invoke('roblox:auth:setApiKey', key),
+    setActiveUniverse: (universeId) => ipcRenderer.invoke('roblox:auth:setActiveUniverse', universeId),
+    queryMetrics: (req, forceFresh) => ipcRenderer.invoke('roblox:analytics:query', req, forceFresh),
+    getAnomalies: (universeId, metricTypes, zThreshold) => ipcRenderer.invoke('roblox:analytics:anomalies', universeId, metricTypes, zThreshold),
+    getBenchmarks: (universeId, metrics) => ipcRenderer.invoke('roblox:analytics:benchmarks', universeId, metrics),
+    getErrorLogs: (universeId, placeVersion) => ipcRenderer.invoke('roblox:analytics:errorLogs', universeId, placeVersion),
+  },
+
   knowledge: {
     listFolders: () => ipcRenderer.invoke('knowledge:listFolders'),
     addFolder: (rootPath, opts) => ipcRenderer.invoke('knowledge:addFolder', rootPath, opts),

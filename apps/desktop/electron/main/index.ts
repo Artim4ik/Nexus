@@ -29,8 +29,11 @@ import { ingestLocal, localFunnel, localEventCounts, getGlossary, setGlossaryEnt
 import { scanSkills, toggleSkill, readSkillBody, writeSkillBody, createSkill, type SkillItem } from './skills-manager.js'
 import { FlokzyClient, saveFlokzyApiKeyToEnv } from '../flokzy/client.js'
 import { syncFlokzyToSecondBrain } from '../flokzy/sync.js'
+import { RobloxOAuthManager } from '../roblox/oauth.js'
+import { RobloxOpenCloudClient } from '../roblox/open-cloud.js'
+import { AnomalyDetector } from '../roblox/anomaly-detector.js'
 import type { NexusApi, FlokzyStatus } from '../../shared/ipc.js'
-import type { AgentEvent, EditPlan, EditOp, UiElementTree, VideoProject, CodeGraph, TaskRecord, SubagentRole } from '@nexus/shared'
+import type { AgentEvent, EditPlan, EditOp, UiElementTree, VideoProject, CodeGraph, TaskRecord, SubagentRole, MetricQueryRequest } from '@nexus/shared'
 import { analyzeProject } from '@nexus/luau-analyzer'
 import * as schema from '../db/schema.js'
 import { eq, desc, and, like } from 'drizzle-orm'
@@ -50,6 +53,25 @@ function getFlokzyClient(): FlokzyClient {
     flokzyClient = new FlokzyClient()
   }
   return flokzyClient
+}
+
+let robloxOAuth: RobloxOAuthManager | null = null
+let openCloud: RobloxOpenCloudClient | null = null
+const anomalyDetector = new AnomalyDetector()
+
+function getRobloxOAuth(): RobloxOAuthManager {
+  if (!robloxOAuth) {
+    const storageDir = app.getPath('userData')
+    robloxOAuth = new RobloxOAuthManager({ storageDir })
+  }
+  return robloxOAuth
+}
+
+function getOpenCloudClient(): RobloxOpenCloudClient {
+  if (!openCloud) {
+    openCloud = new RobloxOpenCloudClient({ oauth: getRobloxOAuth() })
+  }
+  return openCloud
 }
 
 const now = () => new Date().toISOString()
@@ -909,6 +931,102 @@ function registerIpc(): void {
 
   ipcMain.handle('flokzy:syncToSecondBrain', async (_e, opts?: { projectId?: string; limit?: number }) => {
     return syncFlokzyToSecondBrain(getFlokzyClient(), dbBundle.db, knowledge, opts)
+  })
+
+  /* ----- roblox oauth & open cloud analytics ----- */
+  ipcMain.handle('roblox:auth:status', () => {
+    return getRobloxOAuth().getStatus()
+  })
+
+  ipcMain.handle('roblox:auth:login', async () => {
+    return getRobloxOAuth().startBrowserAuth()
+  })
+
+  ipcMain.handle('roblox:auth:logout', async () => {
+    getRobloxOAuth().logout()
+  })
+
+  ipcMain.handle('roblox:auth:setApiKey', async (_e, key: string | null) => {
+    getRobloxOAuth().setManualApiKey(key)
+    if (dbBundle) {
+      await dbBundle.db
+        .insert(schema.settings)
+        .values({ key: 'analytics.openCloudKey', value: key ?? '' })
+        .onConflictDoUpdate({ target: schema.settings.key, set: { value: key ?? '' } })
+    }
+  })
+
+  ipcMain.handle('roblox:auth:setActiveUniverse', async (_e, universeId: string | null) => {
+    getRobloxOAuth().setActiveUniverseId(universeId)
+    if (dbBundle) {
+      await dbBundle.db
+        .insert(schema.settings)
+        .values({ key: 'analytics.gameId', value: universeId ?? '' })
+        .onConflictDoUpdate({ target: schema.settings.key, set: { value: universeId ?? '' } })
+    }
+  })
+
+  ipcMain.handle('roblox:analytics:query', async (_e, req: MetricQueryRequest, forceFresh?: boolean) => {
+    const client = getOpenCloudClient()
+    return client.queryMetrics(req, forceFresh)
+  })
+
+  ipcMain.handle('roblox:analytics:anomalies', async (_e, universeId?: string, metricTypes?: string[], zThreshold?: number) => {
+    const oauth = getRobloxOAuth()
+    const targetUniverse = universeId || oauth.getActiveUniverseId()
+    if (!targetUniverse) throw new Error('No active Universe ID configured')
+
+    const client = getOpenCloudClient()
+    const metricsToQuery = metricTypes && metricTypes.length > 0
+      ? metricTypes
+      : ['ForwardD1Retention', 'ClientCrashRate15m', 'DailyActiveUsers']
+
+    const nowTime = new Date()
+    const startTime = new Date(nowTime.getTime() - 14 * 24 * 3600 * 1000).toISOString()
+    const endTime = nowTime.toISOString()
+
+    const detector = zThreshold ? new AnomalyDetector({ zThreshold }) : anomalyDetector
+    const allAnomalies = []
+
+    for (const m of metricsToQuery) {
+      try {
+        const qRes = await client.queryMetrics({
+          universeId: targetUniverse,
+          metricType: m,
+          granularity: 'Daily',
+          breakdowns: ['PlaceVersion'],
+          startTime,
+          endTime,
+        })
+        const found = detector.analyzeTimeSeries(qRes)
+        allAnomalies.push(...found)
+      } catch {
+        // continue
+      }
+    }
+
+    return { universeId: targetUniverse, count: allAnomalies.length, anomalies: allAnomalies }
+  })
+
+  ipcMain.handle('roblox:analytics:benchmarks', async (_e, universeId?: string, metrics?: string[]) => {
+    const oauth = getRobloxOAuth()
+    const targetUniverse = universeId || oauth.getActiveUniverseId()
+    if (!targetUniverse) throw new Error('No active Universe ID configured')
+
+    const client = getOpenCloudClient()
+    const metricList = metrics && metrics.length > 0 ? metrics : ['ForwardD1Retention', 'DailyRevenue', 'PayingUsersCVR']
+    const benchmarks = await client.getBenchmarks(targetUniverse, metricList)
+    const anomalies = anomalyDetector.analyzeBenchmarks(targetUniverse, benchmarks)
+    return { universeId: targetUniverse, benchmarks, anomalies }
+  })
+
+  ipcMain.handle('roblox:analytics:errorLogs', async (_e, universeId?: string, placeVersion?: number) => {
+    const oauth = getRobloxOAuth()
+    const targetUniverse = universeId || oauth.getActiveUniverseId()
+    if (!targetUniverse) throw new Error('No active Universe ID configured')
+
+    const client = getOpenCloudClient()
+    return client.getErrorLogs(targetUniverse, placeVersion)
   })
 }
 

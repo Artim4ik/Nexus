@@ -1,13 +1,18 @@
 /**
- * Roblox analytics wiring panel: shows the self-hosted ingestion endpoint +
- * workspace ingest key, generates the ready-to-paste Luau bootstrap for the
- * nexus-telemetry package, and records an Open Cloud API key (local-only,
- * never sent to the hub).
+ * Roblox Analytics Setup & Authorization Panel.
+ *
+ * Supports:
+ * - Roblox OAuth 2.0 PKCE browser login (Creator Dashboard scopes)
+ * - Universe ID selection for Open Cloud queries
+ * - Open Cloud API Key fallback
+ * - Self-hosted ingestion endpoint & workspace ingest key
+ * - Luau bootstrap snippet for in-game telemetry
  */
 import { useEffect, useState } from 'react'
 import { Panel, Badge, Button, Input, Spinner } from '../components/ui'
+import type { RobloxAuthStatus } from '@nexus/shared'
 
-export function AnalyticsSetupPanel() {
+export function AnalyticsSetupPanel({ onAuthChange }: { onAuthChange?: () => void }) {
   const [hubUrl, setHubUrl] = useState<string | null>(null)
   const [ingestKey, setIngestKey] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -17,6 +22,20 @@ export function AnalyticsSetupPanel() {
   const [openCloudKey, setOpenCloudKey] = useState('')
   const [openCloudSaved, setOpenCloudSaved] = useState(false)
   const [notLoggedIn, setNotLoggedIn] = useState(false)
+  const [robloxAuth, setRobloxAuth] = useState<RobloxAuthStatus | null>(null)
+  const [loggingIn, setLoggingIn] = useState(false)
+
+  const reloadAuth = async () => {
+    try {
+      const status = await window.nexus.roblox.getAuthStatus()
+      setRobloxAuth(status)
+      if (status.activeUniverseId) {
+        setGameId(status.activeUniverseId)
+      }
+    } catch {
+      // ignore
+    }
+  }
 
   useEffect(() => {
     void (async () => {
@@ -29,12 +48,53 @@ export function AnalyticsSetupPanel() {
       if (hub.loggedIn && hub.activeWorkspaceId) {
         setIngestKey(await window.nexus.hub.getIngestKey())
       }
-      setGameId((await window.nexus.settings.get('analytics.gameId')) ?? '')
-      setOpenCloudKey((await window.nexus.settings.get('analytics.openCloudKey')) ?? '')
-      setOpenCloudSaved(Boolean(await window.nexus.settings.get('analytics.openCloudKey')))
+      const savedGameId = (await window.nexus.settings.get('analytics.gameId')) ?? ''
+      setGameId(savedGameId)
+      const savedKey = (await window.nexus.settings.get('analytics.openCloudKey')) ?? ''
+      setOpenCloudKey(savedKey)
+      setOpenCloudSaved(Boolean(savedKey))
+      await reloadAuth()
       setLoading(false)
     })()
   }, [])
+
+  const handleRobloxLogin = async () => {
+    setLoggingIn(true)
+    try {
+      await window.nexus.roblox.login()
+      await reloadAuth()
+      onAuthChange?.()
+    } catch (err: unknown) {
+      alert(`Roblox Login Failed: ${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setLoggingIn(false)
+    }
+  }
+
+  const handleRobloxLogout = async () => {
+    await window.nexus.roblox.logout()
+    await reloadAuth()
+    onAuthChange?.()
+  }
+
+  const handleSaveGameId = async (id: string) => {
+    setGameId(id)
+    await Promise.all([
+      window.nexus.settings.set('analytics.gameId', id),
+      window.nexus.roblox.setActiveUniverse(id),
+    ])
+    onAuthChange?.()
+  }
+
+  const handleSaveApiKey = async () => {
+    await Promise.all([
+      window.nexus.settings.set('analytics.openCloudKey', openCloudKey),
+      window.nexus.roblox.setApiKey(openCloudKey),
+    ])
+    setOpenCloudSaved(true)
+    await reloadAuth()
+    onAuthChange?.()
+  }
 
   const ingestUrl = hubUrl ?? 'http://127.0.0.1:8787'
   const keyShown = revealed ? (ingestKey ?? '') : (ingestKey ? `${ingestKey.slice(0, 8)}…${ingestKey.slice(-4)}` : '')
@@ -46,8 +106,7 @@ export function AnalyticsSetupPanel() {
   }
 
   const luauSnippet = [
-    '-- 1) положи пакет NEXUS Telemetry в ReplicatedStorage.Packages.NexusTelemetry',
-    '--    (roblox/nexus-telemetry из репозитория NEXUS, Rojo или копированием)',
+    '-- Place NEXUS Telemetry in ReplicatedStorage.Packages.NexusTelemetry',
     'local ReplicatedStorage = game:GetService("ReplicatedStorage")',
     'local Telemetry = require(ReplicatedStorage.Packages.NexusTelemetry)',
     '',
@@ -55,10 +114,10 @@ export function AnalyticsSetupPanel() {
     `\tgameId = "${gameId || 'YOUR-UNIVERSE-ID'}",`,
     `\tingestUrl = "${ingestUrl}",`,
     `\tingestKey = "${ingestKey ?? 'PASTE-INGEST-KEY'}",`,
-    '\thttpIngestion = true, -- батчи уходят на NEXUS Hub',
+    '\thttpIngestion = true, -- Shipped to NEXUS Hub and mirrored to Open Cloud',
     '})',
     '',
-    '-- примеры событий (сервер):',
+    '-- Example gameplay events (Server):',
     'game:GetService("Players").PlayerAdded:Connect(function(player)',
     '\tTelemetry.sessionStart(player)',
     'end)',
@@ -68,107 +127,155 @@ export function AnalyticsSetupPanel() {
   ].join('\n')
 
   if (loading) {
-    return <Panel title="Подключение аналитики Roblox"><Spinner /></Panel>
+    return <Panel title="Roblox Analytics Integration"><Spinner /></Panel>
   }
 
   return (
-    <Panel title="Подключение аналитики Roblox">
-      {notLoggedIn ? (
-        <div className="text-[13px] text-dim">
-          Подключись к hub-у в <span className="text-accent">Team Workspace</span> (нужен workspace, где ты owner) —
-          здесь появится ключ приёма телеметрии и готовый Luau-сниппет для твоей игры.
-        </div>
-      ) : (
-        <div className="flex flex-col gap-4">
-          {/* endpoint + key */}
-          <div className="flex flex-col gap-2">
-            <div className="text-[12px] uppercase tracking-wider text-dim">Endpoint приёма событий (POST /api/telemetry/batch)</div>
-            <div className="flex gap-2 items-center">
-              <code className="flex-1 font-mono text-[12px] bg-panel2   rounded-lg px-3 py-2 truncate">{ingestUrl}/api/telemetry/batch</code>
-              <Button onClick={() => void copy('url', `${ingestUrl}/api/telemetry/batch`)}>{copied === 'url' ? '✓' : 'Копировать'}</Button>
+    <Panel title="Roblox Analytics & Creator Dashboard Integration">
+      <div className="flex flex-col gap-6">
+
+        {/* 1. Official Roblox OAuth 2.0 PKCE */}
+        <div className="flex flex-col gap-3 p-4 bg-panel2/60 rounded-xl border border-line">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] font-semibold text-text">Roblox Account Login (OAuth 2.0 PKCE)</span>
+              <Badge tone="ok">Official Open Cloud</Badge>
+              <Badge tone="warn">BETA</Badge>
             </div>
-            <div className="text-[12px] uppercase tracking-wider text-dim mt-1">Ingest-ключ workspace (owner-only)</div>
+            {robloxAuth?.authenticated && (
+              <Badge tone={robloxAuth.authMethod === 'oauth' ? 'ok' : 'accent'}>
+                {robloxAuth.authMethod === 'oauth' ? 'OAuth 2.0 Connected' : 'API Key Mode'}
+              </Badge>
+            )}
+          </div>
+
+          <p className="text-[12px] text-dim leading-relaxed">
+            Connect your Roblox Creator account to ingest official metrics: retention curves (D1/D7/D30), DAU/MAU stickiness,
+            monetization conversion, Discover funnels, and RAQI error logs. Scopes: <code className="text-accent text-[11px]">universe.analytics:read</code> and alerts.
+          </p>
+
+          {robloxAuth?.authenticated && robloxAuth.user ? (
+            <div className="flex items-center justify-between bg-bg/80 p-3 rounded-lg border border-line/60">
+              <div className="flex items-center gap-3">
+                {robloxAuth.user.pictureUrl ? (
+                  <img src={robloxAuth.user.pictureUrl} alt="Roblox Avatar" className="w-9 h-9 rounded-full border border-line" />
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-accent/20 flex items-center justify-center font-bold text-accent">R</div>
+                )}
+                <div>
+                  <div className="text-[13px] font-medium text-text">
+                    {robloxAuth.user.preferredUsername || robloxAuth.user.name || 'Roblox Creator'}
+                  </div>
+                  <div className="text-[11px] text-dim">
+                    User ID: {robloxAuth.user.sub} {robloxAuth.user.nickname ? `(${robloxAuth.user.nickname})` : ''}
+                  </div>
+                </div>
+              </div>
+              <Button variant="ghost" onClick={() => void handleRobloxLogout()}>Disconnect</Button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3">
+              <Button
+                variant="primary"
+                disabled={loggingIn}
+                onClick={() => void handleRobloxLogin()}
+              >
+                {loggingIn ? <Spinner /> : 'Connect Roblox Account in Browser ↗'}
+              </Button>
+              <span className="text-[12px] text-dim">Local loopback authorization on port 54321</span>
+            </div>
+          )}
+
+          {/* Universe ID Target */}
+          <div className="flex flex-col gap-1.5 pt-2">
+            <div className="text-[12px] uppercase tracking-wider text-dim">Active Universe ID</div>
             <div className="flex gap-2 items-center">
-              <code className="flex-1 font-mono text-[12px] bg-panel2   rounded-lg px-3 py-2 truncate">
-                {ingestKey ? keyShown : 'недоступен (нужна роль owner в workspace)'}
+              <Input
+                value={gameId}
+                onChange={(e) => void handleSaveGameId(e.target.value)}
+                placeholder="UniverseId (e.g. 1234567890)"
+                className="max-w-md font-mono !text-[12px]"
+              />
+              <span className="text-[11px] text-dim">Found in create.roblox.com URL for your experience</span>
+            </div>
+          </div>
+        </div>
+
+        {/* 2. Fallback: Open Cloud API Key */}
+        <div className="flex flex-col gap-2 p-3 bg-panel2/30 rounded-lg border border-line/50">
+          <div className="flex items-center gap-2">
+            <span className="text-[12px] font-medium text-dim">Alternative: Open Cloud API Key (Local-Only Fallback)</span>
+            <Badge tone="accent">x-api-key</Badge>
+          </div>
+          <div className="flex gap-2 items-center">
+            <Input
+              type="password"
+              value={openCloudKey}
+              onChange={(e) => setOpenCloudKey(e.target.value)}
+              placeholder="Paste Roblox Open Cloud API Key"
+              className="flex-1 font-mono !text-[12px]"
+            />
+            <Button
+              variant="default"
+              onClick={() => void handleSaveApiKey()}
+            >Save API Key</Button>
+            {openCloudSaved && <Badge tone="ok">saved</Badge>}
+          </div>
+        </div>
+
+        {/* 3. In-Game Telemetry Luau Bootstrap */}
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <div className="text-[12px] uppercase tracking-wider text-dim">In-Game Telemetry Bootstrap (Luau)</div>
+            <Button onClick={() => void copy('luau', luauSnippet)}>
+              {copied === 'luau' ? '✓ Copied' : 'Copy Luau Snippet'}
+            </Button>
+          </div>
+          <pre className="font-mono text-[12px] leading-relaxed bg-bg rounded-xl p-3 overflow-x-auto max-h-56 border border-line/60">
+            {luauSnippet}
+          </pre>
+          <div className="text-[12px] text-dim">
+            Batches game events to your Hub workspace and mirrors to Roblox AnalyticsService for Open Cloud dimensions.
+          </div>
+        </div>
+
+        {/* 4. Workspace Ingestion Endpoint */}
+        {!notLoggedIn && (
+          <div className="flex flex-col gap-2 pt-2 border-t border-line/40">
+            <div className="text-[12px] uppercase tracking-wider text-dim">Hub Ingestion Endpoint (POST /api/telemetry/batch)</div>
+            <div className="flex gap-2 items-center">
+              <code className="flex-1 font-mono text-[12px] bg-panel2 rounded-lg px-3 py-2 truncate border border-line">
+                {ingestUrl}/api/telemetry/batch
+              </code>
+              <Button onClick={() => void copy('url', `${ingestUrl}/api/telemetry/batch`)}>
+                {copied === 'url' ? '✓' : 'Copy'}
+              </Button>
+            </div>
+
+            <div className="text-[12px] uppercase tracking-wider text-dim mt-1">Workspace Ingest Key</div>
+            <div className="flex gap-2 items-center">
+              <code className="flex-1 font-mono text-[12px] bg-panel2 rounded-lg px-3 py-2 truncate border border-line">
+                {ingestKey ? keyShown : 'Unavailable (requires workspace owner)'}
               </code>
               {ingestKey && (
                 <>
-                  <Button variant="ghost" onClick={() => setRevealed((v) => !v)}>{revealed ? 'Скрыть' : 'Показать'}</Button>
-                  <Button onClick={() => void copy('key', ingestKey)}>{copied === 'key' ? '✓' : 'Копировать'}</Button>
+                  <Button variant="ghost" onClick={() => setRevealed((v) => !v)}>{revealed ? 'Hide' : 'Show'}</Button>
+                  <Button onClick={() => void copy('key', ingestKey)}>{copied === 'key' ? '✓' : 'Copy'}</Button>
                   <Button
                     variant="danger"
                     onClick={async () => {
-                      if (!confirm('Сгенерировать новый ключ? Старый перестанет принимать события сразу.')) return
+                      if (!confirm('Regenerate ingest key? Previous key will stop working immediately.')) return
                       const next = await window.nexus.hub.regenerateIngestKey()
                       if (next) { setIngestKey(next); setRevealed(true) }
                     }}
-                  >Ротировать</Button>
+                  >Rotate</Button>
                 </>
               )}
             </div>
-            <div className="text-[12px] text-dim">
-              Ключ — секрет workspace, а не твой аккаунт: его знают только игровые серверы. Утечка ≠ доступ к данным — ротируй здесь.
-            </div>
           </div>
+        )}
 
-          {/* luau bootstrap */}
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center gap-2">
-              <div className="text-[12px] uppercase tracking-wider text-dim">Bootstrap для игры (Luau)</div>
-              <Input
-                value={gameId}
-                onChange={(e) => {
-                  setGameId(e.target.value)
-                  void window.nexus.settings.set('analytics.gameId', e.target.value)
-                }}
-                placeholder="UniverseId из Creator Dashboard"
-                className="!text-[12px] max-w-[260px]"
-              />
-              <Button onClick={() => void copy('luau', luauSnippet)}>{copied === 'luau' ? '✓ Скопировано' : 'Копировать сниппет'}</Button>
-            </div>
-            <pre className="font-mono text-[12px] leading-relaxed bg-bg   rounded-xl p-3 overflow-x-auto max-h-72">{luauSnippet}</pre>
-            <div className="text-[12px] text-dim">
-              Пакет шлёт батчи на hub (или зеркалит в AnalyticsService). События появляются в этой воронке через несколько секунд.
-            </div>
-          </div>
-
-          {/* open cloud */}
-          <div className="flex flex-col gap-2   pt-3">
-            <div className="flex items-center gap-2">
-              <div className="text-[12px] uppercase tracking-wider text-dim">Open Cloud API key (официальная аналитика Roblox)</div>
-              <Badge tone="warn">бета</Badge>
-            </div>
-            <div className="text-[12px] text-dim">
-              Ключ хранится только локально и никуда не пересылается. Получи его на{' '}
-              <a
-                className="text-accent underline"
-                href="https://create.roblox.com/dashboard/credentials?activeTab=ApiKeyTab"
-                onClick={(e) => { e.preventDefault(); void window.nexus.openPath('https://create.roblox.com/dashboard/credentials?activeTab=ApiKeyTab').catch(() => undefined) }}
-              >
-                create.roblox.com → Open Cloud credentials
-              </a>. Синхронизация метрик Open Cloud ещё в разработке — сейчас события идут через hub-ингест выше.
-            </div>
-            <div className="flex gap-2 items-center">
-              <Input
-                type="password"
-                value={openCloudKey}
-                onChange={(e) => setOpenCloudKey(e.target.value)}
-                placeholder="OC-ключ (локально)"
-                className="flex-1 font-mono !text-[12px]"
-              />
-              <Button
-                variant="primary"
-                onClick={async () => {
-                  await window.nexus.settings.set('analytics.openCloudKey', openCloudKey)
-                  setOpenCloudSaved(true)
-                }}
-              >Сохранить локально</Button>
-              {openCloudSaved && <Badge tone="ok">сохранён</Badge>}
-            </div>
-          </div>
-        </div>
-      )}
+      </div>
     </Panel>
   )
 }
