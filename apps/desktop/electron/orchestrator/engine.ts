@@ -34,6 +34,7 @@ import {
 } from './worktree.js'
 import { DEFAULT_POLICIES, isTransientError, type OrchestratorPolicies } from './policies.js'
 import { tasks, taskEvents, agentLogs, settings } from '../db/schema.js'
+import { execCapture } from '../agents/types.js'
 
 type TaskRow = typeof tasks.$inferSelect
 
@@ -624,7 +625,9 @@ export class Orchestrator extends EventEmitter {
     const implId = qa.dependsOn[0]
     const impl = implId ? await this.getTask(implId) : null
     if (!impl) return
-    const baseTitle = impl.title.replace(/\s+\(fix round \d+\)$/, '')
+    const baseTitle = impl.title
+      .replace(/\s+\(fix round \d+\)$/, '')
+      .replace(/^\[Implement\]\s+/, '')
     const rootId = impl.description.startsWith(FIX_ROUND_MARKER) ? impl.description.slice(FIX_ROUND_MARKER.length) : impl.id
     const all = await this.listTasks()
     const rounds = all.filter((t) => t.description === FIX_ROUND_MARKER + rootId).length
@@ -705,12 +708,17 @@ export class Orchestrator extends EventEmitter {
 
   /**
    * Merge a QA-approved implementation worktree back into the main checkout.
-   * Merge conflicts abort cleanly and become a new (human-approved) agent task.
+   * The worktree's (uncommitted) changes are committed to its branch first —
+   * agents leave working-tree edits, and merging a branch without commits is
+   * a no-op. Merge conflicts abort cleanly and become a new (human-approved)
+   * agent task.
    */
   async merge(taskId: string): Promise<{ merged: boolean; message: string }> {
     const impl = await this.getTask(taskId)
     if (!impl) throw new Error(`unknown task ${taskId}`)
     if (!impl.worktree) throw new Error('task has no worktree to merge')
+    await execCapture('git', ['add', '-A'], { cwd: impl.worktree, timeoutMs: 30_000 })
+    await execCapture('git', ['commit', '-m', `NEXUS task ${taskId}: implementation work`], { cwd: impl.worktree, timeoutMs: 30_000 })
     const res = await mergeWorktreeByPath(impl.worktree)
     await this.addEvent(taskId, 'status', res.merged ? `merged into main checkout (${res.message})` : `merge failed: ${res.message}`)
     if (!res.merged) {
