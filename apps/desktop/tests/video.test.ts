@@ -46,8 +46,8 @@ beforeAll(async () => {
   }
   const venc = info.encoder === 'libx264' ? ['-c:v', 'libx264', '-preset', 'ultrafast'] : ['-c:v', info.encoder]
   const aenc = ['-c:a', 'aac', '-strict', '-2']
-  await run(['-y', '-f', 'lavfi', '-i', 'color=c=0x992222:size=640x360:rate=30:duration=3', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', ...venc, ...aenc, '-shortest', red], 'red')
-  await run(['-y', '-f', 'lavfi', '-i', 'color=c=0x2244cc:size=640x360:rate=30:duration=3', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=3', ...venc, ...aenc, '-shortest', blue], 'blue')
+  await run(['-y', '-f', 'lavfi', '-i', 'color=c=black:size=640x360:rate=30:duration=3', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', ...venc, ...aenc, '-shortest', red], 'red')
+  await run(['-y', '-f', 'lavfi', '-i', 'color=c=white:size=640x360:rate=30:duration=3', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=3', ...venc, ...aenc, '-shortest', blue], 'blue')
   await run(['-y', '-i', red, '-i', blue, '-filter_complex', '[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]', '-map', '[v]', '-map', '[a]', ...venc, ...aenc, twoSceneVideo], 'concat')
 }, 240_000)
 

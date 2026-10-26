@@ -24,6 +24,7 @@ import type {
   TaskRecord,
   TeamNotification,
   UiElementTree,
+  VideoAsset,
   VideoProject,
   WorkspaceSummary,
   RobloxAuthStatus,
@@ -326,6 +327,12 @@ export interface NexusApi {
     importCaptions(projectId: string, srtPath: string): Promise<VideoProject>
     transcribeStatus(): Promise<{ available: boolean; engine: string | null }>
     export(projectId: string, outPath: string): Promise<{ ok: boolean; path?: string; error?: string; durationMs?: number }>
+    startRecording(projectId: string, options?: { fps?: number; windowTitle?: string }): Promise<{ ok: boolean; recordingId: string }>
+    stopRecording(projectId: string): Promise<{ ok: true; asset: VideoAsset; durationSec: number } | { ok: false; error: string }>
+    generateAnimatedCaptions(projectId: string): Promise<{ ok: boolean; cuesCount: number }>
+    syncToBeat(projectId: string, musicTrack?: { path: string; bpm?: number }): Promise<{ ok: boolean; snappedCount: number; bpm: number }>
+    applyTemplate(projectId: string, template: 'tiktok_hook' | 'trailer_30s' | 'meme_edit'): Promise<{ ok: boolean; note: string; project: VideoProject }>
+    revertRevision(projectId: string, revisionId: string): Promise<{ ok: boolean; project: VideoProject }>
   }
 
   /* settings */

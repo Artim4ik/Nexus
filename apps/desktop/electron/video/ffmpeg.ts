@@ -215,6 +215,7 @@ export function parseSrt(srt: string): CaptionCue[] {
       startSec: toSec(from ?? ''),
       endSec: toSec(to ?? ''),
       text,
+      style: 'karaoke',
     })
   }
   return cues
@@ -245,12 +246,15 @@ export const FORMAT_TARGETS = {
 /**
  * Build the ffmpeg args for a timeline export. Pure function (unit-testable):
  * clips are trimmed per-input, scaled/cropped to the target format, optional
- * zoom punch-ins applied, then concatenated and captioned via a generated SRT.
+ * zoom punch-ins and speed ramps applied, then concatenated and captioned via
+ * generated ASS/SRT with speech-ducked BGM music.
  */
 export function buildExportArgs(input: {
   project: VideoProject
   assets: Map<string, VideoAsset>
   srtPath?: string
+  captionsPath?: string
+  musicPath?: string
   outPath: string
   /** false → skip burning even if an srt is given (capability fallback) */
   burnCaptions?: boolean
@@ -258,7 +262,8 @@ export function buildExportArgs(input: {
   videoEncoder?: string
 }): string[] {
   const { project, assets, outPath } = input
-  const srtPath = input.burnCaptions === false ? undefined : input.srtPath
+  const rawSubs = input.captionsPath ?? input.srtPath
+  const subsPath = input.burnCaptions === false ? undefined : rawSubs
   const target = FORMAT_TARGETS[project.exportFormat] ?? FORMAT_TARGETS.tiktok!
   const clips = project.clips.filter((c) => c.kind !== 'cut')
   if (clips.length === 0) throw new Error('timeline has no keep/highlight clips')
@@ -274,15 +279,26 @@ export function buildExportArgs(input: {
     const v = `${inputIndex}:v`
     const a = `${inputIndex}:a`
     const zoom = clip.zoom > 1.01 ? clip.zoom : 1
-    filters.push(
-      `[${v}]scale=${target.w}:${target.h}:force_original_aspect_ratio=increase,` +
-        (zoom > 1
-          ? `scale=iw*${zoom.toFixed(3)}:ih*${zoom.toFixed(3)},crop=${target.w}:${target.h},`
-          : `crop=${target.w}:${target.h},`) +
-        `setsar=1,fps=30,format=yuv420p[v${inputIndex}]`,
-    )
-    // keep audio when present, else silence
-    filters.push(`[${a}]aresample=48000,aformat=sample_fmts=fltp[a${inputIndex}]`)
+    const speed = clip.speed && clip.speed > 0.2 ? clip.speed : 1
+
+    let vFilters = `scale=${target.w}:${target.h}:force_original_aspect_ratio=increase,`
+    if (zoom > 1) {
+      vFilters += `scale=iw*${zoom.toFixed(3)}:ih*${zoom.toFixed(3)},crop=${target.w}:${target.h},`
+    } else {
+      vFilters += `crop=${target.w}:${target.h},`
+    }
+    if (Math.abs(speed - 1) > 0.05) {
+      vFilters += `setpts=${(1 / speed).toFixed(3)}*PTS,`
+    }
+    vFilters += `setsar=1,fps=30,format=yuv420p[v${inputIndex}]`
+    filters.push(`[${v}]${vFilters}`)
+
+    // Audio stream for this clip
+    let aFilters = 'aresample=48000,aformat=sample_fmts=fltp'
+    if (Math.abs(speed - 1) > 0.05) {
+      aFilters += `,atempo=${speed.toFixed(3)}`
+    }
+    filters.push(`[${a}]${aFilters}[a${inputIndex}]`)
     inputIndex++
   }
 
@@ -297,16 +313,39 @@ export function buildExportArgs(input: {
   }
 
   let finalVideo = '[vcat]'
-  if (srtPath) {
-    const style = 'FontSize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H90000000,BorderStyle=1,Outline=2,MarginV=60'
-    const escaped = srtPath.replaceAll('\\', '/').replaceAll(':', '\\:').replaceAll("'", "\\'")
-    filters.push(`[vcat]subtitles='${escaped}':force_style='${style}'[vsub]`)
+  if (subsPath) {
+    const escaped = subsPath.replaceAll('\\', '/').replaceAll(':', '\\:').replaceAll("'", "\\'")
+    if (subsPath.endsWith('.ass')) {
+      filters.push(`[vcat]ass='${escaped}'[vsub]`)
+    } else {
+      const style = 'FontSize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H90000000,BorderStyle=1,Outline=2,MarginV=60'
+      filters.push(`[vcat]subtitles='${escaped}':force_style='${style}'[vsub]`)
+    }
     finalVideo = '[vsub]'
+  }
+
+  let finalAudio = '[acat]'
+  const musicPath = input.musicPath ?? project.music?.path
+  if (musicPath && !musicPath.startsWith('builtin:')) {
+    args.push('-i', musicPath)
+    const mIdx = inputIndex
+    const vol = project.music?.volume ?? 0.6
+    if (project.music?.ducking && project.captions.length > 0) {
+      const ducked = (vol * 0.25).toFixed(2)
+      const normal = vol.toFixed(2)
+      const cond = project.captions.map((c) => `between(t,${c.startSec.toFixed(2)},${c.endSec.toFixed(2)})`).join('+')
+      filters.push(`[${mIdx}:a]volume='if(${cond},${ducked},${normal})':eval=frame[mduck]`)
+      filters.push(`[acat][mduck]amix=inputs=2:duration=first:dropout_transition=2[afinal]`)
+    } else {
+      filters.push(`[${mIdx}:a]volume=${vol.toFixed(2)}[mvol]`)
+      filters.push(`[acat][mvol]amix=inputs=2:duration=first[afinal]`)
+    }
+    finalAudio = '[afinal]'
   }
 
   args.push(
     '-filter_complex', filters.join(';'),
-    '-map', finalVideo, '-map', '[acat]',
+    '-map', finalVideo, '-map', finalAudio,
     ...videoEncodeArgs(input.videoEncoder ?? 'libx264'),
     // `-strict -2`: aac is flagged experimental on old builds; no-op elsewhere
     '-c:a', 'aac', '-b:a', '128k', '-strict', '-2',
@@ -320,6 +359,8 @@ export async function exportTimeline(input: {
   project: VideoProject
   assets: Map<string, VideoAsset>
   captionsSrtPath?: string
+  captionsPath?: string
+  musicPath?: string
   outPath: string
 }): Promise<{
   ok: boolean
@@ -327,31 +368,34 @@ export async function exportTimeline(input: {
   durationMs: number
   captionsBurned: boolean
   srtSidecarPath?: string
+  assSidecarPath?: string
 }> {
+  const captionsFile = input.captionsPath ?? input.captionsSrtPath
   const run = (burnCaptions: boolean) =>
     execCapture(
       FFMPEG,
-      buildExportArgs({ ...input, burnCaptions, videoEncoder: FFMPEG_ENCODER }),
+      buildExportArgs({ ...input, captionsPath: captionsFile, burnCaptions, videoEncoder: FFMPEG_ENCODER }),
       { timeoutMs: 30 * 60_000 },
     )
   const start = Date.now()
   let burn = CAN_BURN_CAPTIONS
   let res = await run(burn)
   // Some builds list the subtitles filter but lack options like force_style
-  // (or libass entirely): fall back to a caption-less export + SRT sidecar.
-  if (res.failed && burn && input.captionsSrtPath) {
+  // (or libass entirely): fall back to a caption-less export + sidecar.
+  if (res.failed && burn && captionsFile) {
     burn = false
     res = await run(burn)
   }
   let srtSidecarPath: string | undefined
-  if (!burn && input.captionsSrtPath) {
-    // this ffmpeg build cannot burn captions: ship the .srt beside the export
-    // so platforms (TikTok/YouTube) can apply captions natively
+  let assSidecarPath: string | undefined
+  if (!burn && captionsFile) {
     try {
       const { copyFileSync } = await import('node:fs')
-      const sidecar = input.outPath.replace(/\.mp4$/i, '') + '.srt'
-      copyFileSync(input.captionsSrtPath, sidecar)
-      srtSidecarPath = sidecar
+      const ext = captionsFile.endsWith('.ass') ? '.ass' : '.srt'
+      const sidecar = input.outPath.replace(/\.mp4$/i, '') + ext
+      copyFileSync(captionsFile, sidecar)
+      if (ext === '.ass') assSidecarPath = sidecar
+      else srtSidecarPath = sidecar
     } catch { /* sidecar is best-effort */ }
   }
   return {
@@ -360,6 +404,7 @@ export async function exportTimeline(input: {
     durationMs: Date.now() - start,
     captionsBurned: burn,
     srtSidecarPath,
+    assSidecarPath,
   }
 }
 

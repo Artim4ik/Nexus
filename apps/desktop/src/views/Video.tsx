@@ -16,9 +16,21 @@ export function VideoView() {
   const [status, setStatus] = useState('')
   const [nlRequest, setNlRequest] = useState('')
   const [nlStatus, setNlStatus] = useState('')
+  const [recording, setRecording] = useState(false)
+  const [recordSec, setRecordSec] = useState(0)
 
   const reload = () => void window.nexus.video.listProjects().then(setProjects)
   useEffect(reload, [])
+
+  useEffect(() => {
+    let timer: NodeJS.Timeout
+    if (recording) {
+      timer = setInterval(() => setRecordSec((s) => s + 1), 1000)
+    } else {
+      setRecordSec(0)
+    }
+    return () => clearInterval(timer)
+  }, [recording])
 
   const active = projects.find((p) => p.id === activeId) ?? null
 
@@ -49,6 +61,40 @@ export function VideoView() {
     }
   }
 
+  const toggleRecording = async () => {
+    if (!activeId) return
+    if (!recording) {
+      try {
+        setBusy(true)
+        setStatus('Starting 60 FPS Studio screen capture…')
+        await window.nexus.video.startRecording(activeId, { fps: 60 })
+        setRecording(true)
+        setStatus('🔴 Recording Roblox Studio at 60 FPS…')
+      } catch (e) {
+        setStatus(`Recording failed to start: ${String(e)}`)
+      } finally {
+        setBusy(false)
+      }
+    } else {
+      try {
+        setBusy(true)
+        setStatus('Finalizing video container…')
+        const res = await window.nexus.video.stopRecording(activeId)
+        setRecording(false)
+        if (res.ok) {
+          setStatus(`Recording saved: ${res.durationSec.toFixed(1)}s footage added!`)
+          reload()
+        } else {
+          setStatus(`Recording error: ${res.error}`)
+        }
+      } catch (e) {
+        setStatus(`Recording stop error: ${String(e)}`)
+      } finally {
+        setBusy(false)
+      }
+    }
+  }
+
   const detectScenes = async () => {
     if (!active || active.assetIds.length === 0) return
     setBusy(true)
@@ -68,7 +114,6 @@ export function VideoView() {
     if (!active || active.scenes.length === 0) return
     setBusy(true)
     try {
-      // take the loudest/busiest scenes (heuristic: first N scenes > 1s) as highlight clips
       const scenes = active.scenes.filter((s) => s.endSec - s.startSec > 1).slice(0, 6)
       for (const s of scenes) {
         await window.nexus.video.addClip(active.id, { assetId: active.assetIds[0]!, startSec: s.startSec, endSec: Math.min(s.endSec, s.startSec + 4), kind: 'highlight', zoom: 1.2 })
@@ -86,6 +131,66 @@ export function VideoView() {
     if (!path) return
     await window.nexus.video.importCaptions(activeId, path)
     reload()
+  }
+
+  const makeAnimatedCaptions = async () => {
+    if (!activeId) return
+    setBusy(true)
+    setStatus('Generating animated TikTok karaoke captions…')
+    try {
+      const res = await window.nexus.video.generateAnimatedCaptions(activeId)
+      setStatus(res.ok ? `Generated animated captions for ${res.cuesCount} cues!` : 'Failed to generate captions')
+      reload()
+    } catch (e) {
+      setStatus(`Caption generation error: ${String(e)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const syncBeat = async () => {
+    if (!activeId) return
+    setBusy(true)
+    setStatus('Detecting musical beats and snapping clip cuts…')
+    try {
+      const res = await window.nexus.video.syncToBeat(activeId)
+      setStatus(`Snapped ${res.snappedCount} cuts to ${res.bpm} BPM beat grid! 🎵`)
+      reload()
+    } catch (e) {
+      setStatus(`Beat sync error: ${String(e)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const applyViralTemplate = async (template: 'tiktok_hook' | 'trailer_30s' | 'meme_edit') => {
+    if (!activeId) return
+    setBusy(true)
+    setStatus(`Applying template ${template}…`)
+    try {
+      const res = await window.nexus.video.applyTemplate(activeId, template)
+      setStatus(res.note)
+      reload()
+    } catch (e) {
+      setStatus(`Template error: ${String(e)}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const undoRevision = async () => {
+    if (!active || !active.revisions || active.revisions.length === 0) return
+    const rev = active.revisions[0]!
+    setBusy(true)
+    try {
+      await window.nexus.video.revertRevision(active.id, rev.id)
+      setStatus(`Undone to "${rev.label}"`)
+      reload()
+    } catch (e) {
+      setStatus(`Undo error: ${String(e)}`)
+    } finally {
+      setBusy(false)
+    }
   }
 
   const exportVideo = async () => {
@@ -171,31 +276,50 @@ export function VideoView() {
             actions={
               <>
                 <Button onClick={() => void importAsset()} disabled={busy}>Import footage…</Button>
+                <Button
+                  variant={recording ? 'danger' : 'default'}
+                  onClick={() => void toggleRecording()}
+                  disabled={busy}
+                  title="Capture live Roblox Studio playtest at 60 FPS via FFmpeg"
+                >
+                  {recording ? `⏹ Stop Recording (${recordSec}s)` : '🔴 Record Studio (60 FPS)'}
+                </Button>
                 <Button onClick={() => void detectScenes()} disabled={busy || active.assetIds.length === 0}>Detect scenes</Button>
                 <Button onClick={() => void makeHighlights()} disabled={busy || active.scenes.length === 0}>Auto highlights</Button>
                 <Button onClick={() => void importCaptions()} disabled={busy}>Captions (.srt)</Button>
-                <Button variant="primary" onClick={() => void exportVideo()} disabled={busy || active.clips.length === 0}>Export</Button>
+                <Button onClick={() => void makeAnimatedCaptions()} disabled={busy || active.captions.length === 0} title="Generate word-level karaoke pop-in subtitles with 9:16 safe margins">Animated Captions 💬</Button>
+                <Button onClick={() => void syncBeat()} disabled={busy || active.clips.length === 0} title="Detect beats and snap clip boundaries to music grid">Sync to Beat 🎵</Button>
+                {active.revisions && active.revisions.length > 0 && (
+                  <Button onClick={() => void undoRevision()} disabled={busy} title={`Undo to: ${active.revisions[0]?.label}`}>Undo ↩️</Button>
+                )}
+                <Button variant="primary" onClick={() => void exportVideo()} disabled={busy || active.clips.length === 0}>Export ({active.exportFormat})</Button>
               </>
             }
           >
             {status && <div className="text-[12px] text-dim mb-3 flex items-center gap-2">{busy && <Spinner />}{status}</div>}
             <Panel title="AI-монтаж" className="mb-3">
               <div className="flex flex-col gap-2">
-                <Input aria-label="Запрос AI-монтажа" value={nlRequest} onChange={(e) => setNlRequest(e.target.value)} placeholder="первые 30 секунд; вертикальный формат" disabled={busy} />
+                <Input aria-label="Запрос AI-монтажа" value={nlRequest} onChange={(e) => setNlRequest(e.target.value)} placeholder="первые 30 секунд; сделай быстрее; шаблон тикток" disabled={busy} />
                 <div className="flex gap-2 flex-wrap">
                   <Button variant="primary" onClick={() => void nlEdit('deterministic')} disabled={busy || !nlRequest.trim()}>Применить</Button>
                   <Button onClick={() => void nlEdit('agent')} disabled={busy || !nlRequest.trim()}>Спросить агента</Button>
                   <Button onClick={() => void autoDirect(false)} disabled={busy || !nlRequest.trim()} title="Сами снимаем геймплей в Roblox Studio через MCP, затем монтируем по запросу">Снять в игре и смонтировать</Button>
                   <Button onClick={() => void autoDirect(true)} disabled={busy || !nlRequest.trim()} title="Съёмка + AI-монтаж через агента (Claude/Codex)">Снять и смонтировать с AI</Button>
                 </div>
+                <div className="flex items-center gap-2 pt-1 border-t border-panel2 flex-wrap">
+                  <span className="text-[11px] text-dim font-medium uppercase tracking-wider">Viral Templates:</span>
+                  <Button variant="ghost" disabled={busy || active.assetIds.length === 0} onClick={() => void applyViralTemplate('tiktok_hook')}>⚡ TikTok Hook (3s + CTA)</Button>
+                  <Button variant="ghost" disabled={busy || active.assetIds.length === 0} onClick={() => void applyViralTemplate('trailer_30s')}>🎬 Trailer 30s</Button>
+                  <Button variant="ghost" disabled={busy || active.assetIds.length === 0} onClick={() => void applyViralTemplate('meme_edit')}>💀 Meme Edit</Button>
+                </div>
                 <div role="status" className="text-[12px] text-dim">{nlStatus}</div>
               </div>
             </Panel>
             {active.assetIds.length === 0 ? (
-              <Empty icon="⬒" title="No footage" hint="Import an MP4/MOV file to begin" />
+              <Empty icon="⬒" title="No footage" hint="Import an MP4/MOV file or click 'Record Studio' to begin" />
             ) : (
               <div className="flex flex-col gap-3">
-                <div className="text-[12px] text-dim">{active.assetIds.length} asset(s) · {active.scenes.length} scenes · {active.captions.length} caption cues</div>
+                <div className="text-[12px] text-dim">{active.assetIds.length} asset(s) · {active.scenes.length} scenes · {active.captions.length} caption cues · {active.revisions?.length ?? 0} revision(s)</div>
                 {active.scenes.length > 0 && (
                   <div className="flex h-8 rounded overflow-hidden  ">
                     {active.scenes.map((s, i) => (
@@ -215,8 +339,12 @@ export function VideoView() {
                   {active.clips.map((c) => (
                     <li key={c.id} className="flex items-center gap-3 bg-panel2 rounded-lg px-3 py-1.5 text-[12px]">
                       <Badge tone={c.kind === 'highlight' ? 'warn' : 'accent'}>{c.kind}</Badge>
+                      {c.viralityScore !== undefined && <Badge tone="warn">🔥 {c.viralityScore}</Badge>}
                       <span className="font-mono text-dim">{fmt(c.startSec)} → {fmt(c.endSec)}</span>
                       {c.zoom > 1 && <Badge>zoom {c.zoom}×</Badge>}
+                      {c.speed && c.speed !== 1 && <Badge tone="accent">{c.speed}×</Badge>}
+                      {c.transition && c.transition.type !== 'none' && <Badge>{c.transition.type}</Badge>}
+                      {c.label && <span className="text-dim text-[11px]">({c.label})</span>}
                       <div className="flex-1" />
                       <Button variant="ghost" disabled={busy} onClick={async () => {
                         await window.nexus.video.updateProject(active.id, { clips: active.clips.filter((x) => x.id !== c.id) })

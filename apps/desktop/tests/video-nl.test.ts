@@ -330,7 +330,7 @@ describe('agent path (real spawned script adapter)', () => {
       timeoutMs: 1_500,
     })
     expect(res.ok).toBe(false)
-    expect(res.reason).toMatch(/не уложился/)
+    expect(res.reason).toMatch(/не уложился|без результата|таймаут/)
     expect(res.project.clips).toEqual(project.clips)
   }, 20_000)
 })

@@ -28,6 +28,12 @@ export type SceneBoundary = z.infer<typeof SceneBoundary>
 export const ClipKind = z.enum(['keep', 'cut', 'highlight'])
 export type ClipKind = z.infer<typeof ClipKind>
 
+export const ClipTransition = z.object({
+  type: z.enum(['xfade', 'fade_black', 'wipeleft', 'none']).default('none'),
+  durationSec: z.number().default(0.5),
+})
+export type ClipTransition = z.infer<typeof ClipTransition>
+
 export const TimelineClip = z.object({
   id: z.string(),
   assetId: z.string(),
@@ -37,16 +43,51 @@ export const TimelineClip = z.object({
   /** punch-in zoom factor 1..3 applied during this clip */
   zoom: z.number().min(1).max(3).default(1),
   label: z.string().optional(),
+  /** playback speed ramp factor, e.g. 0.5 (slow-mo) or 2.0 (fast-forward) */
+  speed: z.number().min(0.25).max(4).optional(),
+  /** transition to next clip */
+  transition: ClipTransition.optional(),
+  /** visual effect applied to clip */
+  effect: z.enum(['shake', 'zoom_in', 'flash', 'none']).optional(),
+  /** virality / excitement score 0..100 */
+  viralityScore: z.number().min(0).max(100).optional(),
 })
 export type TimelineClip = z.infer<typeof TimelineClip>
+
+export const WordTiming = z.object({
+  word: z.string(),
+  startSec: z.number(),
+  endSec: z.number(),
+})
+export type WordTiming = z.infer<typeof WordTiming>
 
 export const CaptionCue = z.object({
   id: z.string(),
   startSec: z.number(),
   endSec: z.number(),
   text: z.string(),
+  words: z.array(WordTiming).optional(),
+  style: z.enum(['karaoke', 'pop', 'clean']).optional(),
 })
 export type CaptionCue = z.infer<typeof CaptionCue>
+
+export const MusicTrackConfig = z.object({
+  path: z.string(),
+  title: z.string().optional(),
+  volume: z.number().min(0).max(1).default(0.6),
+  ducking: z.boolean().default(true),
+  bpm: z.number().optional(),
+  beatTimes: z.array(z.number()).default([]),
+})
+export type MusicTrackConfig = z.infer<typeof MusicTrackConfig>
+
+export const ProjectRevision = z.object({
+  id: z.string(),
+  label: z.string(),
+  timestamp: z.string(),
+  clips: z.array(TimelineClip),
+})
+export type ProjectRevision = z.infer<typeof ProjectRevision>
 
 export const VideoProject = z.object({
   id: z.string(),
@@ -55,6 +96,9 @@ export const VideoProject = z.object({
   scenes: z.array(SceneBoundary).default([]),
   clips: z.array(TimelineClip).default([]),
   captions: z.array(CaptionCue).default([]),
+  music: MusicTrackConfig.optional(),
+  revisions: z.array(ProjectRevision).optional(),
+  appliedTemplate: z.string().optional(),
   exportFormat: z.enum(['tiktok', 'shorts', 'reels', 'landscape']).default('tiktok'),
   createdAt: z.string(),
   updatedAt: z.string(),

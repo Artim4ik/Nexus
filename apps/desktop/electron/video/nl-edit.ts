@@ -11,6 +11,7 @@
 import { z } from 'zod'
 import { validateTimeline } from '@nexus/shared'
 import type { TimelineClip, VideoAsset, VideoProject } from '@nexus/shared'
+import { applyTemplate, recordRevision, revertRevision, type ViralTemplateType } from './templates.js'
 
 export interface NlEditResult {
   ok: boolean
@@ -123,6 +124,44 @@ const INTENTS: Intent[] = [
       return { patch: { exportFormat: 'tiktok' as const }, note: 'формат: вертикальный 1080×1920' }
     },
   },
+  {
+    // «быстрее», «ускорь», «make it faster», «faster», «speed up»
+    re: /(?:сделай\s+)?быстр[ее|ей]+|ускор[а-яё]+|faster|make\s+it\s+faster|speed\s+up/i,
+    apply(project, arg) {
+      const active = project.clips.filter((c) => c.kind !== 'cut')
+      if (active.length === 0) return null
+      const factor = arg && arg > 1 ? arg : 1.35
+      const clips = active.map((c) => ({
+        ...c,
+        speed: Math.min(4, Math.round(((c.speed || 1) * factor) * 100) / 100),
+      }))
+      return { clips, note: `темп ускорен в ×${factor.toFixed(2)} (скорость клипов увеличена)` }
+    },
+  },
+  {
+    // «медленнее», «замедли», «slow-mo», «slower», «make it slower»
+    re: /(?:сделай\s+)?медленн[ее|ей]+|замедл[а-яё]+|slow[- ]?mo|slower|make\s+it\s+slower/i,
+    apply(project, arg) {
+      const active = project.clips.filter((c) => c.kind !== 'cut')
+      if (active.length === 0) return null
+      const factor = arg && arg < 1 && arg > 0 ? arg : 0.65
+      const clips = active.map((c) => ({
+        ...c,
+        speed: Math.max(0.25, Math.round(((c.speed || 1) * factor) * 100) / 100),
+      }))
+      return { clips, note: `замедлен темп в ×${factor.toFixed(2)} (slow-mo)` }
+    },
+  },
+  {
+    // «кроссфейд», «переходы», «xfade», «transitions»
+    re: /кроссфейд[а-яё]*|переход[а-яё]*|xfade|transitions?/i,
+    apply(project) {
+      const active = project.clips.filter((c) => c.kind !== 'cut')
+      if (active.length === 0) return null
+      const clips = active.map((c, i) => (i < active.length - 1 ? { ...c, transition: { type: 'xfade' as const, durationSec: 0.5 } } : c))
+      return { clips, note: 'добавлены плавные переходы crossfade (0.5с) между клипами' }
+    },
+  },
 ]
 
 /** Extract the (first) numeric argument for an intent from the matched text. */
@@ -148,6 +187,51 @@ export function applyNlEdit(
   let exportFormat: VideoProject['exportFormat'] | undefined
   const applied: string[] = []
 
+  // Check for undo/revert
+  if (/отмен[иа-яё]|откат[а-яё]*|undo|revert/i.test(text)) {
+    const latestRev = project.revisions?.[0]
+    if (latestRev) {
+      const reverted = revertRevision(project, latestRev.id)
+      return {
+        ok: true,
+        changed: true,
+        applied: [`Откат к предыдущей версии «${latestRev.label}»`],
+        project: reverted,
+      }
+    }
+  }
+
+  // Check for viral templates
+  if ((/тикток|tiktok/i.test(text) && /шаблон|template|хук|hook|сделай|make/i.test(text)) && assets.size > 0) {
+    const res = applyTemplate(project, assets, 'tiktok_hook')
+    return {
+      ok: true,
+      changed: true,
+      applied: [res.note],
+      project: res.project,
+    }
+  }
+
+  if ((/трейлер|trailer/i.test(text) && /шаблон|template|сделай|make|30/i.test(text)) && assets.size > 0) {
+    const res = applyTemplate(project, assets, 'trailer_30s')
+    return {
+      ok: true,
+      changed: true,
+      applied: [res.note],
+      project: res.project,
+    }
+  }
+
+  if ((/мем|meme/i.test(text)) && assets.size > 0) {
+    const res = applyTemplate(project, assets, 'meme_edit')
+    return {
+      ok: true,
+      changed: true,
+      applied: [res.note],
+      project: res.project,
+    }
+  }
+
   for (const intent of INTENTS) {
     const re = new RegExp(intent.re.source, 'i')
     const m = re.exec(text)
@@ -160,7 +244,7 @@ export function applyNlEdit(
   }
 
   if (applied.length === 0) {
-    return { ok: false, changed: false, reason: 'не распознал инструкцию — попробуй: «первые 30 секунд», «убери сцену 2», «зум на последнем клипе», «вертикальный формат»', applied, project }
+    return { ok: false, changed: false, reason: 'не распознал инструкцию — попробуй: «первые 30 секунд», «убери сцену 2», «зум на последнем клипе», «вертикальный формат», «быстрее», «медленнее», «шаблон тикток», «трейлер 30 сек»', applied, project }
   }
 
   const nextClips = clips ?? project.clips
@@ -169,11 +253,18 @@ export function applyNlEdit(
     return { ok: false, changed: false, reason: `результат не прошёл валидацию таймлайна: ${errors[0]}`, applied, project }
   }
 
+  const projectWithRev = recordRevision(project, request)
+
   return {
     ok: true,
     changed: true,
     applied,
-    project: { ...project, clips: nextClips, exportFormat: exportFormat ?? project.exportFormat, updatedAt: new Date().toISOString() },
+    project: {
+      ...projectWithRev,
+      clips: nextClips,
+      exportFormat: exportFormat ?? project.exportFormat,
+      updatedAt: new Date().toISOString(),
+    },
   }
 }
 

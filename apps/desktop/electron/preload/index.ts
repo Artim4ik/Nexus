@@ -149,6 +149,12 @@ const api: NexusApi = {
     importCaptions: (projectId, srtPath) => ipcRenderer.invoke('video:importCaptions', projectId, srtPath),
     transcribeStatus: () => ipcRenderer.invoke('video:transcribeStatus'),
     export: (projectId, outPath) => ipcRenderer.invoke('video:export', projectId, outPath),
+    startRecording: (projectId, options) => ipcRenderer.invoke('video:startRecording', projectId, options),
+    stopRecording: (projectId) => ipcRenderer.invoke('video:stopRecording', projectId),
+    generateAnimatedCaptions: (projectId) => ipcRenderer.invoke('video:generateAnimatedCaptions', projectId),
+    syncToBeat: (projectId, musicTrack) => ipcRenderer.invoke('video:syncToBeat', projectId, musicTrack),
+    applyTemplate: (projectId, template) => ipcRenderer.invoke('video:applyTemplate', projectId, template),
+    revertRevision: (projectId, revisionId) => ipcRenderer.invoke('video:revertRevision', projectId, revisionId),
   },
 
   settings: {

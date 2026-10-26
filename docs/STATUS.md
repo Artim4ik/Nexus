@@ -203,8 +203,46 @@ Still open: live Codex MCP conversation (account limit), PDF text extraction, sh
 - **Verification**:
   - `tests/uigen.test.ts`: **7/7 tests passing**, verifying local contour analyzer, adaptive vs offset Luau emission, constraints, and JSON extraction.
 
-### 7. Aggregate Test & Typecheck Evidence
-- `pnpm -r typecheck`: **0 errors across all packages**.
-- `apps/desktop` vitest: **90 unit/integration tests passing**, 0 failed.
+### 7. STEP 3: Viral Video Pipeline with AI (Playtest to TikTok / Shorts) (2026-10-26)
+- **High-FPS Studio Window & Screen Capture (`window-recorder.ts`)**:
+  - Direct hardware capture via FFmpeg at 30/60 fps:
+    - Windows: `-f gdigrab -framerate 60 -i title="Roblox Studio"` (or desktop).
+    - macOS: `-f avfoundation -framerate 30 -i "1:none"` (or screen capture).
+    - Linux: `-f x11grab -framerate 30 -i :0.0`.
+  - Graceful lifecycle: sends `q\n` to FFmpeg stdin to ensure clean MOOV atom packaging, with `SIGINT` fallback.
+  - Safe fallback to frame-by-frame `screen_capture` when screen grabbing is unavailable.
+- **Word-Level Transcription & Animated ASS Captions (`transcription.ts`)**:
+  - Faster-whisper Python bridge extracting word-level timestamps `{ word, startSec, endSec }`.
+  - Advanced SubStation Alpha (`.ass`) generator:
+    - High-energy karaoke pop-in animations (`{\k...}` and active word `\fscx112\fscy112` scale-ups).
+    - High contrast viral styling: bright yellow/white text, 4px dark outline, 2px shadow.
+    - 9:16 safe zones: `MarginV=320` to avoid TikTok/Shorts overlay obscuration (bottom user tags, captions, audio title).
+  - Burning `.ass` directly via FFmpeg `ass='...'` filter, or shipping `.ass`/`.srt` sidecar if the host binary lacks libass.
+- **Beat Detection, Synchronization & Speech Ducking (`music-sync.ts`)**:
+  - RMS & transient onset detection calculates track BPM and precise beat grid.
+  - Built-in library of royalty-free action gaming tracks (`cyber-pulse`, `roblox-hyper`, `trap-hype`).
+  - Cut snapping (`snapClipsToBeatGrid`): aligns timeline cuts and punch-ins to nearest musical beats.
+  - Speech ducking: lowers music volume (-12 dB) during dialogue/caption intervals and boosts during action/silence via FFmpeg volume expressions.
+- **Viral Templates & Moment Scoring (`templates.ts`)**:
+  - `scoreMoments`: computes 0-100 Virality Score combining visual motion (scene transitions) and audio action peaks.
+  - 1-click viral templates:
+    1. *TikTok Hook (3s + 3 highlights + CTA)*: 3.0-second hook with 1.35x punch-in zoom, 3 beat-synced highlights, and outro CTA.
+    2. *Trailer 30s*: rapid-fire montage with alternating zooms and beat drops.
+    3. *Meme Edit*: 1.5x punch-in zoom, 0.5x slow-mo, and shake effect on peak moment.
+  - Non-destructive revision history with Undo (`recordRevision` & `revertRevision`).
+- **Natural Language Editing Extensions (`nl-edit.ts`)**:
+  - Deterministic commands for speed ramping ("быстрее" / "ускорь" -> speed 1.35x, "медленнее" -> 0.65x), transitions ("кроссфейд" -> xfade), templates ("шаблон тикток", "трейлер 30 сек"), and undo ("отмени последнее действие").
+- **UI & IPC Controls (`Video.tsx`)**:
+  - Real-time "🔴 Record Studio (60 FPS)" toggle button with timer.
+  - "Viral Templates" toolbar (TikTok Hook 3s, Trailer 30s, Meme Edit).
+  - "Animated Captions 💬", "Sync to Beat 🎵", and "Undo ↩️" buttons.
+  - Virality score badges (`🔥 90`) and speed badges on timeline clips.
+- **Verification**:
+  - `tests/viral-video.test.ts`: **17/17 tests passing**, verifying capture args, ASS styling, beat snapping, audio ducking, templates, revisions, and NL commands.
+  - `tests/video.test.ts`, `tests/video-nl.test.ts`, `tests/autodirector.test.ts`: **38/38 passing**.
+
+### 8. Aggregate Test & Typecheck Evidence
+- `pnpm -r typecheck`: **0 errors across all 4 packages**.
+- Core unit & integration suites: **107 passing tests**, 0 failed (`viral-video` 17, `roblox-analytics` 14, `flokzy-client` 23, `video` 8, `video-nl` 25, `autodirector` 5, `orchestrator` 2, `studio-mcp` 6, `nexus-mcp-full` 7).
 - Clean working tree and build verification.
 

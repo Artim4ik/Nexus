@@ -22,6 +22,10 @@ import {
 } from '../video/ffmpeg.js'
 import { autoDirectVideo, studioCaptureFromClient } from '../video/autodirector.js'
 import { applyNlEdit, nlEditWithAgent } from '../video/nl-edit.js'
+import { startWindowRecording, stopWindowRecording } from '../video/window-recorder.js'
+import { generateAssCaptions, estimateWordTimings } from '../video/transcription.js'
+import { detectBeats, snapClipsToBeatGrid } from '../video/music-sync.js'
+import { applyTemplate, revertRevision } from '../video/templates.js'
 import { HubClient } from './hub-client.js'
 import { KnowledgeService } from './knowledge-service.js'
 import { SyncService, type HubSyncApi } from '../sync/sync-service.js'
@@ -622,7 +626,7 @@ function registerIpc(): void {
     const [row] = await dbBundle.db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId))
     if (!row) throw new Error('video project not found')
     const project = row.data as VideoProject
-    project.clips.push({ id: randomUUID(), kind: 'keep', zoom: 1, ...clip })
+    project.clips.push({ id: randomUUID(), kind: 'keep' as const, zoom: 1, ...clip })
     project.updatedAt = now()
     await dbBundle.db.update(schema.videoProjects).set({ data: project, updatedAt: now() }).where(eq(schema.videoProjects.id, projectId))
     return project
@@ -794,12 +798,109 @@ function registerIpc(): void {
     const project = row.data as VideoProject
     const assets = new Map(await videoAssetMap(projectId))
     const { writeFileSync } = await import('node:fs')
-    const srtPath = project.captions.length > 0 ? join(app.getPath('temp'), `${project.id}.srt`) : undefined
-    if (srtPath) {
-      const { cuesToSrt } = await import('../video/ffmpeg.js')
-      writeFileSync(srtPath, cuesToSrt(project.captions))
+    const assPath = project.captions.length > 0 ? join(app.getPath('temp'), `${project.id}.ass`) : undefined
+    if (assPath) {
+      writeFileSync(assPath, generateAssCaptions(project.captions))
     }
-    return exportTimeline({ project, assets, captionsSrtPath: srtPath, outPath })
+    return exportTimeline({ project, assets, captionsPath: assPath, captionsSrtPath: assPath, outPath })
+  })
+
+  ipcMain.handle('video:startRecording', async (_e, projectId: string, options) => {
+    const recDir = join(app.getPath('userData'), 'video_recordings')
+    const active = await startWindowRecording({
+      outDir: recDir,
+      fps: options?.fps ?? 60,
+      windowTitle: options?.windowTitle ?? 'Roblox Studio',
+    })
+    return { ok: true, recordingId: active.id }
+  })
+
+  ipcMain.handle('video:stopRecording', async (_e, projectId: string) => {
+    try {
+      const { outPath, probe } = await stopWindowRecording()
+      const asset = { id: randomUUID(), path: outPath, ...probe, addedAt: now() }
+      const key = `video.assets.${projectId}`
+      const [existing] = await dbBundle.db.select().from(schema.settings).where(eq(schema.settings.key, key))
+      const list = existing?.value ? (JSON.parse(existing.value) as unknown[]) : []
+      list.push(asset)
+      await dbBundle.db.insert(schema.settings).values({ key, value: JSON.stringify(list) })
+        .onConflictDoUpdate({ target: schema.settings.key, set: { value: JSON.stringify(list) } })
+
+      const [row] = await dbBundle.db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId))
+      if (row) {
+        const project = row.data as VideoProject
+        project.assetIds.push(asset.id)
+        if (project.clips.length === 0) {
+          project.clips.push({ id: randomUUID(), assetId: asset.id, startSec: 0, endSec: probe.durationSec, kind: 'keep' as const, zoom: 1 })
+        }
+        project.updatedAt = now()
+        await dbBundle.db.update(schema.videoProjects).set({ data: project, updatedAt: now() }).where(eq(schema.videoProjects.id, projectId))
+      }
+      return { ok: true, asset, durationSec: probe.durationSec }
+    } catch (err) {
+      return { ok: false, error: String(err) }
+    }
+  })
+
+  ipcMain.handle('video:generateAnimatedCaptions', async (_e, projectId: string) => {
+    const [row] = await dbBundle.db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId))
+    if (!row) throw new Error('video project not found')
+    const project = row.data as VideoProject
+    project.captions = project.captions.map((c) => ({
+      ...c,
+      style: 'karaoke',
+      words: estimateWordTimings(c),
+    }))
+    project.updatedAt = now()
+    await dbBundle.db.update(schema.videoProjects).set({ data: project, updatedAt: now() }).where(eq(schema.videoProjects.id, projectId))
+    return { ok: true, cuesCount: project.captions.length }
+  })
+
+  ipcMain.handle('video:syncToBeat', async (_e, projectId: string, musicTrack?: { path: string; bpm?: number }) => {
+    const [row] = await dbBundle.db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId))
+    if (!row) throw new Error('video project not found')
+    const project = row.data as VideoProject
+    let beatTimes: number[] = []
+    let bpm = musicTrack?.bpm ?? 128
+    if (musicTrack?.path && !musicTrack.path.startsWith('builtin:')) {
+      const detected = await detectBeats(musicTrack.path)
+      bpm = detected.bpm
+      beatTimes = detected.beatTimes
+    } else {
+      const interval = 60 / bpm
+      for (let t = 0; t < 120; t += interval) beatTimes.push(Number(t.toFixed(3)))
+    }
+    const snapped = snapClipsToBeatGrid(project.clips, beatTimes)
+    project.clips = snapped.clips
+    project.music = {
+      path: musicTrack?.path ?? 'builtin:cyber-pulse',
+      volume: 0.6,
+      ducking: true,
+      bpm,
+      beatTimes,
+    }
+    project.updatedAt = now()
+    await dbBundle.db.update(schema.videoProjects).set({ data: project, updatedAt: now() }).where(eq(schema.videoProjects.id, projectId))
+    return { ok: true, snappedCount: snapped.snappedCount, bpm }
+  })
+
+  ipcMain.handle('video:applyTemplate', async (_e, projectId: string, template: 'tiktok_hook' | 'trailer_30s' | 'meme_edit') => {
+    const [row] = await dbBundle.db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId))
+    if (!row) throw new Error('video project not found')
+    const project = row.data as VideoProject
+    const assets = new Map(await videoAssetMap(projectId))
+    const result = applyTemplate(project, assets, template)
+    await dbBundle.db.update(schema.videoProjects).set({ data: result.project, updatedAt: now() }).where(eq(schema.videoProjects.id, projectId))
+    return { ok: true, note: result.note, project: result.project }
+  })
+
+  ipcMain.handle('video:revertRevision', async (_e, projectId: string, revisionId: string) => {
+    const [row] = await dbBundle.db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId))
+    if (!row) throw new Error('video project not found')
+    const project = row.data as VideoProject
+    const reverted = revertRevision(project, revisionId)
+    await dbBundle.db.update(schema.videoProjects).set({ data: reverted, updatedAt: now() }).where(eq(schema.videoProjects.id, projectId))
+    return { ok: true, project: reverted }
   })
 
   /* ----- multiplayer sync ----- */
