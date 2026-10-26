@@ -221,6 +221,7 @@ const api: NexusApi = {
     pull: () => ipcRenderer.invoke('sync:pull'),
     patches: () => ipcRenderer.invoke('sync:patches'),
     patch: (patchId) => ipcRenderer.invoke('sync:patch', patchId),
+    reviewPatch: (patchId, verdict, comment) => ipcRenderer.invoke('sync:reviewPatch', patchId, verdict, comment),
     notifications: () => ipcRenderer.invoke('sync:notifications'),
     markRead: (id) => ipcRenderer.invoke('sync:markRead', id),
   },

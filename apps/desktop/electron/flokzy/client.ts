@@ -309,6 +309,50 @@ export class FlokzyClient {
   }
 
   /**
+   * Creates a new task in the Flokzy workspace.
+   */
+  public async createTask(input: {
+    title: string
+    projectId?: string
+    description?: string
+    priority?: number
+    statusId?: string
+    signal?: AbortSignal
+  }): Promise<FlokzyTask> {
+    const res = await this.request<{ task: FlokzyTask }>('POST', '/api/v1/tasks', {
+      body: {
+        title: input.title,
+        projectId: input.projectId,
+        description: input.description,
+        priority: input.priority,
+        statusId: input.statusId,
+      },
+      signal: input.signal,
+    })
+    return res.task
+  }
+
+  /**
+   * Updates an existing task in Flokzy.
+   */
+  public async updateTask(
+    taskId: string,
+    patch: {
+      title?: string
+      description?: string
+      statusId?: string
+      priority?: number
+    },
+    signal?: AbortSignal,
+  ): Promise<FlokzyTask> {
+    const res = await this.request<{ task: FlokzyTask }>('PATCH', `/api/v1/tasks/${taskId}`, {
+      body: patch,
+      signal,
+    })
+    return res.task
+  }
+
+  /**
    * Searches knowledge pages with query and limit.
    */
   public async searchKnowledge(

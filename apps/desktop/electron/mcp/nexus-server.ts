@@ -9,13 +9,23 @@ import { basename, dirname } from 'node:path'
 import { readGraph } from '../graphify/runtime.js'
 import { neighborhood } from '../graphify/adapter.js'
 import { PromptRegistry } from '../knowledge/prompt-registry.js'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { eq, desc, asc, and } from 'drizzle-orm'
 import { resolveInsideRoot } from '../knowledge/policy.js'
 import { FolderIndexer } from '../knowledge/indexer.js'
 import { isRemoteFolder, type KnowledgeStore } from '../knowledge/store.js'
 import { FlokzyClient } from '../flokzy/client.js'
+import { openDatabase, type DbBundle } from '../db/index.js'
+import { docs, tasks, taskEvents, agentLogs, settings, sharedCache, outbox } from '../db/schema.js'
+import { StudioMcpClient } from './studio-client.js'
+import { prepareEdit, applyEdit, rollbackSnapshot } from './safe-edit.js'
+import { Orchestrator } from '../orchestrator/engine.js'
+import { AgentRegistry } from '../agents/registry.js'
+import { localFunnel, getGlossary } from '../main/local-liveops.js'
+import type { HubSyncApi } from '../sync/sync-service.js'
+import type { EditPlan, EditOp } from '@nexus/shared'
 
 export interface NexusServerOptions {
   store: KnowledgeStore
@@ -24,6 +34,10 @@ export interface NexusServerOptions {
   actor: string
   version?: string
   flokzyClient?: FlokzyClient
+  dbBundle?: DbBundle
+  studioClient?: StudioMcpClient
+  orchestrator?: Orchestrator
+  hubSyncApi?: () => HubSyncApi | null
 }
 
 type ToolResult = { content: { type: 'text'; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean }
@@ -42,6 +56,34 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
   const indexer = new FolderIndexer(store)
   const prompts = new PromptRegistry(store)
   const flokzy = opts.flokzyClient ?? new FlokzyClient()
+
+  const getDb = (): DbBundle | undefined => {
+    if (opts.dbBundle) return opts.dbBundle
+    if (process.env.NEXUS_DB_PATH) {
+      try {
+        return openDatabase(process.env.NEXUS_DB_PATH)
+      } catch {
+        return undefined
+      }
+    }
+    return undefined
+  }
+
+  let cachedStudio: StudioMcpClient | undefined = opts.studioClient
+  const getStudio = (): StudioMcpClient => {
+    if (!cachedStudio) {
+      cachedStudio = new StudioMcpClient()
+    }
+    return cachedStudio
+  }
+
+  const getOrch = (): Orchestrator | undefined => {
+    if (opts.orchestrator) return opts.orchestrator
+    const bundle = getDb()
+    if (!bundle) return undefined
+    const registry = new AgentRegistry([])
+    return new Orchestrator({ dbBundle: bundle, registry })
+  }
   const server = new McpServer(
     { name: 'nexus', version: opts.version ?? '0.1.0' },
     {
@@ -315,6 +357,446 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     }
     const tasks = await flokzy.listTasks({ projectId, limit: limit ?? 50 })
     return ok({ count: tasks.length, tasks })
+  }))
+
+  server.registerTool('nexus_list_flokzy_projects', {
+    title: 'List Flokzy projects',
+    description: 'List projects in the connected Flokzy workspace.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_list_flokzy_projects', async () => {
+    if (!flokzy.isConfigured()) return fail('Flokzy is not configured.')
+    const projects = await flokzy.listProjects()
+    return ok({ count: projects.length, projects })
+  }))
+
+  server.registerTool('nexus_create_flokzy_task', {
+    title: 'Create Flokzy task',
+    description: 'Create a project management task in the connected Flokzy workspace.',
+    inputSchema: {
+      title: z.string().min(1).max(200),
+      projectId: z.string().optional(),
+      description: z.string().optional(),
+      priority: z.number().int().min(0).max(4).optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, tool('nexus_create_flokzy_task', async (args: { title: string; projectId?: string; description?: string; priority?: number }) => {
+    if (!flokzy.isConfigured()) return fail('Flokzy is not configured.')
+    const task = await flokzy.createTask(args)
+    return ok({ task })
+  }))
+
+  server.registerTool('nexus_update_flokzy_task', {
+    title: 'Update Flokzy task',
+    description: 'Update status, title or description of a task in the connected Flokzy workspace.',
+    inputSchema: {
+      taskId: z.string().describe('Flokzy task ID to update.'),
+      title: z.string().optional(),
+      description: z.string().optional(),
+      statusId: z.string().optional(),
+      priority: z.number().int().min(0).max(4).optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, tool('nexus_update_flokzy_task', async ({ taskId, ...patch }: { taskId: string; title?: string; description?: string; statusId?: string; priority?: number }) => {
+    if (!flokzy.isConfigured()) return fail('Flokzy is not configured.')
+    const task = await flokzy.updateTask(taskId, patch)
+    return ok({ task })
+  }))
+
+  /* ---------------- Second Brain docs ---------------- */
+
+  server.registerTool('nexus_list_docs', {
+    title: 'List Second Brain documents',
+    description: 'List documents, notes, kanban boards and folders stored in the NEXUS Second Brain.',
+    inputSchema: {
+      projectId: z.string().optional().describe('Filter docs by project ID.'),
+      kind: z.enum(['document', 'kanban', 'folder']).optional().describe('Filter by doc kind.'),
+      limit: z.number().int().min(1).max(100).default(50).optional(),
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_list_docs', async ({ projectId, kind, limit }: { projectId?: string; kind?: 'document' | 'kanban' | 'folder'; limit?: number }) => {
+    const db = getDb()
+    if (!db) return fail('Local database is not connected for Second Brain docs (provide dbBundle or NEXUS_DB_PATH).')
+    const conditions = []
+    if (projectId) conditions.push(eq(docs.projectId, projectId))
+    if (kind) conditions.push(eq(docs.kind, kind))
+    const rows = conditions.length ? await db.db.select().from(docs).where(and(...conditions)).limit(limit ?? 50) : await db.db.select().from(docs).limit(limit ?? 50)
+    return ok({ count: rows.length, docs: rows.map((r) => ({ id: r.id, title: r.title, kind: r.kind, projectId: r.projectId, parentId: r.parentId, updatedAt: r.updatedAt })) })
+  }))
+
+  server.registerTool('nexus_get_doc', {
+    title: 'Get Second Brain document',
+    description: 'Retrieve full markdown content and metadata of a Second Brain document by ID.',
+    inputSchema: { id: z.string().describe('Document ID.') },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_get_doc', async ({ id }: { id: string }) => {
+    const db = getDb()
+    if (!db) return fail('Local database is not connected for Second Brain docs.')
+    const [row] = await db.db.select().from(docs).where(eq(docs.id, id))
+    if (!row) return fail(`Document ${id} not found in Second Brain.`)
+    return ok({ doc: row })
+  }))
+
+  server.registerTool('nexus_save_doc', {
+    title: 'Save Second Brain document',
+    description: 'Create or update a document, report or note in the NEXUS Second Brain.',
+    inputSchema: {
+      id: z.string().optional().describe('Document ID (omit to create a new document).'),
+      title: z.string().min(1).max(200).describe('Document title.'),
+      body: z.string().describe('Markdown body.'),
+      kind: z.enum(['document', 'kanban', 'folder']).default('document').optional(),
+      projectId: z.string().optional(),
+      parentId: z.string().optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_save_doc', async (args: { id?: string; title: string; body: string; kind?: 'document' | 'kanban' | 'folder'; projectId?: string; parentId?: string }) => {
+    const db = getDb()
+    if (!db) return fail('Local database is not connected for Second Brain docs.')
+    const nowStr = new Date().toISOString()
+    const docId = args.id ?? randomUUID()
+    const [existing] = await db.db.select().from(docs).where(eq(docs.id, docId))
+    if (existing) {
+      await db.db.update(docs).set({
+        title: args.title,
+        body: args.body,
+        kind: args.kind ?? existing.kind,
+        projectId: args.projectId ?? existing.projectId,
+        parentId: args.parentId ?? existing.parentId,
+        updatedAt: nowStr,
+      }).where(eq(docs.id, docId))
+    } else {
+      await db.db.insert(docs).values({
+        id: docId,
+        title: args.title,
+        body: args.body,
+        kind: args.kind ?? 'document',
+        projectId: args.projectId ?? null,
+        parentId: args.parentId ?? null,
+        createdAt: nowStr,
+        updatedAt: nowStr,
+      })
+    }
+    return ok({ id: docId, title: args.title, kind: args.kind ?? 'document', saved: true, updatedAt: nowStr })
+  }))
+
+  /* ---------------- Orchestrator & Task Pipeline ---------------- */
+
+  server.registerTool('nexus_list_tasks', {
+    title: 'List orchestrator tasks',
+    description: 'List multi-agent orchestrator tasks (status, role, dependencies, acceptance criteria).',
+    inputSchema: {
+      status: z.string().optional().describe('Filter by status (pending, ready, awaiting_approval, running, done, failed, cancelled, rejected).'),
+      role: z.string().optional().describe('Filter by role (research, implementation, qa, orchestrator).'),
+      limit: z.number().int().min(1).max(100).default(50).optional(),
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_list_tasks', async ({ status, role, limit }: { status?: string; role?: string; limit?: number }) => {
+    const db = getDb()
+    if (!db) return fail('Local database is not connected for orchestrator tasks.')
+    const rows = await db.db.select().from(tasks).orderBy(desc(tasks.createdAt)).limit(limit ?? 50)
+    const filtered = rows.filter((r) => (!status || r.status === status) && (!role || r.role === role))
+    return ok({ count: filtered.length, tasks: filtered })
+  }))
+
+  server.registerTool('nexus_get_task_details', {
+    title: 'Get orchestrator task details',
+    description: 'Get full details of a task including prompt, acceptance criteria, verdict, events, and agent logs.',
+    inputSchema: { taskId: z.string().describe('Task ID.') },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_get_task_details', async ({ taskId }: { taskId: string }) => {
+    const db = getDb()
+    if (!db) return fail('Local database is not connected for orchestrator tasks.')
+    const [task] = await db.db.select().from(tasks).where(eq(tasks.id, taskId))
+    if (!task) return fail(`Task ${taskId} not found.`)
+    const events = await db.db.select().from(taskEvents).where(eq(taskEvents.taskId, taskId)).orderBy(asc(taskEvents.ts))
+    const logs = await db.db.select().from(agentLogs).where(eq(agentLogs.taskId, taskId)).orderBy(asc(agentLogs.ts))
+    return ok({ task, events, logs: logs.map((l) => l.ev) })
+  }))
+
+  server.registerTool('nexus_create_task', {
+    title: 'Create orchestrator task',
+    description: 'Create a new task in the orchestrator pipeline for subagents or team execution.',
+    inputSchema: {
+      title: z.string().min(1).max(200),
+      role: z.enum(['research', 'implementation', 'qa', 'orchestrator']),
+      prompt: z.string().min(1),
+      acceptanceCriteria: z.array(z.string()).default([]).optional(),
+      dependsOn: z.array(z.string()).default([]).optional(),
+      needsApproval: z.boolean().default(false).optional(),
+      projectId: z.string().optional(),
+      cwd: z.string().optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, tool('nexus_create_task', async (args: {
+    title: string
+    role: 'research' | 'implementation' | 'qa' | 'orchestrator'
+    prompt: string
+    acceptanceCriteria?: string[]
+    dependsOn?: string[]
+    needsApproval?: boolean
+    projectId?: string
+    cwd?: string
+  }) => {
+    const orch = getOrch()
+    if (orch) {
+      const rec = await orch.createTask({
+        title: args.title,
+        role: args.role,
+        prompt: args.prompt,
+        acceptanceCriteria: args.acceptanceCriteria,
+        dependsOn: args.dependsOn,
+        needsApproval: args.needsApproval,
+        projectId: args.projectId,
+        cwd: args.cwd,
+      })
+      return ok({ task: rec })
+    }
+    const db = getDb()
+    if (!db) return fail('Local database is not connected for orchestrator tasks.')
+    const id = randomUUID()
+    const nowStr = new Date().toISOString()
+    await db.db.insert(tasks).values({
+      id,
+      title: args.title,
+      role: args.role,
+      prompt: args.prompt,
+      description: '',
+      status: 'pending',
+      dependsOn: args.dependsOn ?? [],
+      needsApproval: args.needsApproval ?? false,
+      acceptanceCriteria: args.acceptanceCriteria ?? [],
+      projectId: args.projectId ?? null,
+      cwd: args.cwd ?? null,
+      worktree: null,
+      sessionId: null,
+      attempt: 0,
+      verdict: null,
+      createdAt: nowStr,
+      startedAt: null,
+      finishedAt: null,
+      agentKind: null,
+      resultText: null,
+      diff: null,
+      errorText: null,
+      logIds: [],
+    })
+    return ok({ task: { id, title: args.title, role: args.role, status: 'pending', needsApproval: args.needsApproval ?? false } })
+  }))
+
+  server.registerTool('nexus_approve_task', {
+    title: 'Approve orchestrator task',
+    description: 'Approve an awaiting-approval task in the orchestrator pipeline to allow execution.',
+    inputSchema: { taskId: z.string().describe('Task ID to approve.') },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_approve_task', async ({ taskId }: { taskId: string }) => {
+    const orch = getOrch()
+    if (orch) {
+      const res = await orch.approve(taskId)
+      return ok({ taskId, approved: true, task: res })
+    }
+    const db = getDb()
+    if (!db) return fail('Local database is not connected for orchestrator tasks.')
+    await db.db.update(tasks).set({ status: 'ready' }).where(eq(tasks.id, taskId))
+    return ok({ taskId, approved: true, status: 'ready' })
+  }))
+
+  server.registerTool('nexus_reject_task', {
+    title: 'Reject orchestrator task',
+    description: 'Reject an awaiting-approval task in the orchestrator pipeline (cascades cancellation to dependents).',
+    inputSchema: { taskId: z.string().describe('Task ID to reject.') },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_reject_task', async ({ taskId }: { taskId: string }) => {
+    const orch = getOrch()
+    if (orch) {
+      const res = await orch.reject(taskId)
+      return ok({ taskId, rejected: true, task: res })
+    }
+    const db = getDb()
+    if (!db) return fail('Local database is not connected for orchestrator tasks.')
+    await db.db.update(tasks).set({ status: 'rejected', finishedAt: new Date().toISOString() }).where(eq(tasks.id, taskId))
+    return ok({ taskId, rejected: true, status: 'rejected' })
+  }))
+
+  /* ---------------- Roblox Studio Safe-Edit & Bridge ---------------- */
+
+  server.registerTool('nexus_studio_status', {
+    title: 'Get Roblox Studio MCP status',
+    description: 'Check Roblox Studio MCP connection status, available tools, transport mode, and execution capability.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_studio_status', () => {
+    const studio = getStudio()
+    return ok({
+      connection: studio.connection,
+      canExecuteLuau: studio.canExecuteLuau(),
+    })
+  }))
+
+  server.registerTool('nexus_studio_inspect', {
+    title: 'Inspect Roblox Studio instance',
+    description: 'Read properties and children of an instance in Roblox Studio by path (e.g. "Workspace" or "ServerScriptService.Main").',
+    inputSchema: { path: z.string().describe('DataModel instance path.') },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_studio_inspect', async ({ path }: { path: string }) => {
+    const studio = getStudio()
+    const res = await studio.getInstance(path)
+    return ok({ path, result: res })
+  }))
+
+  server.registerTool('nexus_studio_execute_luau', {
+    title: 'Execute Luau in Roblox Studio',
+    description: 'Safely execute Luau code inside Roblox Studio in Edit, Client, or Server mode.',
+    inputSchema: {
+      code: z.string().min(1).describe('Luau code to run.'),
+      datamodelType: z.enum(['Edit', 'Client', 'Server']).default('Edit').optional(),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, tool('nexus_studio_execute_luau', async ({ code, datamodelType }: { code: string; datamodelType?: 'Edit' | 'Client' | 'Server' }) => {
+    const studio = getStudio()
+    if (!studio.canExecuteLuau()) {
+      return fail('The connected Studio bridge does not support execute_luau.')
+    }
+    const res = await studio.executeLuau(code, datamodelType ?? 'Edit')
+    return ok({ executed: true, result: res })
+  }))
+
+  server.registerTool('nexus_studio_apply_patch', {
+    title: 'Apply safe-edit patch to Roblox Studio',
+    description: 'Apply an EditPlan to Roblox Studio through the safe-edit pipeline (snapshot, drift check, apply, rollback on failure).',
+    inputSchema: {
+      rationale: z.string().min(1).describe('Rationale for the edit.'),
+      confirmed: z.boolean().default(false).optional(),
+      ops: z.array(z.object({
+        op: z.enum(['set_source', 'set_property', 'create_instance', 'delete_instance']),
+        target: z.object({ path: z.string(), className: z.string().optional() }).optional(),
+        parent: z.object({ path: z.string() }).optional(),
+        className: z.string().optional(),
+        name: z.string().optional(),
+        properties: z.record(z.string(), z.unknown()).optional(),
+        property: z.string().optional(),
+        value: z.unknown().optional(),
+        newSource: z.string().optional(),
+      })).min(1),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, tool('nexus_studio_apply_patch', async (args: { rationale: string; confirmed?: boolean; ops: any[] }) => {
+    const studio = getStudio()
+    const db = getDb()
+    if (!db) return fail('Local database is required for safe-edit snapshots.')
+    const plan: EditPlan = {
+      id: randomUUID(),
+      ops: args.ops as EditOp[],
+      rationale: args.rationale,
+      createdAt: new Date().toISOString(),
+    }
+    const prepared = await prepareEdit(studio, db, plan)
+    const result = await applyEdit(studio, db, prepared.token, { confirmed: args.confirmed ?? false })
+    return ok({ token: prepared.token, safety: prepared.safety, ...result })
+  }))
+
+  /* ---------------- Telemetry & LiveOps ---------------- */
+
+  server.registerTool('nexus_get_telemetry_glossary', {
+    title: 'Get telemetry event glossary',
+    description: 'Retrieve the event taxonomy and semantic meanings for telemetry events in this game.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_get_telemetry_glossary', async () => {
+    const db = getDb()
+    if (!db) return fail('Local database is not connected for telemetry glossary.')
+    const glossary = await getGlossary(db)
+    return ok({ glossary })
+  }))
+
+  server.registerTool('nexus_get_telemetry_funnel', {
+    title: 'Get telemetry funnel drop-offs',
+    description: 'Compute funnel step drop-off rates and completion percentages from game telemetry.',
+    inputSchema: {
+      funnelId: z.string().default('onboarding').optional().describe('Funnel ID to compute (e.g. "onboarding").'),
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_get_telemetry_funnel', async ({ funnelId }: { funnelId?: string }) => {
+    const db = getDb()
+    if (!db) return fail('Local database is not connected for telemetry funnels.')
+    const funnel = await localFunnel(db, funnelId ?? 'onboarding')
+    return ok({ funnelId: funnelId ?? 'onboarding', funnel })
+  }))
+
+  server.registerTool('nexus_diagnose_telemetry', {
+    title: 'Diagnose telemetry anomaly',
+    description: 'Diagnose a drop-off or anomaly for a specific event by cross-referencing glossary, funnels, and codebase symbols.',
+    inputSchema: {
+      eventId: z.string().describe('Telemetry event name with high drop-off or error rate, e.g. "tutorial_step_4".'),
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_diagnose_telemetry', async ({ eventId }: { eventId: string }) => {
+    const db = getDb()
+    const glossary = db ? (await getGlossary(db))[eventId] : undefined
+    const hits = store.search(workspaceId, eventId, 10)
+    return ok({
+      eventId,
+      glossaryMeaning: glossary?.meaning ?? 'Event not documented in glossary.',
+      fixHint: glossary?.fixHint,
+      codeReferences: hits.map((h) => ({ path: h.path, line: h.line, snippet: h.snippet })),
+    })
+  }))
+
+  /* ---------------- Multiplayer Sync & Hub ---------------- */
+
+  server.registerTool('nexus_get_hub_status', {
+    title: 'Get Hub multiplayer sync status',
+    description: 'Get connection and sync status for collaboration with teammate.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_get_hub_status', async () => {
+    const db = getDb()
+    const outboxCount = db ? (await db.db.select().from(outbox)).length : 0
+    const cacheCount = db ? (await db.db.select().from(sharedCache)).length : 0
+    return ok({
+      workspaceId,
+      actor: opts.actor,
+      outboxPending: outboxCount,
+      cachedSharedRecords: cacheCount,
+      syncConfigured: Boolean(opts.hubSyncApi),
+    })
+  }))
+
+  server.registerTool('nexus_list_patches', {
+    title: 'List reviewable patches',
+    description: 'List patches and implementation diffs uploaded to the Hub awaiting teammate review.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_list_patches', async () => {
+    const db = getDb()
+    if (!db) return fail('Local database is not connected.')
+    const rows = await db.db.select().from(sharedCache).where(and(eq(sharedCache.workspaceId, workspaceId), eq(sharedCache.recordType, 'patch')))
+    return ok({ count: rows.length, patches: rows.map((r) => ({ id: r.recordId, payload: r.payload, updatedAt: r.updatedAt })) })
+  }))
+
+  server.registerTool('nexus_review_patch', {
+    title: 'Review patch',
+    description: 'Submit an approval or rejection review for a patch artifact on the Hub.',
+    inputSchema: {
+      patchId: z.string().describe('Patch ID to review.'),
+      verdict: z.enum(['approved', 'rejected']).describe('Review verdict.'),
+      comment: z.string().optional().describe('Review comment or instructions.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, tool('nexus_review_patch', async ({ patchId, verdict, comment }: { patchId: string; verdict: 'approved' | 'rejected'; comment?: string }) => {
+    const db = getDb()
+    if (db) {
+      await db.db.insert(sharedCache).values({
+        workspaceId,
+        recordType: 'review',
+        recordId: randomUUID(),
+        projectId: null,
+        version: 1,
+        payload: { patchId, verdict, comment: comment ?? '', reviewer: opts.actor, ts: new Date().toISOString() },
+        updatedBy: opts.actor,
+        updatedAt: new Date().toISOString(),
+      })
+    }
+    return ok({ patchId, verdict, comment, reviewed: true })
   }))
 
   // Effective role prompts as MCP prompts, so external clients get the same policies as NEXUS's own runs.

@@ -30,7 +30,7 @@ import { scanSkills, toggleSkill, readSkillBody, writeSkillBody, createSkill, ty
 import { FlokzyClient, saveFlokzyApiKeyToEnv } from '../flokzy/client.js'
 import { syncFlokzyToSecondBrain } from '../flokzy/sync.js'
 import type { NexusApi, FlokzyStatus } from '../../shared/ipc.js'
-import type { AgentEvent, EditPlan, UiElementTree, VideoProject, CodeGraph, TaskRecord, SubagentRole } from '@nexus/shared'
+import type { AgentEvent, EditPlan, EditOp, UiElementTree, VideoProject, CodeGraph, TaskRecord, SubagentRole } from '@nexus/shared'
 import { analyzeProject } from '@nexus/luau-analyzer'
 import * as schema from '../db/schema.js'
 import { eq, desc, and, like } from 'drizzle-orm'
@@ -446,16 +446,44 @@ function registerIpc(): void {
     const [row] = await dbBundle.db.select().from(schema.uiProjects).where(eq(schema.uiProjects.id, id))
     if (!row?.tree) return { created: false, error: 'analyze first' }
     const tree = row.tree as UiElementTree
-    const plan: EditPlan = {
-      id: randomUUID(),
-      ops: tree.elements.map((el) => ({
+    const byId = new Map(tree.elements.map((el) => [el.id, el]))
+    const ops: EditOp[] = []
+    const visited = new Set<string>()
+
+    function traverse(elId: string, currentParentPath: string, zIndex: number, layoutOrder: number) {
+      if (visited.has(elId)) return
+      visited.add(elId)
+      const el = byId.get(elId)
+      if (!el) return
+      ops.push({
         op: 'create_instance' as const,
-        parent: { path: el.id === tree.rootId ? parentPath : `${parentPath}` },
+        parent: { path: currentParentPath },
         className: el.kind,
         name: el.name,
-        properties: el.props as Record<string, unknown>,
-      })),
-      rationale: 'NEXUS UI Generator: create editable UI instances from screenshot analysis',
+        properties: {
+          ...el.props,
+          ZIndex: zIndex,
+          LayoutOrder: layoutOrder,
+        },
+      })
+      const nextParentPath = `${currentParentPath}.${el.name}`
+      for (let i = 0; i < el.children.length; i++) {
+        traverse(el.children[i]!, nextParentPath, zIndex + 1, i + 1)
+      }
+    }
+
+    traverse(tree.rootId, parentPath, 1, 1)
+    for (const el of tree.elements) {
+      if (!visited.has(el.id)) {
+        const rootName = byId.get(tree.rootId)?.name
+        traverse(el.id, rootName ? `${parentPath}.${rootName}` : parentPath, 1, ops.length + 1)
+      }
+    }
+
+    const plan: EditPlan = {
+      id: randomUUID(),
+      ops,
+      rationale: 'NEXUS UI Generator: create nested editable UI instances from screenshot analysis',
       createdAt: now(),
     }
     const prepared = await prepareEdit(studio, dbBundle, plan)
@@ -744,6 +772,28 @@ function registerIpc(): void {
     const ws = hubClient.getState().activeWorkspaceId
     if (!ws) return null
     return hubClient.getPatch(ws, patchId)
+  })
+  ipcMain.handle('sync:reviewPatch', async (_e, patchId: string, verdict: 'approved' | 'rejected', comment?: string) => {
+    const ws = hubClient.getState().activeWorkspaceId
+    const me = hubClient.getState().me?.user
+    if (ws) {
+      if (sync) {
+        await sync.enqueue({
+          recordType: 'review',
+          recordId: randomUUID(),
+          projectId: null,
+          payload: {
+            patchId,
+            verdict,
+            comment: comment ?? '',
+            reviewer: me?.displayName ?? 'user',
+            ts: new Date().toISOString(),
+          },
+        })
+      }
+      await hubClient.postActivity('patch_review', `Patch ${patchId.slice(0, 8)} ${verdict} by ${me?.displayName ?? 'teammate'}${comment ? `: "${comment}"` : ''}`)
+    }
+    return { ok: true }
   })
   ipcMain.handle('sync:notifications', () => hubClient.getState().notifications)
   ipcMain.handle('sync:markRead', async (_e, id: string) => {

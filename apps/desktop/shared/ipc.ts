@@ -328,6 +328,7 @@ export interface NexusApi {
     pull(): Promise<void>
     patches(): Promise<Array<Record<string, unknown>>>
     patch(patchId: string): Promise<Record<string, unknown> | null>
+    reviewPatch(patchId: string, verdict: 'approved' | 'rejected', comment?: string): Promise<{ ok: boolean }>
     notifications(): Promise<TeamNotification[]>
     markRead(id: string): Promise<TeamNotification[]>
   }

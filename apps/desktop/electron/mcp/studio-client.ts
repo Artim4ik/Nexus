@@ -14,7 +14,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import type { StudioConnection } from '@nexus/shared'
+import type { StudioConnection, EditOp } from '@nexus/shared'
 import { join } from 'node:path'
 
 export const DEFAULT_STUDIO_MCP_URL = 'http://127.0.0.1:43111/mcp'
@@ -36,9 +36,153 @@ const TOOL_CANDIDATES = {
   setProperty: ['set_instance_properties', 'set_property', 'update_instance'],
   createInstance: ['create_instance', 'insert_asset'],
   deleteInstance: ['delete_instance'],
+  executeLuau: ['execute_luau', 'run_luau', 'exec_luau'],
 } as const
 
 export type StudioOperation = keyof typeof TOOL_CANDIDATES
+
+/** Serialize a JS value to a valid Luau literal or constructor. */
+export function toLuauValue(val: unknown): string {
+  if (val === null || val === undefined) return 'nil'
+  if (typeof val === 'boolean') return val ? 'true' : 'false'
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return '0'
+    return String(val)
+  }
+  if (typeof val === 'string') {
+    return JSON.stringify(val)
+  }
+  if (Array.isArray(val)) {
+    return `{ ${val.map(toLuauValue).join(', ')} }`
+  }
+  if (typeof val === 'object') {
+    const obj = val as Record<string, unknown>
+    if ('X' in obj && 'Y' in obj) {
+      const x = obj['X'] as { Scale?: number; Offset?: number }
+      const y = obj['Y'] as { Scale?: number; Offset?: number }
+      if (typeof x === 'object' && typeof y === 'object') {
+        return `UDim2.new(${x?.Scale ?? 0}, ${x?.Offset ?? 0}, ${y?.Scale ?? 0}, ${y?.Offset ?? 0})`
+      }
+      if ('Z' in obj) {
+        return `Vector3.new(${obj['X']}, ${obj['Y']}, ${obj['Z']})`
+      }
+      return `Vector2.new(${obj['X']}, ${obj['Y']})`
+    }
+    if ('scale' in obj && 'offset' in obj) {
+      return `UDim.new(${obj['scale'] ?? 0}, ${obj['offset'] ?? 0})`
+    }
+    if ('R' in obj && 'G' in obj && 'B' in obj) {
+      const r = Number(obj['R']), g = Number(obj['G']), b = Number(obj['B'])
+      if (r <= 1 && g <= 1 && b <= 1 && (r > 0 || g > 0 || b > 0)) {
+        return `Color3.new(${r}, ${g}, ${b})`
+      }
+      return `Color3.fromRGB(${r}, ${g}, ${b})`
+    }
+    const entries = Object.entries(obj).map(([k, v]) => `[${JSON.stringify(k)}] = ${toLuauValue(v)}`)
+    return `{ ${entries.join(', ')} }`
+  }
+  return 'nil'
+}
+
+export function buildCreateInstanceLuau(
+  parentPath: string,
+  className: string,
+  name: string,
+  properties: Record<string, unknown> = {},
+  editId?: string,
+): string {
+  const lines: string[] = [
+    'local function resolve(p)',
+    '  local cur = game',
+    '  for part in string.gmatch(p, "[^.]+") do',
+    '    if part ~= "game" then',
+    '      cur = cur:FindFirstChild(part)',
+    '      if not cur then return nil, "Path not found: " .. p end',
+    '    end',
+    '  end',
+    '  return cur',
+    'end',
+    '',
+    `local parent, err = resolve(${JSON.stringify(parentPath)})`,
+    'if not parent then error(err or "Parent not found") end',
+    '',
+    `local inst = Instance.new(${JSON.stringify(className)})`,
+    `inst.Name = ${JSON.stringify(name)}`,
+  ]
+  if (editId) {
+    lines.push(`inst:SetAttribute("NexusEditId", ${JSON.stringify(editId)})`)
+  }
+  for (const [k, v] of Object.entries(properties)) {
+    if (k === 'Name' || k === 'Parent') continue
+    lines.push(`pcall(function() inst[${JSON.stringify(k)}] = ${toLuauValue(v)} end)`)
+  }
+  lines.push('inst.Parent = parent')
+  lines.push('return inst:GetFullName()')
+  return lines.join('\n')
+}
+
+export function buildSetPropertyLuau(path: string, property: string, value: unknown): string {
+  return [
+    'local function resolve(p)',
+    '  local cur = game',
+    '  for part in string.gmatch(p, "[^.]+") do',
+    '    if part ~= "game" then',
+    '      cur = cur:FindFirstChild(part)',
+    '      if not cur then return nil, "Path not found: " .. p end',
+    '    end',
+    '  end',
+    '  return cur',
+    'end',
+    '',
+    `local inst, err = resolve(${JSON.stringify(path)})`,
+    'if not inst then error(err or "Instance not found") end',
+    `inst[${JSON.stringify(property)}] = ${toLuauValue(value)}`,
+    'return true',
+  ].join('\n')
+}
+
+export function buildDeleteInstanceLuau(path: string): string {
+  return [
+    'local function resolve(p)',
+    '  local cur = game',
+    '  for part in string.gmatch(p, "[^.]+") do',
+    '    if part ~= "game" then',
+    '      cur = cur:FindFirstChild(part)',
+    '      if not cur then return nil, "Path not found: " .. p end',
+    '    end',
+    '  end',
+    '  return cur',
+    'end',
+    '',
+    `local inst = resolve(${JSON.stringify(path)})`,
+    'if inst then',
+    '  inst:Destroy()',
+    '  return true',
+    'end',
+    'return false',
+  ].join('\n')
+}
+
+export function buildRollbackByEditIdLuau(editId: string): string {
+  return [
+    `local targetEditId = ${JSON.stringify(editId)}`,
+    'local deleted = 0',
+    'local function sweep(parent)',
+    '  for _, child in ipairs(parent:GetChildren()) do',
+    '    if child:GetAttribute("NexusEditId") == targetEditId then',
+    '      child:Destroy()',
+    '      deleted = deleted + 1',
+    '    else',
+    '      sweep(child)',
+    '    end',
+    '  end',
+    'end',
+    'for _, service in ipairs(game:GetChildren()) do',
+    '  pcall(function() sweep(service) end)',
+    'end',
+    'return deleted',
+  ].join('\n')
+}
 
 /** 'ServerScriptService.Main' → 'game.ServerScriptService.Main' (dot notation). */
 function toGamePath(path: string): string {
@@ -276,7 +420,35 @@ export class StudioMcpClient {
     await this.callTool(tool, { ...StudioMcpClient.pathArgs(path), source, newSource: source, content: source })
   }
 
+  canExecuteLuau(): boolean {
+    return TOOL_CANDIDATES.executeLuau.some((t) => this.tools.includes(t))
+  }
+
+  async executeLuau(code: string, datamodelType: 'Edit' | 'Client' | 'Server' = 'Edit'): Promise<unknown> {
+    const tool = this.resolveTool('executeLuau')
+    return this.callTool(tool, {
+      code,
+      datamodel_type: datamodelType,
+    })
+  }
+
   async setProperty(path: string, property: string, value: unknown): Promise<void> {
+    const hasNative = ['set_instance_properties', 'set_property', 'update_instance'].some((t) => this.tools.includes(t))
+    if (hasNative) {
+      const tool = this.resolveTool('setProperty')
+      await this.callTool(tool, {
+        ...StudioMcpClient.pathArgs(path),
+        properties: { [property]: value },
+        property,
+        value,
+      })
+      return
+    }
+    if (this.canExecuteLuau()) {
+      const luau = buildSetPropertyLuau(path, property, value)
+      await this.executeLuau(luau, 'Edit')
+      return
+    }
     const tool = this.resolveTool('setProperty')
     await this.callTool(tool, {
       ...StudioMcpClient.pathArgs(path),
@@ -286,7 +458,16 @@ export class StudioMcpClient {
     })
   }
 
-  async createInstance(parent: string, className: string, name: string, properties: Record<string, unknown> = {}): Promise<void> {
+  async createInstance(parent: string, className: string, name: string, properties: Record<string, unknown> = {}, editId?: string): Promise<void> {
+    if (this.tools.includes('create_instance')) {
+      await this.callTool('create_instance', { ...StudioMcpClient.pathArgs(parent), className, name, properties })
+      return
+    }
+    if (this.canExecuteLuau()) {
+      const luau = buildCreateInstanceLuau(parent, className, name, properties, editId)
+      await this.executeLuau(luau, 'Edit')
+      return
+    }
     const tool = this.resolveTool('createInstance')
     if (tool === 'insert_asset') {
       throw new Error(
@@ -298,7 +479,23 @@ export class StudioMcpClient {
   }
 
   async deleteInstance(path: string): Promise<void> {
+    if (this.tools.includes('delete_instance')) {
+      await this.callTool('delete_instance', StudioMcpClient.pathArgs(path))
+      return
+    }
+    if (this.canExecuteLuau()) {
+      const luau = buildDeleteInstanceLuau(path)
+      await this.executeLuau(luau, 'Edit')
+      return
+    }
     const tool = this.resolveTool('deleteInstance')
     await this.callTool(tool, StudioMcpClient.pathArgs(path))
+  }
+
+  async rollbackByEditId(editId: string): Promise<void> {
+    if (this.canExecuteLuau()) {
+      const luau = buildRollbackByEditIdLuau(editId)
+      await this.executeLuau(luau, 'Edit')
+    }
   }
 }

@@ -142,7 +142,7 @@ export async function applyEdit(
           await client.setProperty(op.target.path, op.property, op.value)
           break
         case 'create_instance':
-          await client.createInstance(op.parent.path, op.className, op.name, op.properties)
+          await client.createInstance(op.parent.path, op.className, op.name, op.properties, plan.id)
           break
         case 'delete_instance':
           await client.deleteInstance(op.target.path)
@@ -151,7 +151,7 @@ export async function applyEdit(
       applied.push(op)
     } catch (e) {
       // Roll back everything this apply already executed, then report.
-      await rollbackOps(client, entries, applied)
+      await rollbackOps(client, entries, applied, plan.id)
       return { applied: false, error: `op failed (${op.op}): ${String(e)} — rolled back ${applied.length} op(s)`, appliedOps: 0 }
     }
   }
@@ -161,7 +161,14 @@ export async function applyEdit(
   return { applied: true, appliedOps: applied.length }
 }
 
-async function rollbackOps(client: StudioMcpClient, entries: SnapshotRecord['entries'], ops: EditOp[]): Promise<void> {
+async function rollbackOps(client: StudioMcpClient, entries: SnapshotRecord['entries'], ops: EditOp[], editId?: string): Promise<void> {
+  if (editId && client.canExecuteLuau()) {
+    try {
+      await client.rollbackByEditId(editId)
+    } catch {
+      /* fallback to per-op rollback */
+    }
+  }
   const byPath = new Map(entries.map((e) => [e.path, e]))
   for (const op of ops.slice().reverse()) {
     const path = op.op === 'create_instance' ? `${op.parent.path}.${op.name}` : op.target?.path
@@ -173,7 +180,7 @@ async function rollbackOps(client: StudioMcpClient, entries: SnapshotRecord['ent
       } else if (op.op === 'delete_instance') {
         const snap = byPath.get(path)
         if (snap?.source !== undefined) await client.setScriptSource(path, snap.source)
-      } else if (op.op === 'create_instance') {
+      } else if (op.op === 'create_instance' && !client.canExecuteLuau()) {
         await client.deleteInstance(path)
       }
       // set_property rollback needs the pre-value; snapshots record sources
@@ -199,6 +206,14 @@ export async function rollbackSnapshot(
     throw new Error('snapshot integrity check failed — refusing to roll back')
   }
   let restored = 0
+  if (snap.planId && client.canExecuteLuau()) {
+    try {
+      await client.rollbackByEditId(snap.planId)
+      restored++
+    } catch {
+      /* fallback */
+    }
+  }
   for (const entry of entries) {
     if (entry.source === undefined) continue
     await client.setScriptSource(entry.path, entry.source)

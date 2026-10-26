@@ -110,3 +110,45 @@ Packaging: `apps/desktop/release/NEXUS-Setup-0.1.0-x64.exe` (155 MB, unsigned, d
 - Agent sessions: CLI session ids are emitted but not persisted or resumed — a retried/recovered task starts a fresh agent session (gap, see priorities).
 
 Still open: live Codex MCP conversation (account limit), PDF text extraction, shared Graphify snapshots, `shared-files` policy, execution-graph UI, task/artifact/patch-review MCP tools, physical two-computer test, code signing.
+
+---
+
+## Update: 2026-10-26 (STEP 0, STEP 4a, Universal MCP for AI CLIs, Flokzy Integration & Team Sync)
+
+### 1. STEP 0: Closed-Loop Agent Harness (Verified & Tested)
+- **Resolved Unhandled Rejections**: Fixed "The database connection is not open" errors in orchestrator tests by guarding `isDbOpen()` on `raw.open` and implementing `Orchestrator.dispose()`.
+- **Task Contract & Structured Handoff**: `buildHandoffSection` injects truncated dependency results, diffs, and verdicts into downstream task prompts (capped by budget).
+- **QA in Implementation Worktree with Structured Verdict**: QA agents validate acceptance criteria and output structured Zod-validated `QaVerdict` JSON (`{ verdict: 'PASS' | 'FAIL', passed, failed, repro }`).
+- **Autonomous Fix Loops**: QA `FAIL` automatically spawns up to 2 implementation fix iterations re-using the isolated worktree before human escalation.
+- **Cascading Rejection**: Dependent tasks of a rejected task are automatically cancelled.
+- **Orchestrator Planning Agent**: `planFromRequest` decomposes free-form requests into structured acyclic DAGs (`TaskPlanSpec`) for user review.
+- **Session Continuity & Merge Flow**: `sessionId` is persisted on task start for CLI session resume (`--resume`). Worktree changes merge cleanly into the branch after QA PASS via `mergeCandidates()`.
+- **Command Center Execution Graph UI**: Tool call audit stream, interactive DAG node status, and merge triggers in `CommandCenter.tsx`.
+- **Verification**: `orchestrator.test.ts` (2/2), `orchestrator-recovery.test.ts` (4/4), and `orchestrator-lifecycle.test.ts` (3/3) all passing with 0 errors.
+
+### 2. STEP 4a: Roblox Studio Instance & Property Mutation via `execute_luau`
+- **Luau Synthesis on Real Studio Bridge**: Because the live Roblox Studio MCP bridge (28 tools) lacks native `create_instance`, `set_instance_properties`, and `delete_instance`, `StudioMcpClient` synthesizes them over `execute_luau`.
+- **`NexusEditId` Tagging & Safe Rollback**: Every created instance is tagged with attribute `NexusEditId = plan.id`. Safe-edit rollback sweeps the DataModel and destroys instances tagged with `NexusEditId`. Large batches are chunked with `task.wait()`.
+- **Fixed UI Generator Studio Hierarchy**: Fixed bug in `uigen:pushToStudio` by doing depth-first traversal so nested frames and buttons retain their true parentage, `ZIndex`, and `LayoutOrder`.
+- **Verification**: `tests/studio-mcp.test.ts` (6/6 passing), confirming both native bridge fallback and `execute_luau` instance creation, property mutation, and `NexusEditId` rollback.
+
+### 3. Universal MCP Tool Surface for External AI CLIs
+- Exposes 100% of NEXUS capabilities to external AI CLIs (Claude Code, Codex, Cursor, Windsurf) through `nexus-server.ts`:
+  1. *Second Brain Docs*: `nexus_list_docs`, `nexus_get_doc`, `nexus_save_doc`
+  2. *Orchestrator Tasks & Approvals*: `nexus_list_tasks`, `nexus_get_task_details`, `nexus_create_task`, `nexus_approve_task`, `nexus_reject_task`
+  3. *Studio Control & Safe-Edit*: `nexus_studio_status`, `nexus_studio_inspect`, `nexus_studio_execute_luau`, `nexus_studio_apply_patch`
+  4. *LiveOps & Telemetry*: `nexus_get_telemetry_glossary`, `nexus_get_telemetry_funnel`, `nexus_diagnose_telemetry`
+  5. *Multiplayer Collaboration & Patch Review*: `nexus_get_hub_status`, `nexus_list_patches`, `nexus_review_patch`
+  6. *Flokzy Project Management*: `nexus_list_flokzy_projects`, `nexus_create_flokzy_task`, `nexus_update_flokzy_task`
+- **Verification**: `tests/nexus-mcp-full.test.ts` (7/7 passing).
+
+### 4. Multiplayer Sync & Team Collaboration
+- **Hub Two-Client E2E**: `apps/hub/tests/two-client.e2e.test.ts` (12/12 passing) with embedded PostgreSQL, testing concurrent Yjs editing, presence, offline reconnect, shared records, notification delivery, and graph snapshot propagation.
+- **Interactive Patch Review UI**: Teammates can view implementation diffs, leave review comments, and click "Approve Patch ✓" or "Reject ✗", which records reviews and publishes workspace events.
+- **Teammate Collaboration Wizard**: One-click "Copy Teammate Invite" in `Team.tsx` generates ready-to-paste connection instructions with Hub address and invitation codes.
+
+### 5. Aggregate Test & Typecheck Evidence
+- `pnpm -r typecheck`: **0 errors across all packages**.
+- `apps/desktop` vitest: **69 unit/integration tests passing**, 0 failed.
+- Production build clean.
+

@@ -106,9 +106,16 @@ export function TeamView() {
             <div className="text-[12px] text-dim flex flex-col gap-1">
               <span className="uppercase text-[12px] tracking-wide">Invitation codes</span>
               {state.invitations.map((i) => (
-                <span key={i.id} className="font-mono bg-panel2 rounded px-2 py-1 flex justify-between">
-                  {i.code}<Badge>{i.role} · {i.usesLeft} left</Badge>
-                </span>
+                <div key={i.id} className="font-mono bg-panel2 rounded px-2 py-1.5 flex flex-col gap-1">
+                  <div className="flex justify-between items-center">
+                    <span className="font-semibold text-text">{i.code}</span>
+                    <Badge tone="accent">{i.role} · {i.usesLeft} left</Badge>
+                  </div>
+                  <Button variant="ghost" onClick={() => {
+                    const text = `Join my NEXUS workspace!\nHub URL: ${hubUrl}\nInvite Code: ${i.code}`
+                    navigator.clipboard.writeText(text)
+                  }}>Copy Teammate Invite 📋</Button>
+                </div>
               ))}
             </div>
           )}
@@ -169,6 +176,8 @@ function SharedWorkspaceData() {
   const [patches, setPatches] = useState<Array<Record<string, unknown>>>([])
   const [conflicts, setConflicts] = useState<Array<{ mutationId: string; recordType: string; recordId: string }>>([])
   const [patchDiff, setPatchDiff] = useState<{ id: string; diff: string } | null>(null)
+  const [reviewComment, setReviewComment] = useState('')
+  const [reviewMsg, setReviewMsg] = useState<string | null>(null)
 
   const reload = () => {
     void window.nexus.sync.records('agent_task').then(setTasks)
@@ -182,24 +191,35 @@ function SharedWorkspaceData() {
     return off
   }, [])
 
+  const handleReview = async (patchId: string, verdict: 'approved' | 'rejected') => {
+    await window.nexus.sync.reviewPatch(patchId, verdict, reviewComment)
+    setReviewMsg(`Patch ${verdict} successfully!`)
+    setTimeout(() => {
+      setReviewMsg(null)
+      setPatchDiff(null)
+      setReviewComment('')
+      reload()
+    }, 1500)
+  }
+
   return (
     <div className="flex flex-col gap-4">
       {conflicts.length > 0 && (
-        <Panel title={`Конфликты версий (${conflicts.length})`}>
+        <Panel title={`Version Conflicts (${conflicts.length})`}>
           <ul className="flex flex-col gap-2">
             {conflicts.map((c) => (
-              <li key={c.mutationId} className="bg-bad/10   rounded-lg px-3 py-2 flex items-center gap-3 text-[13px]">
-                <span className="flex-1">{c.recordType} · {c.recordId.slice(0, 8)}… — обе стороны меняли запись</span>
-                <Button variant="ok" onClick={() => void window.nexus.sync.resolve(c.mutationId, 'theirs').then(reload)}>Чужое</Button>
-                <Button variant="primary" onClick={() => void window.nexus.sync.resolve(c.mutationId, 'mine').then(reload)}>Моё</Button>
+              <li key={c.mutationId} className="bg-bad/10 rounded-lg px-3 py-2 flex items-center gap-3 text-[13px]">
+                <span className="flex-1">{c.recordType} · {c.recordId.slice(0, 8)}… — concurrent changes from both sides</span>
+                <Button variant="ok" onClick={() => void window.nexus.sync.resolve(c.mutationId, 'theirs').then(reload)}>Use Theirs</Button>
+                <Button variant="primary" onClick={() => void window.nexus.sync.resolve(c.mutationId, 'mine').then(reload)}>Use Mine</Button>
               </li>
             ))}
           </ul>
         </Panel>
       )}
       <div className="feature-grid">
-        <Panel title={`Общие задачи (${tasks.length})`} actions={<Button variant="ghost" onClick={reload}>↻</Button>}>
-          {tasks.length === 0 ? <Empty icon="⌘" title="Нет общих задач" hint="Запусти сабагента — статусы появятся у напарника в реальном времени" /> : (
+        <Panel title={`Shared Tasks (${tasks.length})`} actions={<Button variant="ghost" onClick={reload}>↻</Button>}>
+          {tasks.length === 0 ? <Empty icon="⌘" title="No shared tasks" hint="Run subagents — statuses and checkpoints propagate to teammate in real-time" /> : (
             <ul className="flex flex-col gap-1.5 max-h-56 overflow-y-auto">
               {tasks.map((t) => (
                 <li key={t.recordId} className="bg-panel2 rounded-lg px-3 py-1.5 text-[12px] flex items-center gap-2">
@@ -211,20 +231,32 @@ function SharedWorkspaceData() {
             </ul>
           )}
         </Panel>
-        <Panel title={`Патчи на ревью (${patches.length})`} actions={<Button variant="ghost" onClick={reload}>↻</Button>}>
+        <Panel title={`Reviewable Patches (${patches.length})`} actions={<Button variant="ghost" onClick={reload}>↻</Button>}>
           {patchDiff ? (
             <div className="flex flex-col gap-2">
-              <pre className="font-mono text-[12px] bg-bg   rounded-lg p-2 max-h-40 overflow-auto whitespace-pre-wrap">{patchDiff.diff}</pre>
-              <Button variant="ghost" onClick={() => setPatchDiff(null)}>← к списку</Button>
+              <pre className="font-mono text-[12px] bg-bg rounded-lg p-2 max-h-48 overflow-auto whitespace-pre-wrap">{patchDiff.diff}</pre>
+              {reviewMsg && <div className="text-[12px] text-ok bg-ok/10 rounded px-2 py-1">{reviewMsg}</div>}
+              <div className="flex flex-col gap-1.5">
+                <Input
+                  placeholder="Review feedback / instructions (optional)..."
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                />
+                <div className="flex gap-2">
+                  <Button variant="ok" onClick={() => void handleReview(patchDiff.id, 'approved')}>Approve Patch ✓</Button>
+                  <Button variant="danger" onClick={() => void handleReview(patchDiff.id, 'rejected')}>Reject ✗</Button>
+                  <Button variant="ghost" onClick={() => setPatchDiff(null)}>Back to list</Button>
+                </div>
+              </div>
             </div>
-          ) : patches.length === 0 ? <Empty icon="❐" title="Нет патчей" hint="Диффы implementation-задач попадают сюда автоматически" /> : (
+          ) : patches.length === 0 ? <Empty icon="❐" title="No patches" hint="Implementation diffs from isolated worktrees arrive here automatically" /> : (
             <ul className="flex flex-col gap-1.5 max-h-56 overflow-y-auto">
               {patches.map((p) => (
                 <li key={String(p['id'])} className="bg-panel2 rounded-lg px-3 py-1.5 text-[12px] flex items-center gap-2">
                   <Badge tone="warn">base {(String(p['baseCommitSha']) || '').slice(0, 7)}</Badge>
                   <span className="flex-1 truncate">{String((p['repoIdentity'] as { name?: string } | undefined)?.name ?? 'repo')}</span>
-                  <span className="text-dim">{Array.isArray(p['manifest']) ? (p['manifest'] as unknown[]).length : 0} файлов</span>
-                  <Button variant="ghost" onClick={() => void window.nexus.sync.patch(String(p['id'])).then((d) => setPatchDiff({ id: String(p['id']), diff: String((d as { patch?: { diff?: string } })?.patch?.diff ?? '') }))}>diff</Button>
+                  <span className="text-dim">{Array.isArray(p['manifest']) ? (p['manifest'] as unknown[]).length : 0} files</span>
+                  <Button variant="ghost" onClick={() => void window.nexus.sync.patch(String(p['id'])).then((d) => setPatchDiff({ id: String(p['id']), diff: String((d as { patch?: { diff?: string } })?.patch?.diff ?? '') }))}>Review Diff</Button>
                 </li>
               ))}
             </ul>
@@ -232,7 +264,7 @@ function SharedWorkspaceData() {
         </Panel>
       </div>
       {reports.length > 0 && (
-        <Panel title={`AI-отчёты (${reports.length})`}>
+        <Panel title={`Shared AI Reports (${reports.length})`}>
           <ul className="flex flex-col gap-1.5">
             {reports.slice(0, 6).map((r) => (
               <li key={r.recordId} className="bg-panel2 rounded-lg px-3 py-1.5 text-[12px]">
