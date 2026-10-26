@@ -510,6 +510,43 @@ export class StudioMcpClient {
     await this.callTool(tool, StudioMcpClient.pathArgs(path))
   }
 
+  /**
+   * Best-effort property snapshot via inspect_instance (STEP 4a): captured
+   * BEFORE structural edits so rollback can restore values. Returns {}
+   * when the bridge has no inspector or the instance does not exist.
+   */
+  async snapshotProperties(path: string): Promise<Record<string, unknown>> {
+    try {
+      const raw = await this.getInstance(path)
+      const text = Array.isArray(raw)
+        ? raw.filter((c) => (c as { type?: string }).type === 'text').map((c) => (c as { text?: string }).text ?? '').join('\n')
+        : ''
+      const parsed = JSON.parse(text) as unknown
+      if (parsed && typeof parsed === 'object') {
+        const o = parsed as Record<string, unknown>
+        if (o['properties'] && typeof o['properties'] === 'object') return o['properties'] as Record<string, unknown>
+        return o
+      }
+      return {}
+    } catch {
+      return {}
+    }
+  }
+
+  /** Restore snapshotted property values (best-effort, one script per path). */
+  async restoreProperties(restores: Array<{ path: string; properties: Record<string, unknown> }>): Promise<void> {
+    for (const restore of restores) {
+      for (const [k, v] of Object.entries(restore.properties)) {
+        if (k === 'Name' || k === 'Parent') continue
+        try {
+          await this.executeLuau(buildSetPropertyLuau(restore.path, k, v), 'Edit')
+        } catch {
+          /* best-effort: snapshot remains for manual restore */
+        }
+      }
+    }
+  }
+
   async rollbackByEditId(editId: string): Promise<void> {
     if (this.canExecuteLuau()) {
       const luau = buildRollbackByEditIdLuau(editId)

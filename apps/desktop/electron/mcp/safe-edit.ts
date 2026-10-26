@@ -43,12 +43,19 @@ export async function prepareEdit(client: StudioMcpClient, dbBundle: DbBundle, p
     if (op.op === 'set_property' || op.op === 'delete_instance') {
       const path = op.op === 'set_property' ? op.target.path : op.target.path
       touched.add(path)
-      // Best-effort property snapshot; scripts carry their full source.
+      // Best-effort property snapshot BEFORE the change (rollback restores
+      // these values); scripts carry their full source.
+      const properties = await client.snapshotProperties(path)
       let source: string | undefined
       if (op.op === 'set_property') {
         source = await client.getScriptSource(path).catch(() => undefined)
       }
-      entries.push({ path, className: op.target.className, source })
+      entries.push({
+        path,
+        className: op.target.className,
+        source,
+        properties: Object.keys(properties).length > 0 ? properties : undefined,
+      })
     }
   }
 
@@ -169,6 +176,17 @@ async function rollbackOps(client: StudioMcpClient, entries: SnapshotRecord['ent
       /* fallback to per-op rollback */
     }
   }
+  // restore snapshotted property values for the ops being rolled back
+  const touchedPaths = new Set(
+    ops.map((op) => (op.op === 'create_instance' ? '' : op.target?.path ?? '')).filter(Boolean),
+  )
+  await client
+    .restoreProperties(
+      entries
+        .filter((e) => touchedPaths.has(e.path) && e.properties && Object.keys(e.properties).length > 0)
+        .map((e) => ({ path: e.path, properties: e.properties! })),
+    )
+    .catch(() => undefined)
   const byPath = new Map(entries.map((e) => [e.path, e]))
   for (const op of ops.slice().reverse()) {
     const path = op.op === 'create_instance' ? `${op.parent.path}.${op.name}` : op.target?.path
@@ -214,6 +232,14 @@ export async function rollbackSnapshot(
       /* fallback */
     }
   }
+  // restore snapshotted property values (best-effort)
+  const propRestores = entries.filter(
+    (e) => e.properties && Object.keys(e.properties).length > 0,
+  )
+  await client
+    .restoreProperties(propRestores.map((e) => ({ path: e.path, properties: e.properties! })))
+    .then(() => (restored += propRestores.length))
+    .catch(() => undefined)
   for (const entry of entries) {
     if (entry.source === undefined) continue
     await client.setScriptSource(entry.path, entry.source)

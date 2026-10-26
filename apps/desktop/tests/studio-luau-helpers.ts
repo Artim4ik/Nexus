@@ -80,8 +80,17 @@ function substituteEnv(text: string, e: Map<string, unknown>): string {
   })
 }
 
-/** Execute the statement shapes emitted by luau-plan.ts. Errors → throw. */
+/** Execute the statement shapes emitted by the client's Luau builders. Errors → throw. */
 function runFakeLuau(dm: DataModel, code: string): string {
+  // rollbackByEditId sweep script: destroy every instance tagged with the editId
+  if (code.includes('local function sweep') && code.includes('targetEditId')) {
+    const m = /local targetEditId = (".*?"|'.*?')/.exec(code)
+    const editId = m ? JSON.parse(m[1]!) : ''
+    for (const [path, inst] of [...dm.instances]) {
+      if (inst.attrs['NexusEditId'] === editId) dm.instances.delete(path)
+    }
+    return ''
+  }
   const env = new Map<string, unknown>()
   const outputs: string[] = []
   const lines = code.split('\n')
@@ -90,16 +99,31 @@ function runFakeLuau(dm: DataModel, code: string): string {
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i]!
     const line = raw.trim()
+    // local function definitions (resolve/sweep) are opaque — semantics are
+    // handled by the call sites and the sweep special-case above
+    if (/^local function \w+\(/.test(raw)) {
+      i++
+      while (i < lines.length && lines[i] !== 'end') i++
+      continue
+    }
+    if (/^return\b/.test(line)) continue
     let m: RegExpExecArray | null
 
+    // local X = resolve('P')  /  local X, Y = resolve('P')  (builder path resolution)
+    if ((m = /^local (\w+)(?:, (\w+))? = resolve\((["'])([\w.]*)\3\)$/.exec(line))) {
+      const inst = resolve(dm, m[4]!) ?? null
+      env.set(m[1]!, inst)
+      if (m[2]) env.set(m[2]!, inst ? null : `Path not found: ${m[4]}`)
+      continue
+    }
     // local X = game.Path
     if ((m = /^local (\w+) = game\.([\w.]+)$/.exec(line))) {
       env.set(m[1]!, resolve(dm, m[2]!) ?? null)
       continue
     }
     // local X = Instance.new('Cls')
-    if ((m = /^local (\w+) = Instance\.new\('(\w+)'\)$/.exec(line))) {
-      const inst: Inst = { path: '(new)', className: m[2]!, name: '', props: {}, attrs: {}, parentPath: null }
+    if ((m = /^local (\w+) = Instance\.new\((['"])(\w+)\2\)$/.exec(line))) {
+      const inst: Inst = { path: '(new)', className: m[3]!, name: '', props: {}, attrs: {}, parentPath: null }
       env.set(m[1]!, inst)
       continue
     }
@@ -114,9 +138,13 @@ function runFakeLuau(dm: DataModel, code: string): string {
       env.set(m[1]!, [])
       continue
     }
-    // if not X then error('…') end
+    // if not X then error('…') end   |   error(err or "fallback")
     if ((m = /^if not (\w+) then error\((.*)\) end$/.exec(line))) {
-      if (!env.get(m[1]!)) throw new Error(parseLuaValue(m[2]!) as string)
+      if (!env.get(m[1]!)) {
+        const argExpr = m[2]!
+        const fallback = /^\w+ or (".*"|'.*')$/.exec(argExpr)
+        throw new Error(fallback ? JSON.parse(fallback[1]!) : (parseLuaValue(argExpr) as string))
+      }
       continue
     }
     // if X then X:Destroy() end
@@ -152,6 +180,20 @@ function runFakeLuau(dm: DataModel, code: string): string {
         inst.path = candidate
         dm.instances.set(candidate, inst)
       }
+      continue
+    }
+    // pcall(function() X["K"] = V end) — per-property fault isolation
+    if ((m = /^pcall\(function\(\) (.+) end\)$/.exec(line))) {
+      execLoopBody(dm, [m[1]!], env)
+      continue
+    }
+    // X["K"] = V (bracket assignment form used by the builders)
+    if ((m = /^(\w+)\["([\w_]+)"\] = (.+)$/.exec(line))) {
+      const inst = env.get(m[1]!) as Inst
+      if (!inst || typeof inst !== 'object' || !('props' in inst)) throw new Error(`fake-luau: assignment to non-instance ${m[1]}`)
+      const value = parseLuaValue(substitute(m[3]!))
+      if (m[2] === 'Name' && typeof value === 'string') inst.name = value
+      else inst.props[m[2]!] = value
       continue
     }
     // X.Prop = value  (instance property; .Name renames the instance)
@@ -276,6 +318,15 @@ function execLoopBody(dm: DataModel, body: string[], env: Map<string, unknown>):
         const inst = target?.[Number(m[5]) - 1] as Inst
         if (inst && inst.path !== '(new)') dm.instances.delete(inst.path)
       }
+      continue
+    }
+    // bracket assignment inside pcall/if bodies (builder form)
+    if ((m = /^(\w+)\["([\w_]+)"\] = (.+)$/.exec(line))) {
+      const inst = env.get(m[1]!) as Inst
+      if (!inst || typeof inst !== 'object' || !('props' in inst)) throw new Error(`fake-luau: assignment to non-instance ${m[1]}`)
+      const value = parseLuaValue(substituteEnv(m[3]!, env))
+      if (m[2] === 'Name' && typeof value === 'string') inst.name = value
+      else inst.props[m[2]!] = value
       continue
     }
     // plain instance-property assignments inside loop/if bodies

@@ -62,6 +62,8 @@ const api: NexusApi = {
     stopAll: () => ipcRenderer.invoke('tasks:stopAll'),
     resume: () => ipcRenderer.invoke('tasks:resume'),
     plan: (input) => ipcRenderer.invoke('tasks:plan', input),
+    search: (query, limit) => ipcRenderer.invoke('tasks:search', query, limit),
+    continue: (query, instruction) => ipcRenderer.invoke('tasks:continue', query, instruction),
   },
 
   hub: {
@@ -218,6 +220,10 @@ const api: NexusApi = {
     },
     listEntries: (opts) => ipcRenderer.invoke('knowledge:listEntries', opts),
     setVerified: (id, verified) => ipcRenderer.invoke('knowledge:setVerified', id, verified),
+    selectSharedFile: (folderId, path, selected) => ipcRenderer.invoke('knowledge:selectSharedFile', folderId, path, selected),
+    listSharedFiles: (folderId) => ipcRenderer.invoke('knowledge:listSharedFiles', folderId),
+    getRemoteGraph: (folderId) => ipcRenderer.invoke('knowledge:getRemoteGraph', folderId),
+    listRemoteGraphs: () => ipcRenderer.invoke('knowledge:listRemoteGraphs'),
     graphify: {
       status: () => ipcRenderer.invoke('graphify:status'),
       install: () => ipcRenderer.invoke('graphify:install'),
@@ -240,8 +246,14 @@ const api: NexusApi = {
     patches: () => ipcRenderer.invoke('sync:patches'),
     patch: (patchId) => ipcRenderer.invoke('sync:patch', patchId),
     reviewPatch: (patchId, verdict, comment) => ipcRenderer.invoke('sync:reviewPatch', patchId, verdict, comment),
+    getPatchReviews: (patchId) => ipcRenderer.invoke('sync:getPatchReviews', patchId),
+    applyPatch: (patchId) => ipcRenderer.invoke('sync:applyPatch', patchId),
     notifications: () => ipcRenderer.invoke('sync:notifications'),
     markRead: (id) => ipcRenderer.invoke('sync:markRead', id),
+    hostHubStart: (port) => ipcRenderer.invoke('hub:host:start', port),
+    hostHubStop: () => ipcRenderer.invoke('hub:host:stop'),
+    hostHubStatus: () => ipcRenderer.invoke('hub:host:status'),
+    hostHubCheck: (url) => ipcRenderer.invoke('hub:host:check', url),
   },
 }
 

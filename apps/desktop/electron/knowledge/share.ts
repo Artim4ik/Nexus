@@ -6,9 +6,13 @@
  *   local             → nothing leaves this machine (and a previous share is withdrawn)
  *   shared-metadata   → project-relative paths, kinds, sizes, revisions, hashes
  *   shared-knowledge  → + symbols, + knowledge entries citing only shared folders
- *   shared-files      → treated as shared-knowledge here; full-file sharing is not implemented
- * Absolute paths and file contents are never sent. Secret/excluded files never enter the index, so never leave.
+ *   shared-files      → explicit per-file selection, full file content in a record (within limit) only for selected files
+ * Absolute paths are never sent. Secret/excluded files never enter the index, so never leave.
  */
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { hostname } from 'node:os'
+import { createHash } from 'node:crypto'
 import { isRemoteFolder, type FolderRow, type KnowledgeEntry, type KnowledgeStore, type SyncPolicy } from './store.js'
 import { containsSecret } from './policy.js'
 
@@ -71,15 +75,96 @@ export class KnowledgeShare {
   }
 
   /** Push this machine's shareable state; idempotent, call after indexing / policy changes / periodically. */
-  publish(workspaceId: string): { folders: number; knowledge: number } {
+  publish(workspaceId: string): { folders: number; knowledge: number; sharedFiles: number; graphSnapshots: number } {
     let folders = 0
     let knowledge = 0
+    let sharedFiles = 0
+    let graphSnapshots = 0
+
     for (const f of this.store.listFolders(workspaceId)) {
       if (isRemoteFolder(f)) continue
       const id = `folder:${f.id}`
-      if (f.sync_policy === 'local') this.put('folder_index', id, null)
-      else { this.put('folder_index', id, this.folderPayload(f), f.project_id); folders++ }
+      if (f.sync_policy === 'local') {
+        this.put('folder_index', id, null)
+        this.put('graph_snapshot', `graph:${f.id}`, null)
+      } else {
+        this.put('folder_index', id, this.folderPayload(f), f.project_id)
+        folders++
+
+        // Graph snapshot publishing (filtered graph.nexus.json, <= 240 KB)
+        const g = this.store.getGraph(workspaceId, f.id)
+        if (g?.graph_path && existsSync(g.graph_path)) {
+          try {
+            const raw = readFileSync(g.graph_path, 'utf8')
+            const parsed = JSON.parse(raw) as { nodes?: unknown[]; links?: unknown[] }
+            const allNodes = parsed.nodes ?? []
+            const allLinks = parsed.links ?? []
+            let nodes = allNodes
+            let links = allLinks
+            if (raw.length > MAX_PAYLOAD) {
+              nodes = allNodes.slice(0, 300)
+              const keep = new Set(nodes.map((n: any) => n.id))
+              links = allLinks.filter((l: any) => keep.has(l.source) && keep.has(l.target))
+            }
+            this.put(
+              'graph_snapshot',
+              `graph:${f.id}`,
+              {
+                folderId: f.id,
+                machineName: hostname(),
+                nodes,
+                edges: links,
+                nodeCount: nodes.length,
+                edgeCount: links.length,
+                builtAt: g.built_at ?? new Date().toISOString(),
+              },
+              f.project_id,
+            )
+            graphSnapshots++
+          } catch {
+            /* unreadable or invalid graph */
+          }
+        } else {
+          this.put('graph_snapshot', `graph:${f.id}`, null)
+        }
+
+        // Shared-files policy: explicit per-file selection, full content in record (<= 200 KB)
+        if (f.sync_policy === 'shared-files') {
+          const selected = this.store.listSelectedSharedFiles(f.id)
+          for (const relPath of selected) {
+            const fullPath = join(f.root_path, relPath)
+            const fileId = `file:${f.id}:${relPath}`
+            try {
+              if (existsSync(fullPath)) {
+                const stat = statSync(fullPath)
+                if (stat.size <= 200 * 1024) {
+                  const content = readFileSync(fullPath, 'utf8')
+                  if (!containsSecret(content)) {
+                    this.put(
+                      'shared_file',
+                      fileId,
+                      {
+                        folderId: f.id,
+                        path: relPath,
+                        content,
+                        size: stat.size,
+                        machineId: f.machine_id,
+                        hash: createHash('sha256').update(content).digest('hex'),
+                      },
+                      f.project_id,
+                    )
+                    sharedFiles++
+                  }
+                }
+              }
+            } catch {
+              /* ignore unreadable files */
+            }
+          }
+        }
+      }
     }
+
     for (const e of this.store.listKnowledge(workspaceId, { limit: 1000 })) {
       if (e.author.startsWith('hub:')) continue // mirrored from a teammate, not ours to publish
       const id = `knowledge:${e.id}`
@@ -89,11 +174,12 @@ export class KnowledgeShare {
         knowledge++
       } else this.put('knowledge_entry', id, null)
     }
-    return { folders, knowledge }
+
+    return { folders, knowledge, sharedFiles, graphSnapshots }
   }
 
   /** Mirror teammates' shared folders and knowledge from the local sync cache (works offline from the last pull). */
-  importRemote(workspaceId: string): { folders: number; knowledge: number } {
+  importRemote(workspaceId: string): { folders: number; knowledge: number; sharedFiles: number; graphSnapshots: number } {
     const remoteFolderIds = new Set<string>()
     // Hub payloads come from another machine: check shape per record so one bad record cannot stop all sharing
     for (const r of this.sync.cachedRecords('folder_index')) {
@@ -106,6 +192,7 @@ export class KnowledgeShare {
       try { this.store.upsertRemoteFolder(workspaceId, p) } catch { /* malformed file entries: skip this record */ }
     }
     for (const f of this.store.listFolders(workspaceId)) if (isRemoteFolder(f) && !remoteFolderIds.has(f.id)) this.store.removeRemoteFolder(workspaceId, f.id)
+
     let knowledge = 0
     const live = new Set<string>()
     for (const r of this.sync.cachedRecords('knowledge_entry')) {
@@ -122,6 +209,33 @@ export class KnowledgeShare {
     for (const e of this.store.listKnowledge(workspaceId, { limit: 5000 })) {
       if (e.author.startsWith('hub:') && !live.has(e.id)) this.store.deleteKnowledge(workspaceId, e.id)
     }
-    return { folders: remoteFolderIds.size, knowledge }
+
+    // Mirror shared files
+    let sharedFiles = 0
+    for (const r of this.sync.cachedRecords('shared_file')) {
+      const p = r.payload as { folderId?: string; path?: string; content?: string }
+      if (typeof p?.folderId === 'string' && typeof p?.path === 'string' && typeof p?.content === 'string') {
+        this.store.putRemoteFileContent(p.folderId, p.path, p.content)
+        sharedFiles++
+      }
+    }
+
+    // Mirror graph snapshots
+    let graphSnapshots = 0
+    for (const r of this.sync.cachedRecords('graph_snapshot')) {
+      const p = r.payload as { folderId?: string; machineName?: string; nodes?: unknown[]; edges?: unknown[] }
+      if (typeof p?.folderId === 'string' && Array.isArray(p?.nodes) && Array.isArray(p?.edges)) {
+        this.store.putRemoteGraphSnapshot({
+          folderId: p.folderId,
+          workspaceId,
+          machineName: p.machineName ?? 'teammate',
+          nodes: p.nodes,
+          edges: p.edges,
+        })
+        graphSnapshots++
+      }
+    }
+
+    return { folders: remoteFolderIds.size, knowledge, sharedFiles, graphSnapshots }
   }
 }

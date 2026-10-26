@@ -103,6 +103,23 @@ const MIGRATIONS = [
    ALTER TABLE knowledge ADD COLUMN agent_role TEXT;
    ALTER TABLE knowledge ADD COLUMN content_hash TEXT;
    CREATE INDEX idx_knowledge_hash ON knowledge(workspace_id, content_hash);`,
+  `CREATE TABLE IF NOT EXISTS shared_files (
+     folder_id TEXT NOT NULL,
+     rel_path TEXT NOT NULL,
+     selected INTEGER NOT NULL DEFAULT 1,
+     content TEXT,
+     PRIMARY KEY (folder_id, rel_path)
+   );
+   CREATE TABLE IF NOT EXISTS remote_graph_snapshots (
+     folder_id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL,
+     machine_name TEXT NOT NULL,
+     nodes_json TEXT NOT NULL,
+     edges_json TEXT NOT NULL,
+     node_count INTEGER NOT NULL,
+     edge_count INTEGER NOT NULL,
+     received_at TEXT NOT NULL
+   );`,
 ]
 
 export interface GraphRow {
@@ -177,6 +194,23 @@ CREATE TABLE IF NOT EXISTS tool_log (
   tool TEXT NOT NULL,
   ok INTEGER NOT NULL,
   ms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shared_files (
+  folder_id TEXT NOT NULL,
+  rel_path TEXT NOT NULL,
+  selected INTEGER NOT NULL DEFAULT 1,
+  content TEXT,
+  PRIMARY KEY (folder_id, rel_path)
+);
+CREATE TABLE IF NOT EXISTS remote_graph_snapshots (
+  folder_id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  machine_name TEXT NOT NULL,
+  nodes_json TEXT NOT NULL,
+  edges_json TEXT NOT NULL,
+  node_count INTEGER NOT NULL,
+  edge_count INTEGER NOT NULL,
+  received_at TEXT NOT NULL
 );
 `
 
@@ -493,5 +527,99 @@ export class KnowledgeStore {
   logTool(workspaceId: string, tool: string, ok: boolean, ms: number): void {
     // Tool name + timing only: arguments may contain private paths/content.
     this.raw.prepare(`INSERT INTO tool_log (ts, workspace_id, tool, ok, ms) VALUES (?, ?, ?, ?, ?)`).run(new Date().toISOString(), workspaceId, tool, ok ? 1 : 0, ms)
+  }
+
+  // ── shared-files per-file selection & mirrored content ────────────────────
+  selectSharedFile(folderId: string, relPath: string, selected = true): void {
+    if (selected) {
+      this.raw.prepare(`INSERT OR REPLACE INTO shared_files (folder_id, rel_path, selected) VALUES (?, ?, 1)`).run(folderId, relPath)
+    } else {
+      this.raw.prepare(`DELETE FROM shared_files WHERE folder_id = ? AND rel_path = ?`).run(folderId, relPath)
+    }
+  }
+
+  isSharedFile(folderId: string, relPath: string): boolean {
+    const row = this.raw.prepare(`SELECT selected FROM shared_files WHERE folder_id = ? AND rel_path = ?`).get(folderId, relPath) as { selected: number } | undefined
+    return !!row?.selected
+  }
+
+  listSelectedSharedFiles(folderId: string): string[] {
+    const rows = this.raw.prepare(`SELECT rel_path FROM shared_files WHERE folder_id = ? AND selected = 1`).all(folderId) as Array<{ rel_path: string }>
+    return rows.map((r) => r.rel_path)
+  }
+
+  putRemoteFileContent(folderId: string, relPath: string, content: string): void {
+    this.raw.prepare(
+      `INSERT OR REPLACE INTO shared_files (folder_id, rel_path, selected, content) VALUES (?, ?, 1, ?)`,
+    ).run(folderId, relPath, content)
+  }
+
+  getRemoteFileContent(folderId: string, relPath: string): string | null {
+    const row = this.raw.prepare(`SELECT content FROM shared_files WHERE folder_id = ? AND rel_path = ?`).get(folderId, relPath) as { content: string | null } | undefined
+    return row?.content ?? null
+  }
+
+  // ── remote graph snapshots from teammates ─────────────────────────────────
+  putRemoteGraphSnapshot(snapshot: {
+    folderId: string
+    workspaceId: string
+    machineName: string
+    nodes: unknown[]
+    edges: unknown[]
+  }): void {
+    this.raw.prepare(
+      `INSERT OR REPLACE INTO remote_graph_snapshots (folder_id, workspace_id, machine_name, nodes_json, edges_json, node_count, edge_count, received_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      snapshot.folderId,
+      snapshot.workspaceId,
+      snapshot.machineName,
+      JSON.stringify(snapshot.nodes),
+      JSON.stringify(snapshot.edges),
+      snapshot.nodes.length,
+      snapshot.edges.length,
+      new Date().toISOString(),
+    )
+  }
+
+  getRemoteGraphSnapshot(folderId: string): {
+    machineName: string
+    nodes: unknown[]
+    edges: unknown[]
+    nodeCount: number
+    edgeCount: number
+    receivedAt: string
+  } | null {
+    const row = this.raw.prepare(
+      `SELECT * FROM remote_graph_snapshots WHERE folder_id = ?`,
+    ).get(folderId) as { machine_name: string; nodes_json: string; edges_json: string; node_count: number; edge_count: number; received_at: string } | undefined
+    if (!row) return null
+    return {
+      machineName: row.machine_name,
+      nodes: JSON.parse(row.nodes_json),
+      edges: JSON.parse(row.edges_json),
+      nodeCount: row.node_count,
+      edgeCount: row.edge_count,
+      receivedAt: row.received_at,
+    }
+  }
+
+  listRemoteGraphSnapshots(workspaceId: string): Array<{
+    folderId: string
+    machineName: string
+    nodeCount: number
+    edgeCount: number
+    receivedAt: string
+  }> {
+    const rows = this.raw.prepare(
+      `SELECT folder_id, machine_name, node_count, edge_count, received_at FROM remote_graph_snapshots WHERE workspace_id = ? ORDER BY received_at DESC`,
+    ).all(workspaceId) as Array<{ folder_id: string; machine_name: string; node_count: number; edge_count: number; received_at: string }>
+    return rows.map((r) => ({
+      folderId: r.folder_id,
+      machineName: r.machine_name,
+      nodeCount: r.node_count,
+      edgeCount: r.edge_count,
+      receivedAt: r.received_at,
+    }))
   }
 }

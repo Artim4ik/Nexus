@@ -219,6 +219,8 @@ export interface NexusApi {
     resume(): Promise<void>
     /** orchestrator agent: decompose a request into a pending task DAG (review, then tick) */
     plan(input: { request: string; projectRoot: string; projectId?: string }): Promise<{ tasks: TaskRecord[]; raw: string }>
+    search(query: string, limit?: number): Promise<TaskRecord[]>
+    continue(query: string, instruction?: string): Promise<{ task: TaskRecord; resumedFromId: string; priorSessionId: string | null }>
   }
 
   /* hub */
@@ -359,8 +361,14 @@ export interface NexusApi {
     patches(): Promise<Array<Record<string, unknown>>>
     patch(patchId: string): Promise<Record<string, unknown> | null>
     reviewPatch(patchId: string, verdict: 'approved' | 'rejected', comment?: string): Promise<{ ok: boolean }>
+    getPatchReviews(patchId: string): Promise<Array<{ verdict: 'approved' | 'rejected'; comment: string; reviewer: string; ts: string }>>
+    applyPatch(patchId: string): Promise<{ ok: boolean; error?: string }>
     notifications(): Promise<TeamNotification[]>
     markRead(id: string): Promise<TeamNotification[]>
+    hostHubStart(port?: number): Promise<{ running: boolean; restUrl?: string; collabUrl?: string; tailscaleIp?: string | null; lanIp?: string; error?: string }>
+    hostHubStop(): Promise<{ ok: boolean }>
+    hostHubStatus(): Promise<{ running: boolean; restUrl?: string; collabUrl?: string; tailscaleIp?: string | null; lanIp?: string }>
+    hostHubCheck(url: string): Promise<{ ok: boolean; latencyMs: number; error?: string }>
   }
 }
 

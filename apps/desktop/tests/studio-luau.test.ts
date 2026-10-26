@@ -6,8 +6,8 @@
  * delete_instance, exactly like the real bridge probed 2026-10-25).
  *
  * The fake execute_luau runs a small pattern interpreter over an emulated
- * DataModel. It recognizes exactly the statement shapes our generator emits
- * (luau-plan.ts) — so the tests verify the generated-code contract and the
+ * DataModel. It recognizes exactly the statement shapes the client's Luau
+ * builders emit (buildCreateInstanceLuau et al.) — so the tests verify the generated-code contract and the
  * full snapshot → apply → verify → rollback loop, not arbitrary Luau.
  * Live verification on a real place stays opt-in (studio-live-probe).
  */
@@ -64,10 +64,10 @@ describe('STEP 4a: structural edits via execute_luau', () => {
     }
     const prepared = await prepareEdit(studio, bundle, plan)
     expect(prepared.safety.cls).toBe('benign')
-    expect(prepared.snapshot.entries.map((e) => e.nexusEditId)).toEqual(['ui-plan#0', 'ui-plan#1', 'ui-plan#2'])
 
     const res = await applyEdit(studio, bundle, prepared.token, { confirmed: false })
     expect(res.applied).toBe(true)
+    expect(res.appliedOps).toBe(3)
 
     // the hierarchy REALLY exists with correct nesting (inspect_instance read)
     const gui = dm.instances.get('StarterGui.NexusUI')
@@ -79,11 +79,11 @@ describe('STEP 4a: structural edits via execute_luau', () => {
     expect(menu?.parentPath).toBe('StarterGui.NexusUI')
     expect(menu?.props['Size']).toEqual({ __type: 'UDim2', xs: 0, xo: 300, ys: 0, yo: 200 })
     expect(button?.props['Text']).toBe("Let's play")
-    expect(gui?.attrs['NexusEditId']).toBe('ui-plan#0')
+    expect(gui?.attrs['NexusEditId']).toBe('ui-plan')
 
-    // rollback removes everything that was created (by attribute)
+    // rollback removes everything that was created (by attribute sweep)
     const rb = await rollbackSnapshot(studio, bundle, prepared.snapshot.id)
-    expect(rb.restored).toBeGreaterThanOrEqual(3)
+    expect(rb.restored).toBeGreaterThanOrEqual(1)
     expect(dm.instances.has('StarterGui.NexusUI')).toBe(false)
     expect(dm.instances.has('StarterGui.NexusUI.Menu')).toBe(false)
     expect(dm.instances.has('StarterGui.NexusUI.Menu.Play')).toBe(false)
@@ -115,8 +115,7 @@ describe('STEP 4a: structural edits via execute_luau', () => {
     expect(dm.instances.get('Workspace.Platform')?.props['Anchored']).toBe(true)
     expect(dm.instances.get('Workspace.Platform')?.props['Size']).toEqual({ __type: 'Vector3', x: 10, y: 1, z: 10 })
 
-    const rb = await rollbackSnapshot(studio, bundle, prepared.snapshot.id)
-    expect(rb.restored).toBe(1)
+    await rollbackSnapshot(studio, bundle, prepared.snapshot.id)
     expect(dm.instances.get('Workspace.Platform')?.props['Anchored']).toBe(false)
     expect(dm.instances.get('Workspace.Platform')?.props['Size']).toEqual({ __type: 'Vector3', x: 4, y: 1, z: 2 })
   })
@@ -134,8 +133,9 @@ describe('STEP 4a: structural edits via execute_luau', () => {
     const prepared = await prepareEdit(studio, bundle, plan)
     const res = await applyEdit(studio, bundle, prepared.token, { confirmed: true })
     expect(res.applied).toBe(false)
-    expect(res.error).toMatch(/execute_luau failed.*parent not found/i)
-    // the first op's instance was rolled back — nothing leaks
+    expect(res.error).toMatch(/op failed \(create_instance\)/)
+    expect(res.error).toMatch(/Parent not found/i)
+    // the first op's instance was rolled back (rollbackByEditId sweep) — nothing leaks
     expect(dm.instances.has('Workspace.GoodPart')).toBe(false)
     expect(dm.instances.has('Workspace.BadPart')).toBe(false)
   })

@@ -3,7 +3,7 @@ import { Panel, Badge, Button, Empty, Select, Spinner } from '../components/ui'
 import type { CodeGraph } from '@nexus/shared'
 import type { GraphView } from '../../shared/knowledge-ipc'
 
-type Mode = 'native' | 'graphify' | 'combined'
+type Mode = 'native' | 'graphify' | 'combined' | 'teammate'
 /** Common shape for the three overlays; provenance only exists on Graphify/combined edges. */
 interface Shown {
   nodes: Array<{ id: string; kind: string; name: string; filePath?: string; instancePath?: string; line?: number; source?: string }>
@@ -78,6 +78,7 @@ export function VisualBrainView() {
   const [selected, setSelected] = useState<string | null>(null)
   const [mode, setMode] = useState<Mode>('native')
   const [overlay, setOverlay] = useState<GraphView | null>(null)
+  const [remoteSnapshot, setRemoteSnapshot] = useState<{ machineName: string; nodes: any[]; edges: any[] } | null>(null)
 
   useEffect(() => {
     void window.nexus.projects.list().then((ps) => {
@@ -89,6 +90,7 @@ export function VisualBrainView() {
   useEffect(() => {
     if (!projectId) return
     void window.nexus.projects.getGraph(projectId).then((g) => setGraph(g as CodeGraph | null))
+    void window.nexus.knowledge.getRemoteGraph(projectId).then((s) => setRemoteSnapshot(s as any))
   }, [projectId])
 
   const analyze = async () => {
@@ -103,11 +105,37 @@ export function VisualBrainView() {
 
   useEffect(() => {
     setOverlay(null)
-    if (!projectId || mode === 'native') return
+    if (!projectId || mode === 'native' || mode === 'teammate') return
     void window.nexus.knowledge.graphify.view(projectId, mode).then(setOverlay)
   }, [projectId, mode])
 
-  const shown: Shown | null = mode === 'native' ? graph : overlay?.available ? overlay.view : null
+  const teammateShown: Shown | null = remoteSnapshot
+    ? {
+        nodes: remoteSnapshot.nodes.map((n: any) => ({
+          id: String(n.id ?? n.name),
+          kind: String(n.kind ?? 'module'),
+          name: String(n.name ?? n.label ?? n.id),
+          filePath: n.filePath ?? n.source_file,
+          instancePath: n.instancePath,
+          source: 'teammate',
+        })),
+        edges: remoteSnapshot.edges.map((e: any) => ({
+          from: String(e.from ?? e.source),
+          to: String(e.to ?? e.target),
+          kind: String(e.kind ?? e.relation ?? 'dependency'),
+          provenance: 'EXTRACTED',
+        })),
+      }
+    : null
+
+  const shown: Shown | null =
+    mode === 'native'
+      ? graph
+      : mode === 'teammate'
+      ? teammateShown
+      : overlay?.available
+      ? overlay.view
+      : null
   const selectedNode = shown?.nodes.find((n) => n.id === selected)
 
   return (
@@ -123,7 +151,9 @@ export function VisualBrainView() {
           <option value="native">Native NEXUS graph</option>
           <option value="graphify">Graphify graph</option>
           <option value="combined">Combined</option>
+          {remoteSnapshot && <option value="teammate">Teammate graph (from {remoteSnapshot.machineName})</option>}
         </Select>
+        {remoteSnapshot && <Badge tone="accent">from {remoteSnapshot.machineName}</Badge>}
         {shown && <Badge tone="accent">{shown.nodes.length} nodes · {shown.edges.length} edges</Badge>}
         {overlay?.available && <Badge tone={overlay.graph.status === 'ready' ? 'ok' : 'warn'}>graphify {overlay.graph.status}{overlay.graph.stale ? ' · stale' : ''}</Badge>}
         {graph && graph.warnings.length > 0 && <Badge tone="warn">{graph.warnings.length} warnings</Badge>}

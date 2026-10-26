@@ -646,6 +646,44 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     return ok({ taskId, rejected: true, status: 'rejected' })
   }))
 
+  server.registerTool('nexus_search_tasks', {
+    title: 'Search past orchestrator tasks',
+    description: 'Search past orchestrator tasks by keywords, objective or title (e.g. "continue the tutorial drop investigation").',
+    inputSchema: {
+      query: z.string().describe('Search terms or natural language continuation request.'),
+      limit: z.number().int().min(1).max(50).default(10).optional(),
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_search_tasks', async ({ query, limit }: { query: string; limit?: number }) => {
+    const orch = getOrch()
+    if (!orch) return fail('Orchestrator engine is not running.')
+    const matches = await orch.searchTasks(query, limit ?? 10)
+    return ok({ count: matches.length, tasks: matches })
+  }))
+
+  server.registerTool('nexus_continue_task', {
+    title: 'Continue past orchestrator task investigation',
+    description: 'Find a previous task matching the query and resume its investigation, preserving CLI session continuity and passing forward the checkpoint context.',
+    inputSchema: {
+      query: z.string().describe('Task query or phrase (e.g. "continue the tutorial step 4 drop investigation").'),
+      instruction: z.string().optional().describe('Additional instructions or follow-up focus for the resumed session.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, tool('nexus_continue_task', async ({ query, instruction }: { query: string; instruction?: string }) => {
+    const orch = getOrch()
+    if (!orch) return fail('Orchestrator engine is not running.')
+    try {
+      const result = await orch.continueInvestigation(query, instruction)
+      return ok({
+        resumedFromId: result.resumedFromId,
+        priorSessionId: result.priorSessionId,
+        task: result.task,
+      })
+    } catch (e) {
+      return fail(String((e as Error).message ?? e))
+    }
+  }))
+
   /* ---------------- Roblox Studio Safe-Edit & Bridge ---------------- */
 
   server.registerTool('nexus_studio_status', {

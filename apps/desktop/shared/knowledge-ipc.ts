@@ -139,6 +139,10 @@ export interface KnowledgeApi {
   search(query: string, limit?: number): Promise<KnowledgeHit[]>
   readSource(folderId: string, path: string): Promise<{ path: string; revision: number; hash: string; content: string }>
   saveEntry(input: { title: string; body: string; verified?: boolean; kind?: KnowledgeKind }): Promise<string>
+  selectSharedFile(folderId: string, path: string, selected?: boolean): Promise<{ ok: boolean }>
+  listSharedFiles(folderId: string): Promise<string[]>
+  getRemoteGraph(folderId: string): Promise<{ machineName: string; nodes: ViewNode[]; edges: ViewEdge[]; nodeCount: number; edgeCount: number; receivedAt: string } | null>
+  listRemoteGraphs(): Promise<Array<{ folderId: string; machineName: string; nodeCount: number; edgeCount: number; receivedAt: string }>>
   mcpHealth(): Promise<McpHealth>
   mcpReconnect(): Promise<McpHealth>
   onProgress(handler: (p: IndexProgress) => void): () => void

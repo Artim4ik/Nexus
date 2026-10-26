@@ -217,6 +217,110 @@ export class Orchestrator extends EventEmitter {
     }
   }
 
+  /**
+   * Search through past tasks by keyword or query (e.g. "continue the tutorial drop investigation").
+   * Prioritizes tasks with active/saved CLI sessions and matches on title, prompt, or role.
+   */
+  async searchTasks(query: string, limit = 10): Promise<TaskRecord[]> {
+    const all = await this.listTasks()
+    const q = query.toLowerCase().trim()
+    const stripped = q
+      .replace(/^(continue|resume)\s+(the\s+)?/i, '')
+      .replace(/\s+investigation$/i, '')
+      .trim()
+    const terms = (stripped || q).split(/\s+/).filter((t) => t.length > 1)
+
+    if (terms.length === 0) return all.slice(0, limit)
+
+    const scored = all.map((t) => {
+      let score = 0
+      const titleLower = t.title.toLowerCase()
+      const promptLower = t.prompt.toLowerCase()
+      const roleLower = t.role.toLowerCase()
+
+      if (titleLower.includes(stripped)) score += 100
+      if (promptLower.includes(stripped)) score += 50
+      if (t.id === query.trim()) score += 200
+
+      for (const term of terms) {
+        if (titleLower.includes(term)) score += 25
+        if (promptLower.includes(term)) score += 15
+        if (roleLower.includes(term)) score += 10
+      }
+      if (t.sessionId) score += 10 // prefer tasks with saved sessions
+
+      return { task: t, score }
+    })
+
+    return scored
+      .filter((s) => s.score > 0)
+      .sort((a, b) => b.score - a.score || b.task.createdAt.localeCompare(a.task.createdAt))
+      .slice(0, limit)
+      .map((s) => s.task)
+  }
+
+  /**
+   * Finds a past task matching the query and continues its investigation,
+   * reusing the persisted CLI session and passing forward the checkpoint context.
+   */
+  async continueInvestigation(
+    query: string,
+    instruction?: string,
+  ): Promise<{ task: TaskRecord; resumedFromId: string; priorSessionId: string | null }> {
+    const matches = await this.searchTasks(query, 5)
+    if (matches.length === 0) {
+      throw new Error(`No past tasks found matching "${query}"`)
+    }
+    const target = matches[0]!
+
+    // If the target task failed or is waiting/ready, retry directly to preserve worktree & state
+    if (['failed', 'ready', 'awaiting_approval'].includes(target.status)) {
+      await this.retry(target.id)
+      await this.patchTask(target.id, { status: 'ready', errorText: null })
+      const updated = (await this.getTask(target.id))!
+      return { task: updated, resumedFromId: target.id, priorSessionId: target.sessionId ?? null }
+    }
+
+    // If target task was done or running, spawn a continuation task linking to it
+    const continuationPrompt = instruction
+      ? `${instruction}\n\nContinuing prior investigation for "${target.title}".`
+      : `Continue the previous investigation for "${target.title}". Prior objective: ${target.prompt}`
+
+    const continuationTask = await this.createTask({
+      title: `Continue: ${target.title}`,
+      role: target.role,
+      prompt: continuationPrompt,
+      cwd: target.cwd,
+      dependsOn: [target.id],
+      acceptanceCriteria: target.acceptanceCriteria,
+    })
+
+    if (target.sessionId) {
+      await this.patchTask(continuationTask.id, {
+        sessionId: target.sessionId,
+        worktree: target.worktree ?? null,
+        status: 'ready',
+      })
+    } else {
+      await this.patchTask(continuationTask.id, {
+        status: 'ready',
+      })
+    }
+
+    await this.addEvent(
+      continuationTask.id,
+      'status',
+      `created continuation of task ${target.id} (resuming session ${target.sessionId ?? 'new'})`,
+    )
+    await this.tick()
+
+    return {
+      task: (await this.getTask(continuationTask.id))!,
+      resumedFromId: target.id,
+      priorSessionId: target.sessionId ?? null,
+    }
+  }
+
   async taskEventLog(taskId: string): Promise<Array<{ id: string; taskId: string; ts: number; kind: string; text: string }>> {
     if (!this.isDbOpen()) return []
     try {
@@ -490,11 +594,11 @@ export class Orchestrator extends EventEmitter {
       await this.addEvent(task.id, 'note', `handoff injected from ${depRecords.length} dependency result(s) (${handoff.length} chars)`)
     }
 
-    // Session resume: continue the previous CLI conversation on retry
+    // Session resume: continue the previous CLI conversation on retry or continuation
     let taskPrompt = task.prompt
-    if (task.sessionId && task.attempt > 0) {
+    if (task.sessionId) {
       const checkpoint = await this.buildResumeCheckpoint(task)
-      if (checkpoint) taskPrompt += `\n\n--- RESUME CHECKPOINT (attempt ${task.attempt + 1}; prior session ${task.sessionId}) ---\n${checkpoint}`
+      if (checkpoint) taskPrompt += `\n\n--- RESUME CHECKPOINT (attempt ${task.attempt + 1}; session ${task.sessionId}) ---\n${checkpoint}`
       await this.addEvent(task.id, 'status', `resuming agent session ${task.sessionId} (attempt ${task.attempt + 1})`)
     }
 
@@ -549,6 +653,16 @@ export class Orchestrator extends EventEmitter {
       parts.push(`Last agent message (truncated):\n${lastAssistant.text.slice(0, 1200)}`)
     }
     if (task.errorText) parts.push(`Previous dispatch ended with: ${task.errorText.slice(0, 300)}`)
+
+    // If this is a continuation of prior tasks, include parent dependency results
+    if (parts.length === 0 && task.dependsOn.length > 0) {
+      for (const depId of task.dependsOn) {
+        const dep = await this.getTask(depId)
+        if (dep?.resultText) {
+          parts.push(`Prior task "${dep.title}" result:\n${dep.resultText.slice(0, 1200)}`)
+        }
+      }
+    }
     return parts.join('\n\n')
   }
 

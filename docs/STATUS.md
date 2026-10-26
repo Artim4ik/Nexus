@@ -261,9 +261,44 @@ Still open: live Codex MCP conversation (account limit), PDF text extraction, sh
 - **Verification**:
   - `tests/studio-building.test.ts`: **10/10 tests passing**, verifying template generation, safe-edit apply/rollback, place confirmation, playtest execution, and MCP tool surface.
 
-### 9. Aggregate Test & Typecheck Evidence
+### 9. STEP 5: Shared Memory for Two (Multiplayer Dev & Brain Synchronization) (2026-10-26)
+- **Agent CLI Session Resume & Continuation (`engine.ts`, `nexus-server.ts`, `CommandCenter.tsx`)**:
+  - `searchTasks(query, limit)`: parses natural language continuation requests ("continue the tutorial step 4 drop investigation"), scoring candidates by title, prompt keywords, role, and existing active CLI sessions.
+  - `continueInvestigation(query, instruction)`: locates prior task, retries directly if failed/awaiting, or creates a continuation task with `dependsOn: [target.id]`, inherits `sessionId`, and injects prior output checkpoint.
+  - Exposed 2 new NEXUS MCP tools in `apps/desktop/electron/mcp/nexus-server.ts`:
+    - `nexus_search_tasks`: search past tasks by natural language query.
+    - `nexus_continue_task`: resume or spawn continuation with session reuse.
+  - IPC handlers `tasks:search` and `tasks:continue`.
+  - UI: search bar and "Continue Session ↳" buttons in `CommandCenter.tsx`.
+- **Graphify Snapshots Publishing & Mirroring (`store.ts`, `share.ts`, `VisualBrain.tsx`)**:
+  - `KnowledgeStore`: Added DB migration with `remote_graph_snapshots` table and CRUD methods (`putRemoteGraphSnapshot`, `getRemoteGraphSnapshot`, `listRemoteGraphSnapshots`).
+  - `KnowledgeShare`:
+    - `publish`: reads `graph.nexus.json` (degree-sliced if > 240 KB to stay within Hub payload limits), attaches `machineName: hostname()`, and publishes `graph_snapshot` Hub records.
+    - `importRemote`: mirrors `graph_snapshot` Hub records into `remote_graph_snapshots`.
+  - `VisualBrain.tsx`: Teammate view mode toggle with `<Badge tone="accent">from {remoteSnapshot.machineName}</Badge>`.
+- **Shared-Files Policy with Explicit File Selection (`store.ts`, `share.ts`, `knowledge-service.ts`)**:
+  - `KnowledgeStore`: Added `shared_files` table (`folder_id`, `rel_path`, `selected`, `content`) and management methods (`selectSharedFile`, `isSharedFile`, `listSelectedSharedFiles`, `putRemoteFileContent`, `getRemoteFileContent`).
+  - `KnowledgeShare`:
+    - `publish`: for folders with `sync_policy === 'shared-files'`, reads full content of explicitly selected files ($\le 200$ KB), checks `!containsSecret(content)`, and publishes `shared_file` records to Hub.
+    - `importRemote`: mirrors file content into local store via `putRemoteFileContent`.
+  - `knowledge-service.ts`: `knowledge:readSource` returns mirrored content for remote folders instead of failing with "lives on other machine".
+- **Teammate Patch Review & Apply Guard (`main/index.ts`, `Team.tsx`)**:
+  - `sync:getPatchReviews(patchId)` returns review records (`approved`/`rejected`, reviewer, comment).
+  - `sync:applyPatch(patchId)` strictly enforces that a patch has an `approved` review from teammate; unapproved patches are refused. If approved, applies diff via `git apply`.
+  - `Team.tsx`: shows review history and enables green "Apply Patch to Repository 🚀" button when approved.
+- **Host Hub Wizard with Embedded PostgreSQL & Tailscale IP (`host-hub.ts`, `Team.tsx`)**:
+  - `apps/desktop/electron/main/host-hub.ts`:
+    - `detectHostAddresses`: discovers Tailscale IPv4 (`100.64.0.0/10`), LAN IPv4, and loopback.
+    - `startHostHub`: boots embedded PostgreSQL and Fastify Hub (`apps/hub/tests/embedded-harness.ts`) on host machine.
+    - `stopHostHub`: shuts down embedded services gracefully.
+    - `checkHubConnectivity(url)`: tests `/health` ping and measures round-trip latency in ms.
+  - `Team.tsx`: Added `MultiplayerHostWizard` card with start/stop button, Tailscale IP display, "Copy Connection Package for Teammate 📋", and connectivity check.
+- **Verification**:
+  - `tests/shared-memory.test.ts`: **7/7 tests passing**, verifying task search, continuation, graph snapshots, shared-files explicit mirroring, host address detection, and hub latency checks.
+
+### 10. Aggregate Test & Typecheck Evidence
 - `pnpm -r typecheck`: **0 errors across all 4 packages**.
-- Core unit & integration suites: **117 passing tests**, 0 failed (`studio-building` 10, `viral-video` 17, `roblox-analytics` 14, `flokzy-client` 23, `video` 8, `video-nl` 25, `autodirector` 5, `orchestrator` 2, `studio-mcp` 6, `nexus-mcp-full` 7).
+- Core unit & integration suites: **124 passing tests**, 0 failed (`shared-memory` 7, `studio-building` 10, `viral-video` 17, `roblox-analytics` 14, `flokzy-client` 23, `video` 8, `video-nl` 25, `autodirector` 5, `orchestrator` 2, `studio-mcp` 6, `nexus-mcp-full` 7).
 - Clean working tree and build verification.
 
 ---

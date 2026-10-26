@@ -364,15 +364,36 @@ export class KnowledgeService {
     ipcMain.handle('knowledge:status', () => ({ workspaceId: ws(), ...this.store.status(ws()) }))
     ipcMain.handle('knowledge:search', (_e, query: string, limit = 30) => this.store.search(ws(), query, limit))
     ipcMain.handle('knowledge:readSource', async (_e, folderId: string, relPath: string) => {
-      const folder = localFolder(folderId)
-      const rec = this.store.getFile(folderId, relPath)
+      const folder = need(this.store.getFolder(ws(), folderId), 'Folder')
+      if (isRemoteFolder(folder)) {
+        const content = this.store.getRemoteFileContent(folderId, relPath)
+        if (content !== null) {
+          const rec = this.store.getFile(folderId, relPath)
+          return {
+            path: relPath,
+            revision: rec?.revision ?? 1,
+            hash: rec?.hash ?? '',
+            content: content.length > 400_000 ? content.slice(0, 400_000) : content,
+          }
+        }
+        throw new Error(`${relPath} lives on teammate machine (${folder.machine_id}) and is not in shared-files selection`)
+      }
       const abs = resolveInsideRoot(folder.root_path, relPath)
+      const rec = this.store.getFile(folderId, relPath)
       if (!rec || !abs || rec.status !== 'indexed') throw new Error(`${relPath} is not readable (excluded, secret or not indexed)`)
       const { readFile } = await import('node:fs/promises')
       const text = await readFile(abs, 'utf8').catch(() => null)
       if (text === null) throw new Error(`${relPath} is unavailable on this machine`)
       return { path: relPath, revision: rec.revision, hash: rec.hash, content: text.length > 400_000 ? text.slice(0, 400_000) : text }
     })
+    ipcMain.handle('knowledge:selectSharedFile', (_e, folderId: string, relPath: string, selected = true) => {
+      localFolder(folderId)
+      this.store.selectSharedFile(folderId, relPath, selected)
+      return { ok: true }
+    })
+    ipcMain.handle('knowledge:listSharedFiles', (_e, folderId: string) => this.store.listSelectedSharedFiles(folderId))
+    ipcMain.handle('knowledge:getRemoteGraph', (_e, folderId: string) => this.store.getRemoteGraphSnapshot(folderId))
+    ipcMain.handle('knowledge:listRemoteGraphs', () => this.store.listRemoteGraphSnapshots(ws()))
     ipcMain.handle('knowledge:saveEntry', (_e, input: { title: string; body: string; verified?: boolean; kind?: KnowledgeKind }) => {
       if (input.kind && !KNOWLEDGE_KINDS.includes(input.kind)) throw new Error('unknown kind')
       // entries created by a person in the UI may be marked verified; agent entries never are (see MCP tools)

@@ -36,6 +36,7 @@ import { syncFlokzyToSecondBrain } from '../flokzy/sync.js'
 import { RobloxOAuthManager } from '../roblox/oauth.js'
 import { RobloxOpenCloudClient } from '../roblox/open-cloud.js'
 import { AnomalyDetector } from '../roblox/anomaly-detector.js'
+import { startHostHub, stopHostHub, getHostHubStatus, checkHubConnectivity } from './host-hub.js'
 import type { NexusApi, FlokzyStatus } from '../../shared/ipc.js'
 import type { AgentEvent, EditPlan, EditOp, UiElementTree, VideoProject, CodeGraph, TaskRecord, SubagentRole, MetricQueryRequest } from '@nexus/shared'
 import { analyzeProject } from '@nexus/luau-analyzer'
@@ -263,6 +264,10 @@ function registerIpc(): void {
   })
   ipcMain.handle('tasks:plan', (_e, input: { request: string; projectRoot: string; projectId?: string }) =>
     orchestrator.planFromRequest(input),
+  )
+  ipcMain.handle('tasks:search', (_e, query: string, limit?: number) => orchestrator.searchTasks(query, limit))
+  ipcMain.handle('tasks:continue', (_e, query: string, instruction?: string) =>
+    orchestrator.continueInvestigation(query, instruction),
   )
 
   /* ----- hub ----- */
@@ -953,11 +958,69 @@ function registerIpc(): void {
     }
     return { ok: true }
   })
+  ipcMain.handle('sync:getPatchReviews', (_e, patchId: string) => {
+    if (!sync) return []
+    const reviews = sync.cachedRecords('review')
+    return reviews
+      .filter((r) => r.payload['patchId'] === patchId)
+      .map((r) => ({
+        verdict: r.payload['verdict'] as 'approved' | 'rejected',
+        comment: String(r.payload['comment'] ?? ''),
+        reviewer: String(r.payload['reviewer'] ?? 'teammate'),
+        ts: String(r.payload['ts'] ?? ''),
+      }))
+  })
+  ipcMain.handle('sync:applyPatch', async (_e, patchId: string) => {
+    const ws = hubClient.getState().activeWorkspaceId
+    if (!ws) throw new Error('No active workspace')
+    const me = hubClient.getState().me?.user
+
+    // Safety rule: Patch MUST be approved by teammate/user before applying
+    if (sync) {
+      const reviews = sync.cachedRecords('review').filter((r) => r.payload['patchId'] === patchId)
+      const approved = reviews.some((r) => r.payload['verdict'] === 'approved')
+      if (!approved) {
+        throw new Error(`Cannot apply patch ${patchId}: approval is required before applying to repository`)
+      }
+    }
+
+    const patchRes = await hubClient.getPatch(ws, patchId)
+    const diff = (patchRes as { patch?: { diff?: string } } | null)?.patch?.diff
+    if (!diff) throw new Error(`Patch ${patchId} diff not found or unreadable`)
+
+    // Apply patch to repository using git apply
+    const { execFile } = await import('node:child_process')
+    const { promisify } = await import('node:util')
+    const { writeFileSync, unlinkSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const execFileAsync = promisify(execFile)
+
+    const tmpPatchFile = join(tmpdir(), `nexus-patch-${patchId.slice(0, 8)}.patch`)
+    writeFileSync(tmpPatchFile, diff, 'utf8')
+    try {
+      await execFileAsync('git', ['apply', '--whitespace=nowarn', tmpPatchFile], { cwd: process.cwd() })
+    } finally {
+      try { unlinkSync(tmpPatchFile) } catch { /* ignore */ }
+    }
+
+    await hubClient.postActivity(
+      'patch_applied',
+      `Patch ${patchId.slice(0, 8)} applied by ${me?.displayName ?? 'user'}`,
+    )
+    return { ok: true }
+  })
   ipcMain.handle('sync:notifications', () => hubClient.getState().notifications)
   ipcMain.handle('sync:markRead', async (_e, id: string) => {
     await hubClient.markNotificationRead(id)
     return hubClient.getState().notifications
   })
+
+  /* ----- hub host multiplayer wizard ----- */
+  ipcMain.handle('hub:host:start', (_e, port?: number) => startHostHub({ port }))
+  ipcMain.handle('hub:host:stop', () => stopHostHub())
+  ipcMain.handle('hub:host:status', () => getHostHubStatus())
+  ipcMain.handle('hub:host:check', (_e, url: string) => checkHubConnectivity(url))
 
   /* ----- settings ----- */
   ipcMain.handle('settings:get', async (_e, key: string) => {

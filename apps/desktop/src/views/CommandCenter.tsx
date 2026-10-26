@@ -25,6 +25,8 @@ export function CommandCenterView() {
   const [planRequest, setPlanRequest] = useState('')
   const [planning, setPlanning] = useState(false)
   const [planNote, setPlanNote] = useState<string | null>(null)
+  const [continueQuery, setContinueQuery] = useState('')
+  const [continueBusy, setContinueBusy] = useState(false)
 
   const reload = () => {
     void window.nexus.agents.discover().then(setAgents)
@@ -180,43 +182,74 @@ export function CommandCenterView() {
         {tasks.length === 0 ? (
           <Empty icon="⌘" title="No tasks yet" hint="Dispatch the first subagent task on the left" />
         ) : (
-          <ul className="flex flex-col gap-2">
-            {tasks.map((t) => (
-              <li key={t.id} className="bg-panel2 rounded-lg overflow-hidden">
-                <div className="flex items-center gap-3 px-3 py-2">
-                  <button className="flex-1 text-left min-w-0" onClick={() => setOpenTask(openTask === t.id ? null : t.id)}>
-                    <div className="text-[13px] truncate">
-                      {t.title}
-                      {t.attempt > 0 && <span className="text-dim"> · attempt {t.attempt + 1}</span>}
-                      {t.sessionId && <span className="text-dim" title={t.sessionId}> · session saved</span>}
-                    </div>
-                    <div className="text-[12px] text-dim">
-                      {t.role} · depends on {t.dependsOn.length} · {t.agentKind ?? 'unassigned'}
-                      {t.worktree ? ' · worktree' : ''}
-                    </div>
-                  </button>
-                  {t.verdict && (
-                    <Badge tone={t.verdict.verdict === 'PASS' ? 'ok' : 'bad'}>
-                      QA {t.verdict.verdict}
-                    </Badge>
-                  )}
-                  <StatusBadge status={t.status} />
-                  {mergeIds.has(t.id) && (
-                    <Button variant="ok" onClick={() => void merge(t.id)}>Merge</Button>
-                  )}
-                  {t.status === 'awaiting_approval' && (
-                    <>
-                      <Button variant="ok" onClick={() => void window.nexus.tasks.approve(t.id).then(reload)}>Approve</Button>
-                      <Button variant="danger" onClick={() => void window.nexus.tasks.reject(t.id).then(reload)}>Reject</Button>
-                    </>
-                  )}
-                  {t.status === 'running' && (
-                    <Button variant="danger" onClick={() => void window.nexus.tasks.cancel(t.id).then(reload)}>Cancel</Button>
-                  )}
-                  {['failed', 'cancelled', 'rejected'].includes(t.status) && (
-                    <Button onClick={() => void window.nexus.tasks.retry(t.id).then(reload)}>Retry</Button>
-                  )}
-                </div>
+          <div className="flex flex-col gap-2">
+            <div className="flex gap-2">
+              <Input
+                placeholder='Search & resume past task (e.g. "continue the tutorial drop investigation")...'
+                value={continueQuery}
+                onChange={(e) => setContinueQuery(e.target.value)}
+                className="flex-1"
+              />
+              <Button
+                onClick={() => {
+                  if (!continueQuery.trim()) return
+                  setContinueBusy(true)
+                  void window.nexus.tasks
+                    .continue(continueQuery.trim())
+                    .then(() => {
+                      setContinueQuery('')
+                      setContinueBusy(false)
+                      reload()
+                    })
+                    .catch(() => setContinueBusy(false))
+                }}
+                disabled={continueBusy || !continueQuery.trim()}
+              >
+                {continueBusy ? <Spinner /> : 'Continue Session ↳'}
+              </Button>
+            </div>
+            <ul className="flex flex-col gap-2">
+              {tasks.map((t) => (
+                <li key={t.id} className="bg-panel2 rounded-lg overflow-hidden">
+                  <div className="flex items-center gap-3 px-3 py-2">
+                    <button className="flex-1 text-left min-w-0" onClick={() => setOpenTask(openTask === t.id ? null : t.id)}>
+                      <div className="text-[13px] truncate">
+                        {t.title}
+                        {t.attempt > 0 && <span className="text-dim"> · attempt {t.attempt + 1}</span>}
+                        {t.sessionId && <span className="text-dim" title={t.sessionId}> · session saved</span>}
+                      </div>
+                      <div className="text-[12px] text-dim">
+                        {t.role} · depends on {t.dependsOn.length} · {t.agentKind ?? 'unassigned'}
+                        {t.worktree ? ' · worktree' : ''}
+                      </div>
+                    </button>
+                    {t.verdict && (
+                      <Badge tone={t.verdict.verdict === 'PASS' ? 'ok' : 'bad'}>
+                        QA {t.verdict.verdict}
+                      </Badge>
+                    )}
+                    <StatusBadge status={t.status} />
+                    {mergeIds.has(t.id) && (
+                      <Button variant="ok" onClick={() => void merge(t.id)}>Merge</Button>
+                    )}
+                    {t.status === 'awaiting_approval' && (
+                      <>
+                        <Button variant="ok" onClick={() => void window.nexus.tasks.approve(t.id).then(reload)}>Approve</Button>
+                        <Button variant="danger" onClick={() => void window.nexus.tasks.reject(t.id).then(reload)}>Reject</Button>
+                      </>
+                    )}
+                    {t.status === 'running' && (
+                      <Button variant="danger" onClick={() => void window.nexus.tasks.cancel(t.id).then(reload)}>Cancel</Button>
+                    )}
+                    {['failed', 'cancelled', 'rejected'].includes(t.status) && (
+                      <Button onClick={() => void window.nexus.tasks.retry(t.id).then(reload)}>Retry</Button>
+                    )}
+                    {t.status === 'done' && (
+                      <Button variant="ghost" onClick={() => void window.nexus.tasks.continue(t.id).then(reload)} title="Spawn continuation resuming agent session">
+                        Continue ↳
+                      </Button>
+                    )}
+                  </div>
                 {openTask === t.id && (
                   <div className="px-3 py-2 max-h-80 overflow-y-auto font-mono text-[12px] leading-relaxed">
                     {t.acceptanceCriteria.length > 0 && (
@@ -248,7 +281,8 @@ export function CommandCenterView() {
               </li>
             ))}
           </ul>
-        )}
+        </div>
+      )}
       </Panel>
     </div>
   )
