@@ -27,7 +27,10 @@ const AGENT_PID = [
   "const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')",
   "const role = spec.prompt.includes('NEXUS/Research') ? 'research' : spec.prompt.includes('NEXUS/Implementation') ? 'impl' : 'qa'",
   "out({ type: 'started', ts: 1 })",
-  "out({ type: 'finished', ok: true, exitCode: 0, resultText: role + '-pid-' + process.pid, ts: 2 })",
+  "const resultText = role === 'qa'\n"
+  + "  ? 'qa-pid-' + process.pid + '\\n\\n\\u0060\\u0060\\u0060json\\n{\\\"verdict\\\":\\\"PASS\\\",\\\"passed\\\":[],\\\"failed\\\":[],\\\"repro\\\":[]}\\n\\u0060\\u0060\\u0060'\n"
+  + "  : role + '-pid-' + process.pid\n",
+"out({ type: 'finished', ok: true, exitCode: 0, resultText, ts: 2 })",
   '',
 ].join('\n')
 

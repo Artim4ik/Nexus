@@ -19,12 +19,18 @@ export function CommandCenterView() {
   const [approval, setApproval] = useState(true)
   const [busy, setBusy] = useState(false)
   const [openTask, setOpenTask] = useState<string | null>(null)
-  const [logs, setLogs] = useState<Array<{ type: string; text?: string; ts: number }>>([])
+  const [logs, setLogs] = useState<Array<{ type: string; text?: string; tool?: string; input?: string; ts: number }>>([])
+  const [mergeIds, setMergeIds] = useState<Set<string>>(new Set())
+  const [stopped, setStopped] = useState(false)
+  const [planRequest, setPlanRequest] = useState('')
+  const [planning, setPlanning] = useState(false)
+  const [planNote, setPlanNote] = useState<string | null>(null)
 
   const reload = () => {
     void window.nexus.agents.discover().then(setAgents)
     void window.nexus.tasks.list().then(setTasks)
     void window.nexus.projects.list().then((p) => setProjects(p as never))
+    void window.nexus.tasks.mergeCandidates().then((c) => setMergeIds(new Set(c.map((t) => t.id))))
   }
   useEffect(() => {
     reload()
@@ -35,7 +41,15 @@ export function CommandCenterView() {
   useEffect(() => {
     if (!openTask) return
     void window.nexus.tasks.agentLogs(openTask).then((ls) =>
-      setLogs(ls.map((e) => ({ type: e.type, text: 'text' in e ? e.text : 'tool' in e ? e.tool : '', ts: e.ts }))),
+      setLogs(
+        ls.map((e) => ({
+          type: e.type,
+          text: 'text' in e ? e.text : undefined,
+          tool: 'tool' in e ? e.tool : undefined,
+          input: 'input' in e ? e.input : undefined,
+          ts: e.ts,
+        })),
+      ),
     )
   }, [openTask, tasks])
 
@@ -61,9 +75,49 @@ export function CommandCenterView() {
     }
   }
 
+  const plan = async () => {
+    const project = projects.find((p) => p.id === projectId) ?? projects[0]
+    if (!planRequest.trim() || !project) return
+    setPlanning(true)
+    setPlanNote(null)
+    try {
+      const res = await window.nexus.tasks.plan({ request: planRequest, projectRoot: project.rootPath, projectId: project.id })
+      setPlanRequest('')
+      setPlanNote(`Plan created: ${res.tasks.length} pending task(s). Review the graph, then run.`)
+      reload()
+    } catch (e) {
+      setPlanNote(`Planner failed: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setPlanning(false)
+    }
+  }
+
+  const merge = async (id: string) => {
+    const res = await window.nexus.tasks.merge(id)
+    setPlanNote(res.merged ? `Merged: ${res.message}` : `Merge failed: ${res.message} — a conflict-resolution task was created.`)
+    reload()
+  }
+
   return (
     <div className="split-view">
       <div className="flex flex-col gap-4">
+        <Panel title="Plan with orchestrator">
+          <div className="flex flex-col gap-3">
+            <Field label="Request (decomposed into a task DAG by the orchestrator agent)">
+              <textarea
+                rows={3}
+                value={planRequest}
+                onChange={(e) => setPlanRequest(e.target.value)}
+                placeholder='e.g. "fix the drop at tutorial step 4"'
+              />
+            </Field>
+            <Button variant="primary" disabled={!planRequest.trim() || !projectId || planning} onClick={() => void plan()}>
+              {planning ? <Spinner /> : 'Plan'}
+            </Button>
+            {planNote && <div className="text-[12px] text-dim whitespace-pre-wrap">{planNote}</div>}
+          </div>
+        </Panel>
+
         <Panel title="Dispatch task">
           <div className="flex flex-col gap-3">
             <Field label="Title">
@@ -108,7 +162,21 @@ export function CommandCenterView() {
         </Panel>
       </div>
 
-      <Panel title="Task graph">
+      <Panel
+        title="Task graph"
+        actions={
+          <div className="flex gap-2">
+            {stopped ? (
+              <Button onClick={() => void window.nexus.tasks.resume().then(() => setStopped(false))}>Resume queue</Button>
+            ) : (
+              <Button variant="danger" onClick={() => void window.nexus.tasks.stopAll().then(() => setStopped(true))}>
+                Stop everything
+              </Button>
+            )}
+            <Button onClick={() => void window.nexus.tasks.tick().then(reload)}>Run queue</Button>
+          </div>
+        }
+      >
         {tasks.length === 0 ? (
           <Empty icon="⌘" title="No tasks yet" hint="Dispatch the first subagent task on the left" />
         ) : (
@@ -117,12 +185,25 @@ export function CommandCenterView() {
               <li key={t.id} className="bg-panel2 rounded-lg overflow-hidden">
                 <div className="flex items-center gap-3 px-3 py-2">
                   <button className="flex-1 text-left min-w-0" onClick={() => setOpenTask(openTask === t.id ? null : t.id)}>
-                    <div className="text-[13px] truncate">{t.title}</div>
+                    <div className="text-[13px] truncate">
+                      {t.title}
+                      {t.attempt > 0 && <span className="text-dim"> · attempt {t.attempt + 1}</span>}
+                      {t.sessionId && <span className="text-dim" title={t.sessionId}> · session saved</span>}
+                    </div>
                     <div className="text-[12px] text-dim">
                       {t.role} · depends on {t.dependsOn.length} · {t.agentKind ?? 'unassigned'}
+                      {t.worktree ? ' · worktree' : ''}
                     </div>
                   </button>
+                  {t.verdict && (
+                    <Badge tone={t.verdict.verdict === 'PASS' ? 'ok' : 'bad'}>
+                      QA {t.verdict.verdict}
+                    </Badge>
+                  )}
                   <StatusBadge status={t.status} />
+                  {mergeIds.has(t.id) && (
+                    <Button variant="ok" onClick={() => void merge(t.id)}>Merge</Button>
+                  )}
                   {t.status === 'awaiting_approval' && (
                     <>
                       <Button variant="ok" onClick={() => void window.nexus.tasks.approve(t.id).then(reload)}>Approve</Button>
@@ -137,12 +218,31 @@ export function CommandCenterView() {
                   )}
                 </div>
                 {openTask === t.id && (
-                  <div className="  px-3 py-2 max-h-64 overflow-y-auto font-mono text-[12px] leading-relaxed">
+                  <div className="px-3 py-2 max-h-80 overflow-y-auto font-mono text-[12px] leading-relaxed">
+                    {t.acceptanceCriteria.length > 0 && (
+                      <div className="mb-2 font-sans">
+                        <div className="text-dim">Acceptance criteria</div>
+                        <ul className="list-disc pl-5">
+                          {t.acceptanceCriteria.map((c, i) => <li key={i}>{c}</li>)}
+                        </ul>
+                      </div>
+                    )}
                     {logs.length === 0 && <div className="text-dim">no agent output yet</div>}
-                    {logs.map((l, i) => (
-                      <div key={i} className="text-dim whitespace-pre-wrap break-all">{l.text}</div>
-                    ))}
-                    {t.resultText && <div className="mt-2 pt-2   whitespace-pre-wrap">{t.resultText}</div>}
+                    {logs.map((l, i) =>
+                      l.type === 'tool' ? (
+                        <div key={i} className="text-accent">→ {l.tool}{l.input ? `: ${l.input}` : ''}</div>
+                      ) : (
+                        <div key={i} className="text-dim whitespace-pre-wrap break-all">{l.text}</div>
+                      ),
+                    )}
+                    {t.verdict && (
+                      <div className="mt-2 pt-2 font-sans">
+                        <div className={t.verdict.verdict === 'PASS' ? 'text-ok' : 'text-bad'}>Verdict: {t.verdict.verdict}</div>
+                        {t.verdict.failed.length > 0 && <div className="text-dim">Failed: {t.verdict.failed.join('; ')}</div>}
+                        {t.verdict.repro.length > 0 && <div className="text-dim">Repro: {t.verdict.repro.join(' | ')}</div>}
+                      </div>
+                    )}
+                    {t.resultText && <div className="mt-2 pt-2 font-sans whitespace-pre-wrap">{t.resultText}</div>}
                   </div>
                 )}
               </li>

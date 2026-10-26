@@ -1,6 +1,7 @@
 /**
  * Orchestrator tests: full task lifecycle against a temp SQLite DB and
- * script-driven fake agents, including worktree isolation and approval gates.
+ * script-driven fake agents, including worktree isolation, approval gates
+ * and the structured QA verdict contract.
  */
 import { describe, expect, it, beforeAll, afterAll } from 'vitest'
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -16,6 +17,8 @@ let bundle: DbBundle
 let repoRoot: string
 let tmp: string
 
+// The QA role must end its output with the structured verdict block —
+// the engine parses it and a missing block counts as FAIL.
 const AGENT_SCRIPT = /* js */ `
 const spec = JSON.parse(process.env.NEXUS_SPEC || '{}')
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
@@ -29,7 +32,10 @@ if (role === 'implementation' && spec.sandbox === 'workspace-write') {
   const p = await import('node:path')
   f.writeFileSync(p.join(spec.cwd, 'fix-applied.txt'), 'fix')
 }
-out({ type: 'finished', ok: true, exitCode: 0, resultText: role + ' done', ts: 3 })
+const resultText = role === 'qa'
+  ? 'qa done\\n\\n\\u0060\\u0060\\u0060json\\n{"verdict":"PASS","passed":["criteria"],"failed":[],"repro":[]}\\n\\u0060\\u0060\\u0060'
+  : role + ' done'
+out({ type: 'finished', ok: true, exitCode: 0, resultText, ts: 3 })
 `
 
 async function gitInit(dir: string): Promise<void> {
@@ -70,7 +76,7 @@ function makeOrchestrator(): Orchestrator {
 }
 
 describe('Orchestrator', () => {
-  it('runs a dependent task chain research → implementation (approval-gated) → qa', async () => {
+  it('runs a dependent task chain research → implementation (approval-gated) → qa, QA returns a verdict', async () => {
     const orch = makeOrchestrator()
     const { research, implementation, qa } = await orch.createInvestigationTasks({
       title: 'Tutorial step 4 drop-off',
@@ -97,20 +103,26 @@ describe('Orchestrator', () => {
     // main checkout untouched
     expect(fs.existsSync(join(repoRoot, 'fix-applied.txt'))).toBe(false)
 
-    // qa runs after implementation completes
+    // qa runs after implementation completes, parses a PASS verdict
     await waitFor(async () => (await orch.getTask(qa.id))?.status === 'done')
-    expect((await orch.getTask(qa.id))?.resultText).toBe('qa done')
+    expect((await orch.getTask(qa.id))?.resultText).toContain('qa done')
+    expect((await orch.getTask(qa.id))?.verdict?.verdict).toBe('PASS')
+
+    // a QA-approved implementation chain is a merge candidate (merge flow)
+    const candidates = await orch.mergeCandidates()
+    expect(candidates.map((t) => t.id)).toContain(implementation.id)
   }, 60_000)
 
-  it('reject() leaves the task rejected and dependents never start', async () => {
+  it('reject() cascades: dependents of a rejected task are auto-cancelled', async () => {
     const orch = makeOrchestrator()
     const a = await orch.createTask({ title: 'gate', role: 'research', cwd: repoRoot, prompt: 'x', needsApproval: true })
     const b = await orch.createTask({ title: 'follower', role: 'qa', cwd: repoRoot, prompt: 'y', dependsOn: [a.id] })
     await orch.tick()
     await waitFor(async () => (await orch.getTask(a.id))?.status === 'awaiting_approval')
     await orch.reject(a.id)
-    // dependent treats rejected dep as satisfied (shared helper semantics) OR stays pending; our engine treats rejected as satisfied
+    // rejected work is not a satisfied dependency: the follower is cancelled
     const follower = await orch.getTask(b.id)
-    expect(['pending', 'ready', 'running', 'done']).toContain(follower?.status)
+    expect(follower?.status).toBe('cancelled')
+    expect((await orch.taskEventLog(b.id)).map((e) => e.text).join(' | ')).toMatch(/rejected/)
   }, 30_000)
 })

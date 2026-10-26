@@ -4,6 +4,10 @@ packages:
 # roblox/ contains Luau packages shipped into Studio, not npm workspaces
 allowBuilds:
   '@embedded-postgres/windows-x64': true
+  '@embedded-postgres/darwin-arm64': true
+  embedded-postgres: true
+  better-sqlite3: true
+  electron: true
   electron-winstaller: true
   esbuild: true
 minimumReleaseAgeExclude:

@@ -57,6 +57,11 @@ const api: NexusApi = {
     retry: (id) => ipcRenderer.invoke('tasks:retry', id),
     tick: () => ipcRenderer.invoke('tasks:tick'),
     agentLogs: (taskId) => ipcRenderer.invoke('tasks:agentLogs', taskId),
+    mergeCandidates: () => ipcRenderer.invoke('tasks:mergeCandidates'),
+    merge: (id) => ipcRenderer.invoke('tasks:merge', id),
+    stopAll: () => ipcRenderer.invoke('tasks:stopAll'),
+    resume: () => ipcRenderer.invoke('tasks:resume'),
+    plan: (input) => ipcRenderer.invoke('tasks:plan', input),
   },
 
   hub: {

@@ -2,19 +2,45 @@
  * Task orchestration engine: dependency graph, human approval gates,
  * subagent dispatch (real agent processes via AgentRegistry), worktree
  * isolation for implementation tasks, event log + persistence.
+ *
+ * STEP 0 closed loop:
+ *  - dependency handoff: dependent tasks receive a compact summary of their
+ *    dependencies' results (verdict / report / diff) in their prompt;
+ *  - QA runs IN the implementation's worktree and must return a structured
+ *    JSON verdict; FAIL automatically spawns a fix round (bounded), then
+ *    escalates to a human;
+ *  - rejection cascades: dependents of a rejected task are cancelled;
+ *  - policies: per-role timeouts, launch concurrency, transient-error retries
+ *    with backoff, bounded QA fix rounds, global stop/resume;
+ *  - agent CLI sessions are persisted and resumed on retry (`--resume`);
+ *  - after QA PASS the implementation worktree can be merged back into the
+ *    main checkout (merge conflicts become a new agent task).
  */
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { eq, desc, asc, and } from 'drizzle-orm'
 import type { DbBundle } from '../db/index.js'
 import type { AgentRegistry } from '../agents/registry.js'
-import { validateTaskGraph } from '@nexus/shared'
-import type { AgentEvent, TaskRecord, TaskStatus, SubagentRole } from '@nexus/shared'
-import { buildTaskPrompt, ROLE_SPECS } from './prompts.js'
-import { createWorktree, gitToplevel, isGitRepo, worktreePath } from './worktree.js'
+import { validateTaskGraph, extractQaVerdict, extractTaskPlan } from '@nexus/shared'
+import type { AgentEvent, QaVerdict, TaskRecord, TaskStatus, SubagentRole } from '@nexus/shared'
+import { buildTaskPrompt, ROLE_SPECS, buildHandoffSection } from './prompts.js'
+import {
+  createWorktree,
+  gitToplevel,
+  isGitRepo,
+  isNexusWorktreePath,
+  mergeWorktreeByPath,
+  worktreePath,
+} from './worktree.js'
+import { DEFAULT_POLICIES, isTransientError, type OrchestratorPolicies } from './policies.js'
 import { tasks, taskEvents, agentLogs, settings } from '../db/schema.js'
 
 type TaskRow = typeof tasks.$inferSelect
+
+/** Description marker: implementation fix-round tasks reuse the chain's worktree. */
+export const FIX_ROUND_MARKER = 'nexus-fix-round:'
+/** Description marker: task must run directly on the main checkout (merge-conflict resolution). */
+export const NO_ISOLATE_MARKER = 'nexus-no-isolate'
 
 export interface OrchestratorDeps {
   dbBundle: DbBundle
@@ -34,7 +60,12 @@ function rowToRecord(row: TaskRow): TaskRecord {
     dependsOn: row.dependsOn ?? [],
     needsApproval: row.needsApproval,
     prompt: row.prompt,
+    acceptanceCriteria: row.acceptanceCriteria ?? [],
     cwd: row.cwd ?? undefined,
+    worktree: row.worktree ?? undefined,
+    sessionId: row.sessionId ?? undefined,
+    attempt: row.attempt,
+    verdict: (row.verdict as TaskRecord['verdict']) ?? undefined,
     createdAt: row.createdAt,
     startedAt: row.startedAt ?? undefined,
     finishedAt: row.finishedAt ?? undefined,
@@ -48,22 +79,47 @@ function rowToRecord(row: TaskRow): TaskRecord {
 
 export class Orchestrator extends EventEmitter {
   private scheduling = false
+  /** Global stop: no new dispatches until resume() (running tasks were cancelled). */
+  private stopped = false
+  private policies: OrchestratorPolicies
+  private deps: OrchestratorDeps
 
-  constructor(private deps: OrchestratorDeps) {
+  private boundAgentEventHandler?: (payload: { taskId: string; kind: string; ev: AgentEvent }) => void
+
+  constructor(deps: OrchestratorDeps, policies: Partial<OrchestratorPolicies> = {}) {
     super()
+    this.deps = deps
+    this.policies = { ...DEFAULT_POLICIES, ...policies }
     // forward agent events to listeners (UI live log)
-    deps.registry.on('agent-event', (payload: { taskId: string; kind: string; ev: AgentEvent }) => {
+    this.boundAgentEventHandler = (payload: { taskId: string; kind: string; ev: AgentEvent }) => {
+      if (!this.isDbOpen() || this.stopped) return
       void this.logAgentEvent(payload.taskId, payload.ev)
+      // persist the CLI session id as soon as the adapter reports it, so a
+      // retry/crash-recovery can resume the same conversation
+      if (payload.ev.type === 'started' && payload.ev.sessionId) {
+        void this.patchTask(payload.taskId, { sessionId: payload.ev.sessionId })
+      }
       this.emit('agent-event', payload)
-    })
+    }
+    deps.registry.on('agent-event', this.boundAgentEventHandler)
     void this.recoverInterruptedTasks()
+  }
+
+  dispose(): void {
+    this.stopped = true
+    if (this.boundAgentEventHandler) {
+      this.deps.registry.off('agent-event', this.boundAgentEventHandler)
+    }
+    this.removeAllListeners()
   }
 
   /**
    * Crash recovery: tasks found in 'running' at startup were executing when
    * the app died — their agent processes are gone. Park them as 'failed'
    * with an explicit reason (retry is the resume path); the persisted event
-   * log and agent output act as the checkpoint for post-mortem.
+   * log and agent output act as the checkpoint for post-mortem. The CLI
+   * session id (if the adapter reported one) survives on the task and is
+   * resumed on retry.
    */
   async recoverInterruptedTasks(): Promise<number> {
     const all = await this.listTasks()
@@ -78,6 +134,14 @@ export class Orchestrator extends EventEmitter {
     }
     if (stuck.length > 0) this.emit('recovered', { count: stuck.length })
     return stuck.length
+  }
+
+  private isDbOpen(): boolean {
+    try {
+      return Boolean(this.deps.dbBundle?.raw?.open)
+    } catch {
+      return false
+    }
   }
 
   private get db() {
@@ -95,6 +159,7 @@ export class Orchestrator extends EventEmitter {
     cwd?: string
     dependsOn?: string[]
     needsApproval?: boolean
+    acceptanceCriteria?: string[]
   }): Promise<TaskRecord> {
     const id = randomUUID()
     const now = new Date().toISOString()
@@ -108,7 +173,12 @@ export class Orchestrator extends EventEmitter {
       dependsOn: input.dependsOn ?? [],
       needsApproval: input.needsApproval ?? false,
       prompt: input.prompt ?? input.description ?? '',
+      acceptanceCriteria: input.acceptanceCriteria ?? [],
       cwd: input.cwd ?? null,
+      worktree: null,
+      sessionId: null,
+      attempt: 0,
+      verdict: null,
       createdAt: now,
       startedAt: null,
       finishedAt: null,
@@ -118,42 +188,79 @@ export class Orchestrator extends EventEmitter {
       errorText: null,
       logIds: [],
     }
-    await this.db.insert(tasks).values(row)
-    await this.addEvent(id, 'status', `created (${input.role})`)
-    this.emit('task-changed', rowToRecord(row))
+    if (this.isDbOpen()) {
+      await this.db.insert(tasks).values(row)
+      await this.addEvent(id, 'status', `created (${input.role})`)
+      this.emit('task-changed', rowToRecord(row))
+    }
     return rowToRecord(row)
   }
 
   async listTasks(): Promise<TaskRecord[]> {
-    const rows = await this.db.select().from(tasks).orderBy(asc(tasks.createdAt))
-    return rows.map(rowToRecord)
+    if (!this.isDbOpen()) return []
+    try {
+      const rows = await this.db.select().from(tasks).orderBy(asc(tasks.createdAt))
+      return rows.map(rowToRecord)
+    } catch {
+      return []
+    }
   }
 
   async getTask(id: string): Promise<TaskRecord | null> {
-    const rows = await this.db.select().from(tasks).where(eq(tasks.id, id))
-    return rows[0] ? rowToRecord(rows[0]) : null
+    if (!this.isDbOpen()) return null
+    try {
+      const rows = await this.db.select().from(tasks).where(eq(tasks.id, id))
+      return rows[0] ? rowToRecord(rows[0]) : null
+    } catch {
+      return null
+    }
   }
 
   async taskEventLog(taskId: string): Promise<Array<{ id: string; taskId: string; ts: number; kind: string; text: string }>> {
-    const rows = await this.db.select().from(taskEvents).where(eq(taskEvents.taskId, taskId)).orderBy(asc(taskEvents.ts))
-    return rows
+    if (!this.isDbOpen()) return []
+    try {
+      const rows = await this.db.select().from(taskEvents).where(eq(taskEvents.taskId, taskId)).orderBy(asc(taskEvents.ts))
+      return rows
+    } catch {
+      return []
+    }
   }
 
   async agentLog(taskId: string): Promise<AgentEvent[]> {
-    const rows = await this.db.select().from(agentLogs).where(eq(agentLogs.taskId, taskId)).orderBy(asc(agentLogs.ts))
-    return rows.map((r) => r.ev as AgentEvent)
+    if (!this.isDbOpen()) return []
+    try {
+      const rows = await this.db.select().from(agentLogs).where(eq(agentLogs.taskId, taskId)).orderBy(asc(agentLogs.ts))
+      return rows.map((r) => r.ev as AgentEvent)
+    } catch {
+      return []
+    }
   }
 
   private async addEvent(taskId: string, kind: 'status' | 'agent' | 'approval' | 'note', text: string): Promise<void> {
-    await this.db.insert(taskEvents).values({ id: randomUUID(), taskId, ts: Date.now(), kind, text })
+    if (!this.isDbOpen()) return
+    try {
+      await this.db.insert(taskEvents).values({ id: randomUUID(), taskId, ts: Date.now(), kind, text })
+    } catch {
+      /* db closing or closed */
+    }
   }
 
   private async logAgentEvent(taskId: string, ev: AgentEvent): Promise<void> {
-    await this.db.insert(agentLogs).values({ id: randomUUID(), taskId, ts: Date.now(), ev })
+    if (!this.isDbOpen()) return
+    try {
+      await this.db.insert(agentLogs).values({ id: randomUUID(), taskId, ts: Date.now(), ev })
+    } catch {
+      /* db closing or closed */
+    }
   }
 
   private async patchTask(id: string, patch: Partial<TaskRow>): Promise<TaskRecord | null> {
-    await this.db.update(tasks).set(patch).where(eq(tasks.id, id))
+    if (!this.isDbOpen()) return null
+    try {
+      await this.db.update(tasks).set(patch).where(eq(tasks.id, id))
+    } catch {
+      return null
+    }
     const t = await this.getTask(id)
     if (t) this.emit('task-changed', t)
     return t
@@ -170,7 +277,11 @@ export class Orchestrator extends EventEmitter {
 
   async reject(id: string): Promise<TaskRecord | null> {
     await this.addEvent(id, 'approval', 'rejected by user')
-    return this.patchTask(id, { status: 'rejected', finishedAt: new Date().toISOString() })
+    const t = await this.patchTask(id, { status: 'rejected', finishedAt: new Date().toISOString() })
+    // rejected ≠ satisfied: cancel every transitive dependent so nothing
+    // downstream ever builds on rejected work
+    await this.tick()
+    return t
   }
 
   async cancel(id: string): Promise<TaskRecord | null> {
@@ -179,12 +290,56 @@ export class Orchestrator extends EventEmitter {
     return this.patchTask(id, { status: 'cancelled', finishedAt: new Date().toISOString() })
   }
 
+  /**
+   * Manual retry. Preserves the persisted CLI sessionId so the agent resumes
+   * its previous conversation (`claude --resume` / codex resume) instead of
+   * starting from scratch.
+   */
   async retry(id: string): Promise<TaskRecord | null> {
+    const task = await this.getTask(id)
     await this.addEvent(id, 'status', 'retry queued')
-    const task = await this.patchTask(id, { status: 'pending', errorText: null, resultText: null, diff: null, startedAt: null, finishedAt: null })
+    const patched = await this.patchTask(id, {
+      status: 'pending',
+      errorText: null,
+      resultText: null,
+      diff: null,
+      startedAt: null,
+      finishedAt: null,
+      attempt: (task?.attempt ?? 0) + 1,
+      // sessionId deliberately kept: resume the agent session
+    })
     // nothing else schedules a lone retried task (no periodic tick) — without this, Retry in the UI never ran
     await this.tick()
-    return task
+    return patched
+  }
+
+  /** Global "stop everything": cancel running tasks, pause the queue. */
+  async stopAll(): Promise<number> {
+    this.stopped = true
+    const all = await this.listTasks()
+    let n = 0
+    for (const t of all) {
+      if (t.status === 'running') {
+        await this.cancel(t.id)
+        n++
+      }
+    }
+    this.emit('notify', {
+      kind: 'orchestrator_stopped',
+      title: 'Orchestrator stopped',
+      body: `${n} running task(s) cancelled; the queue is paused until resume.`,
+    })
+    return n
+  }
+
+  /** Lift a global stop and re-enter the scheduler. */
+  resume(): void {
+    this.stopped = false
+    void this.tick()
+  }
+
+  isStopped(): boolean {
+    return this.stopped
   }
 
   /** Pick the agent binary for a role from settings, else first installed. */
@@ -197,14 +352,15 @@ export class Orchestrator extends EventEmitter {
     const installed = discovered.filter((d) => d.installed)
     if (installed.length === 0) throw new Error('no installed agent CLI found (see Integrations)')
     // Prefer claude-code for interactive-ish roles, codex otherwise
-    const preferred = role === 'research' ? installed.find((d) => d.kind === 'claude-code') : undefined
+    const preferred = role === 'research' || role === 'orchestrator' ? installed.find((d) => d.kind === 'claude-code') : undefined
     return (preferred ?? installed[0]!).kind
   }
 
+  /* ---------------- scheduler ---------------- */
+
   /**
-   * Scheduler tick: promote pending→ready, honor approval gates, launch
-   * eligible tasks (serial launches; agent CLIs manage their own parallelism
-   * internally and worktrees prevent write collisions).
+   * Scheduler tick: cancel dependents of rejected tasks, promote pending→ready,
+   * honor approval gates, launch eligible tasks within the concurrency limit.
    */
   async tick(): Promise<void> {
     if (this.scheduling) return
@@ -217,11 +373,10 @@ export class Orchestrator extends EventEmitter {
         return
       }
       const byId = new Map(all.map((t) => [t.id, t]))
+      await this.cancelDependentsOfRejected(all)
+      // deps must be genuinely DONE: rejected work is never "good enough"
       const depsMet = (t: TaskRecord): boolean =>
-        t.dependsOn.every((dep) => {
-          const d = byId.get(dep)
-          return d !== undefined && (d.status === 'done' || d.status === 'rejected')
-        })
+        t.dependsOn.every((dep) => byId.get(dep)?.status === 'done')
       // Hold for human approval
       for (const task of all) {
         if (task.status === 'pending' && task.needsApproval && depsMet(task)) {
@@ -229,16 +384,48 @@ export class Orchestrator extends EventEmitter {
           await this.addEvent(task.id, 'approval', 'waiting for human approval')
         }
       }
-      // Launch: fresh pending tasks without gates + tasks approved to 'ready'
+      if (this.stopped) return
+      // Launch: fresh pending tasks without gates + tasks approved to 'ready',
+      // bounded by the concurrency limit
+      const running = all.filter((t) => t.status === 'running').length
+      const slots = Math.max(0, this.policies.maxConcurrent - running)
       const eligible = all.filter(
         (t) => depsMet(t) && ((t.status === 'pending' && !t.needsApproval) || t.status === 'ready'),
       )
-      for (const task of eligible) {
+      for (const task of eligible.slice(0, slots)) {
         await this.patchTask(task.id, { status: 'ready' })
         await this.launch(task)
       }
     } finally {
       this.scheduling = false
+    }
+  }
+
+  /** Cancel every transitive dependent of a rejected task (unless already finished). */
+  private async cancelDependentsOfRejected(all: TaskRecord[]): Promise<void> {
+    const rejected = all.filter((t) => t.status === 'rejected').map((t) => t.id)
+    if (rejected.length === 0) return
+    const byId = new Map(all.map((t) => [t.id, t]))
+    const children = new Map<string, string[]>()
+    for (const t of all) {
+      for (const d of t.dependsOn) children.set(d, [...(children.get(d) ?? []), t.id])
+    }
+    const queue = [...rejected]
+    const doomed = new Set<string>()
+    while (queue.length) {
+      const id = queue.pop()!
+      for (const child of children.get(id) ?? []) {
+        if (!doomed.has(child)) {
+          doomed.add(child)
+          queue.push(child)
+        }
+      }
+    }
+    for (const id of doomed) {
+      const t = byId.get(id)
+      if (!t || !['pending', 'ready', 'awaiting_approval'].includes(t.status)) continue
+      await this.addEvent(id, 'status', 'a task this depends on was rejected — auto-cancelled (rejected work is not a satisfied dependency)')
+      await this.patchTask(id, { status: 'cancelled', finishedAt: new Date().toISOString() })
     }
   }
 
@@ -251,21 +438,37 @@ export class Orchestrator extends EventEmitter {
     let cwd = task.cwd
     let worktree: string | undefined
 
-    if (role.sandbox === 'workspace-write') {
+    if (role.sandbox === 'workspace-write' && !task.description.includes(NO_ISOLATE_MARKER)) {
       const isRepo = await isGitRepo(cwd)
       if (isRepo) {
-        try {
-          // task.cwd may BE a stale worktree (retry after crash) — worktrees
-          // always hang off the main repository top-level, never nested
-          const repoRoot = await gitToplevel(cwd)
-          const wt = await createWorktree(repoRoot, task.id)
-          worktree = wt.path
-          cwd = wt.path
-          await this.addEvent(task.id, 'status', `isolated worktree ${wt.branch}`)
-        } catch (e) {
-          await this.patchTask(task.id, { status: 'failed', errorText: `worktree setup failed: ${String(e)}`, finishedAt: new Date().toISOString() })
-          return
+        if (isNexusWorktreePath(cwd)) {
+          // fix-round task (or retry) already pointing at the chain's
+          // worktree — reuse it so the fix lands on the same branch
+          worktree = cwd
+          await this.addEvent(task.id, 'status', `reusing chain worktree ${cwd}`)
+        } else {
+          try {
+            // task.cwd may BE a stale worktree (retry after crash) — worktrees
+            // always hang off the main repository top-level, never nested
+            const repoRoot = await gitToplevel(cwd)
+            const wt = await createWorktree(repoRoot, task.id)
+            worktree = wt.path
+            cwd = wt.path
+            await this.addEvent(task.id, 'status', `isolated worktree ${wt.branch}`)
+          } catch (e) {
+            await this.patchTask(task.id, { status: 'failed', errorText: `worktree setup failed: ${String(e)}`, finishedAt: new Date().toISOString() })
+            return
+          }
         }
+      }
+    } else if (task.role === 'qa') {
+      // QA must validate the changes where they live: run in the
+      // implementation's worktree, not the main checkout
+      const inherited = await this.inheritedWorktree(task)
+      if (inherited) {
+        cwd = inherited
+        worktree = inherited
+        await this.addEvent(task.id, 'status', `QA runs inside the implementation worktree ${inherited}`)
       }
     }
 
@@ -277,24 +480,46 @@ export class Orchestrator extends EventEmitter {
       return
     }
 
+    // Dependency handoff: compact summaries of dependency results + verdicts
+    const depRecords = (await Promise.all(task.dependsOn.map((id) => this.getTask(id)))).filter(
+      (t): t is TaskRecord => t !== null,
+    )
+    const handoff = buildHandoffSection(depRecords)
+    if (handoff) {
+      await this.addEvent(task.id, 'note', `handoff injected from ${depRecords.length} dependency result(s) (${handoff.length} chars)`)
+    }
+
+    // Session resume: continue the previous CLI conversation on retry
+    let taskPrompt = task.prompt
+    if (task.sessionId && task.attempt > 0) {
+      const checkpoint = await this.buildResumeCheckpoint(task)
+      if (checkpoint) taskPrompt += `\n\n--- RESUME CHECKPOINT (attempt ${task.attempt + 1}; prior session ${task.sessionId}) ---\n${checkpoint}`
+      await this.addEvent(task.id, 'status', `resuming agent session ${task.sessionId} (attempt ${task.attempt + 1})`)
+    }
+
     await this.patchTask(task.id, {
       status: 'running',
       startedAt: new Date().toISOString(),
       agentKind,
       cwd,
+      worktree: worktree ?? null,
     })
     await this.addEvent(task.id, 'status', `dispatched to ${agentKind} (${role.title})${worktree ? ' [worktree]' : ''}`)
 
     const { registry, knowledge } = this.deps
-    const prompt = buildTaskPrompt(task.role, task.prompt, knowledge?.contextPreamble(), knowledge?.rolePrompt?.(task.role))
+    const prompt = buildTaskPrompt(task.role, taskPrompt, knowledge?.contextPreamble(), knowledge?.rolePrompt?.(task.role), {
+      handoff,
+      acceptanceCriteria: task.acceptanceCriteria,
+    })
     try {
       await registry.run(agentKind, task.id, {
         prompt,
         cwd,
         images: [],
-        timeoutMs: 20 * 60_000,
+        timeoutMs: this.policies.timeoutMs[task.role],
         extraArgs: knowledge?.agentArgs(agentKind) ?? [],
         sandbox: role.sandbox,
+        resumeSessionId: task.sessionId,
       })
       // completion handled via agent-event finished (see constructor forward)
       this.awaitFinish(task.id)
@@ -304,6 +529,28 @@ export class Orchestrator extends EventEmitter {
     }
   }
 
+  /** Nearest finished dependency that owns a worktree (implementation chain). */
+  private async inheritedWorktree(task: TaskRecord): Promise<string | undefined> {
+    for (const depId of task.dependsOn) {
+      const dep = await this.getTask(depId)
+      if (dep?.worktree) return dep.worktree
+    }
+    return undefined
+  }
+
+  /** Compact context summary handed back to a resumed agent session. */
+  private async buildResumeCheckpoint(task: TaskRecord): Promise<string> {
+    const parts: string[] = []
+    if (task.resultText) parts.push(`Prior output (truncated):\n${task.resultText.slice(0, 1200)}`)
+    const logs = await this.agentLog(task.id)
+    const lastAssistant = [...logs].reverse().find((l) => l.type === 'assistant')
+    if (lastAssistant && 'text' in lastAssistant && lastAssistant.text) {
+      parts.push(`Last agent message (truncated):\n${lastAssistant.text.slice(0, 1200)}`)
+    }
+    if (task.errorText) parts.push(`Previous dispatch ended with: ${task.errorText.slice(0, 300)}`)
+    return parts.join('\n\n')
+  }
+
   private awaitFinish(taskId: string): void {
     const handler = async (payload: { taskId: string; ev: AgentEvent }) => {
       if (payload.taskId !== taskId || payload.ev.type !== 'finished') return
@@ -311,13 +558,37 @@ export class Orchestrator extends EventEmitter {
       const fin = payload.ev
       const current = await this.getTask(taskId)
       if (!current || current.status === 'cancelled') return
+
+      const exitNote = `agent exited with code ${fin.exitCode}`
+      if (!fin.ok) {
+        // transient failures (rate limits, network) are retried with backoff
+        const logs = await this.agentLog(taskId)
+        const lastErr = [...logs].reverse().find((l) => l.type === 'error')
+        const errText = [lastErr && 'message' in lastErr ? lastErr.message : '', fin.resultText ?? '', exitNote]
+          .filter(Boolean)
+          .join(' | ')
+        if (current.attempt < this.policies.maxTransientRetries && isTransientError(this.policies, errText)) {
+          const attempt = current.attempt + 1
+          const delay = Math.min(this.policies.retryBackoffMs * 2 ** (attempt - 1), 5 * 60_000)
+          await this.addEvent(taskId, 'status', `transient failure — automatic retry #${attempt} in ${Math.round(delay / 1000)}s`)
+          await this.patchTask(taskId, { status: 'ready', attempt, errorText: errText })
+          setTimeout(() => void this.tick(), delay)
+          return
+        }
+      }
+
       await this.patchTask(taskId, {
         status: fin.ok ? 'done' : 'failed',
         resultText: fin.resultText ?? null,
         diff: fin.diff ?? null,
-        errorText: fin.ok ? null : (fin.resultText ?? `agent exited with code ${fin.exitCode}`),
+        errorText: fin.ok ? null : (fin.resultText ?? exitNote),
         finishedAt: new Date().toISOString(),
       })
+
+      if (fin.ok && current.role === 'qa') {
+        await this.settleQaVerdict({ ...(await this.getTask(taskId))! })
+      }
+
       this.emit('task-finished', { taskId, ok: fin.ok })
       this.emit('notify', {
         kind: 'agent_task_done',
@@ -330,8 +601,210 @@ export class Orchestrator extends EventEmitter {
   }
 
   /**
+   * Parse and persist the structured QA verdict. FAIL spawns a bounded fix
+   * round (re-implementation with the failure list + fresh QA); once the
+   * round budget is exhausted, escalate to a human. PASS marks the chain
+   * merge-ready.
+   */
+  private async settleQaVerdict(qa: TaskRecord): Promise<void> {
+    const verdict: QaVerdict =
+      extractQaVerdict(qa.resultText ?? '') ??
+      { verdict: 'FAIL', passed: [], failed: ['QA output contained no verdict JSON block'], repro: [] }
+    await this.patchTask(qa.id, { verdict })
+    await this.addEvent(qa.id, 'note', `QA verdict: ${verdict.verdict}${verdict.failed.length ? ` — failed: ${verdict.failed.join('; ')}` : ''}`)
+
+    if (verdict.verdict === 'PASS') {
+      this.emit('merge-ready', { qaTaskId: qa.id })
+      return
+    }
+    await this.spawnFixRound(qa, verdict)
+  }
+
+  private async spawnFixRound(qa: TaskRecord, verdict: QaVerdict): Promise<void> {
+    const implId = qa.dependsOn[0]
+    const impl = implId ? await this.getTask(implId) : null
+    if (!impl) return
+    const baseTitle = impl.title.replace(/\s+\(fix round \d+\)$/, '')
+    const rootId = impl.description.startsWith(FIX_ROUND_MARKER) ? impl.description.slice(FIX_ROUND_MARKER.length) : impl.id
+    const all = await this.listTasks()
+    const rounds = all.filter((t) => t.description === FIX_ROUND_MARKER + rootId).length
+    if (rounds >= this.policies.maxQaIterations) {
+      await this.addEvent(qa.id, 'note', `QA FAIL after ${rounds} fix round(s) — escalating to a human`)
+      this.emit('notify', {
+        kind: 'agent_task_escalation',
+        title: 'QA fix loop exhausted — human review needed',
+        body: `${baseTitle}: ${verdict.failed.join('; ') || 'QA FAIL'}`,
+      })
+      return
+    }
+    const failureList = [
+      ...verdict.failed.map((f) => `- ${f}`),
+      ...verdict.repro.map((r) => `- repro: ${r}`),
+    ].join('\n')
+    const fix = await this.createTask({
+      title: `[Implement] ${baseTitle} (fix round ${rounds + 1})`,
+      role: 'implementation',
+      projectId: impl.workspaceProjectId,
+      // reuse the chain's worktree: fixes must land on the same branch
+      cwd: impl.worktree ?? impl.cwd,
+      dependsOn: [qa.id],
+      needsApproval: false,
+      acceptanceCriteria: impl.acceptanceCriteria,
+      description: FIX_ROUND_MARKER + rootId,
+      prompt: [
+        `A previous implementation attempt for "${baseTitle}" FAILED QA (round ${rounds + 1} of ${this.policies.maxQaIterations}).`,
+        '',
+        'QA failures to fix:',
+        failureList || `- QA verdict: FAIL (no details)`,
+        '',
+        'Original instructions:',
+        impl.prompt,
+        '',
+        'Keep what already works; change only what is needed to fix the failures. Same constraints as before: minimal diff, no unrelated refactors.',
+      ].join('\n'),
+    })
+    await this.createTask({
+      title: `[QA] ${baseTitle} (fix round ${rounds + 1})`,
+      role: 'qa',
+      projectId: impl.workspaceProjectId,
+      cwd: qa.cwd,
+      dependsOn: [fix.id],
+      needsApproval: false,
+      acceptanceCriteria: impl.acceptanceCriteria,
+      prompt: [
+        `Re-validate fix round ${rounds + 1} for "${baseTitle}".`,
+        verdict.failed.length ? `Previous QA failures: ${verdict.failed.join('; ')}` : '',
+        'Review the current diff in this worktree, run available tests, and check every acceptance criterion.',
+        'End with the verdict json block.',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    })
+    await this.addEvent(qa.id, 'note', `spawned fix round ${rounds + 1} (task ${fix.id})`)
+    await this.tick()
+  }
+
+  /* ---------------- merge flow (QA PASS → human approval → merge) ---------------- */
+
+  /** Implementation tasks whose QA chain returned PASS and can be merged. */
+  async mergeCandidates(): Promise<TaskRecord[]> {
+    const all = await this.listTasks()
+    const byId = new Map(all.map((t) => [t.id, t]))
+    const out: TaskRecord[] = []
+    for (const qa of all) {
+      if (qa.role !== 'qa' || qa.status !== 'done' || qa.verdict?.verdict !== 'PASS') continue
+      for (const depId of qa.dependsOn) {
+        const impl = byId.get(depId)
+        if (impl && impl.role === 'implementation' && impl.status === 'done' && impl.worktree && !out.some((t) => t.id === impl.id)) {
+          out.push(impl)
+        }
+      }
+    }
+    return out
+  }
+
+  /**
+   * Merge a QA-approved implementation worktree back into the main checkout.
+   * Merge conflicts abort cleanly and become a new (human-approved) agent task.
+   */
+  async merge(taskId: string): Promise<{ merged: boolean; message: string }> {
+    const impl = await this.getTask(taskId)
+    if (!impl) throw new Error(`unknown task ${taskId}`)
+    if (!impl.worktree) throw new Error('task has no worktree to merge')
+    const res = await mergeWorktreeByPath(impl.worktree)
+    await this.addEvent(taskId, 'status', res.merged ? `merged into main checkout (${res.message})` : `merge failed: ${res.message}`)
+    if (!res.merged) {
+      const repoRoot = await gitToplevel(impl.worktree)
+      await this.createTask({
+        title: `[Implement] Resolve merge conflicts for "${impl.title}"`,
+        role: 'implementation',
+        projectId: impl.workspaceProjectId,
+        cwd: repoRoot,
+        needsApproval: true,
+        description: NO_ISOLATE_MARKER,
+        prompt: [
+          `The merge of the NEXUS worktree branch for task "${impl.title}" into the current branch failed:`,
+          '',
+          res.message,
+          '',
+          'Re-attempt the merge (git merge <branch>), resolve the conflicts preserving BOTH sides\' intent, run the relevant tests and commit. This task runs directly on the main checkout — be surgical.',
+        ].join('\n'),
+      })
+    }
+    return res
+  }
+
+  /* ---------------- orchestrator agent: request → plan ---------------- */
+
+  /**
+   * Decompose a free-form request into a task DAG using the orchestrator-role
+   * agent. The plan is validated (schema + dependency indices) and created as
+   * PENDING tasks for the user to review — nothing runs until tick().
+   */
+  async planFromRequest(input: {
+    request: string
+    projectRoot: string
+    projectId?: string
+  }): Promise<{ tasks: TaskRecord[]; raw: string }> {
+    const agentKind = await this.pickAgent('orchestrator')
+    const id = randomUUID()
+    const prompt = ['Request from the user:', input.request, '', 'Plan the task DAG now. Output only the json block.'].join('\n')
+    const finished = new Promise<AgentEvent>((resolve) => {
+      const handler = (payload: { taskId: string; ev: AgentEvent }) => {
+        if (payload.taskId === id && payload.ev.type === 'finished') {
+          this.deps.registry.off('agent-event', handler)
+          resolve(payload.ev)
+        }
+      }
+      this.deps.registry.on('agent-event', handler)
+    })
+    try {
+      await this.deps.registry.run(agentKind, id, {
+        prompt,
+        cwd: input.projectRoot,
+        images: [],
+        timeoutMs: this.policies.timeoutMs.orchestrator,
+        extraArgs: this.deps.knowledge?.agentArgs(agentKind) ?? [],
+        sandbox: 'read-only',
+      })
+    } catch (e) {
+      throw new Error(`planner agent failed to start: ${String(e)}`)
+    }
+    const fin = await finished
+    if (fin.type !== 'finished') throw new Error(`planner agent did not finish (${fin.type})`)
+    const raw = fin.resultText ?? ''
+    const plan = extractTaskPlan(raw)
+    if (!plan || plan.tasks.length === 0) {
+      throw new Error(`orchestrator produced no valid plan JSON. Output was: ${raw.slice(0, 500)}`)
+    }
+    const created: TaskRecord[] = []
+    const ids: string[] = []
+    for (let i = 0; i < plan.tasks.length; i++) {
+      const spec = plan.tasks[i]!
+      const badDep = spec.dependsOn.find((d) => d < 0 || d >= i)
+      if (badDep !== undefined) throw new Error(`plan task ${i} has invalid dependsOn index ${badDep} (must reference an earlier task)`)
+      const rec = await this.createTask({
+        title: spec.title,
+        role: spec.role,
+        description: 'nexus-plan',
+        prompt: spec.prompt,
+        acceptanceCriteria: spec.acceptanceCriteria,
+        projectId: input.projectId,
+        cwd: input.projectRoot,
+        dependsOn: spec.dependsOn.map((d) => ids[d]!),
+        needsApproval: spec.needsApproval,
+      })
+      ids.push(rec.id)
+      created.push(rec)
+    }
+    // no tick() — the plan is shown to the user first; the UI runs it
+    return { tasks: created, raw }
+  }
+
+  /**
    * Flagship closed-loop investigation: funnel drop → research →
-   * implementation (worktree) → QA. Returns the three linked task records.
+   * implementation (worktree) → QA (in the same worktree, structured verdict,
+   * automatic fix rounds). Returns the three linked task records.
    */
   async createInvestigationTasks(input: {
     title: string
@@ -355,6 +828,10 @@ export class Orchestrator extends EventEmitter {
       title: `[Research] ${input.title}`,
       role: 'research',
       ...base,
+      acceptanceCriteria: [
+        'Every claim cites a file path (and line reference where possible).',
+        'Confirmed defects are separated from statistical hypotheses.',
+      ],
       prompt: [
         `Players drop off at funnel event "${input.eventId}".`,
         '',
@@ -375,6 +852,10 @@ export class Orchestrator extends EventEmitter {
       ...base,
       dependsOn: [research.id],
       needsApproval: input.approvalGate ?? true,
+      acceptanceCriteria: [
+        'The diff touches only the diagnosed cause — no unrelated refactors.',
+        'Instance references, services and data flows are preserved.',
+      ],
       prompt: [
         `Implement a minimal, safe fix for the "${input.eventId}" drop-off investigated in the previous task.`,
         input.fixInstructions ?? 'Follow the research report recommendation. Keep the diff minimal.',
@@ -388,10 +869,11 @@ export class Orchestrator extends EventEmitter {
       role: 'qa',
       ...base,
       dependsOn: [implementation.id],
+      acceptanceCriteria: implementation.acceptanceCriteria,
       prompt: [
         `Validate the fix for the "${input.eventId}" drop-off implemented by the previous task.`,
         'Review the diff, check regressions around the touched code, run available tests.',
-        'Verdict: PASS or FAIL with evidence.',
+        'Verdict: PASS or FAIL with evidence — end with the verdict json block.',
       ].join('\n'),
     })
 

@@ -159,6 +159,16 @@ export interface NexusApi {
     /** run the scheduler tick manually (also runs automatically) */
     tick(): Promise<void>
     agentLogs(taskId: string): Promise<AgentEvent[]>
+    /** implementation tasks whose QA chain returned PASS and can be merged */
+    mergeCandidates(): Promise<TaskRecord[]>
+    /** merge a QA-approved implementation worktree into the main checkout */
+    merge(id: string): Promise<{ merged: boolean; message: string }>
+    /** global stop: cancel running tasks and pause the queue */
+    stopAll(): Promise<number>
+    /** lift the global stop and continue the queue */
+    resume(): Promise<void>
+    /** orchestrator agent: decompose a request into a pending task DAG (review, then tick) */
+    plan(input: { request: string; projectRoot: string; projectId?: string }): Promise<{ tasks: TaskRecord[]; raw: string }>
   }
 
   /* hub */
