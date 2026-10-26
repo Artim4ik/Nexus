@@ -68,16 +68,16 @@ export function ConnectedFoldersView() {
     : ''
 
   return (
-    <div className="flex flex-col gap-4 max-w-5xl">
+    <div className="view-stack">
       {status && (
-        <div className="grid grid-cols-4 gap-3">
+        <div className="stat-grid">
           <StatCard icon="▤" label="Folders" value={status.folders} hint={`workspace ${status.workspaceId}`} />
           <StatCard icon="≣" label="Indexed files" value={status.indexed} tone="ok" />
           <StatCard icon="ƒ" label="Symbols" value={status.symbols} />
           <StatCard icon="⚠" label="Skipped / errors" value={`${status.skippedSecret} / ${status.errors}`} tone={status.errors ? 'bad' : 'warn'} />
         </div>
       )}
-      {error && <div className="text-[12px] text-bad bg-bad/10 border border-bad/30 rounded-lg px-3 py-2">{error}</div>}
+      {error && <div className="text-[12px] text-bad bg-bad/10   rounded-lg px-3 py-2">{error}</div>}
 
       <Panel title={`Connected folders (${folders.length})`} actions={<Button variant="primary" onClick={() => void add()}>Add folder…</Button>}>
         {folders.length === 0 ? (
@@ -96,8 +96,8 @@ export function ConnectedFoldersView() {
                         <Badge tone={STATUS_TONE[f.status]}>{f.status === 'indexing' ? <><Spinner /> indexing</> : f.status}</Badge>
                         <Badge tone={f.sync_policy === 'local' ? 'dim' : 'accent'}>{remote ? `shared from ${f.machine_id}` : f.sync_policy === 'local' ? 'local' : 'shared'}</Badge>
                       </div>
-                      <div className="text-[11px] text-dim truncate font-mono">{remote ? `${POLICY_LABEL[f.sync_policy]} — file contents stay on ${f.machine_id}` : f.root_path}</div>
-                      <div className="text-[11px] text-dim">
+                      <div className="text-[12px] text-dim truncate font-mono">{remote ? `${POLICY_LABEL[f.sync_policy]} — file contents stay on ${f.machine_id}` : f.root_path}</div>
+                      <div className="text-[12px] text-dim">
                         {f.file_count} files · last indexed {f.last_indexed_at ? new Date(f.last_indexed_at).toLocaleString() : 'never'}
                         {f.last_error && <span className="text-bad"> · {f.last_error}</span>}
                       </div>
@@ -132,13 +132,13 @@ export function ConnectedFoldersView() {
                     <Button variant="ghost" onClick={() => void k.problems(f.id).then((p) => setProblems((s) => ({ ...s, [f.id]: p })))}>Skipped/errors</Button>
                   </div>}
                   {problems[f.id] && (
-                    <ul className="text-[11px] font-mono text-dim max-h-32 overflow-auto">
+                    <ul className="text-[12px] font-mono text-dim max-h-32 overflow-auto">
                       {problems[f.id]!.length === 0 && <li>none</li>}
                       {problems[f.id]!.map((p) => <li key={p.rel_path}>{p.status} · {p.rel_path}{p.error ? ` · ${p.error}` : ''}</li>)}
                     </ul>
                   )}
                   {f.sync_policy !== 'local' && !remote && (
-                    <div className="text-[11px] text-warn">
+                    <div className="text-[12px] text-warn">
                       {POLICY_LABEL[f.sync_policy]}: teammates in this Hub workspace can see {f.sync_policy === 'shared-metadata' ? 'paths, sizes and revisions' : f.sync_policy === 'shared-knowledge' ? 'extracted text, symbols and knowledge entries' : 'the full content of files you select'}. Secret and excluded files are never shared.
                     </div>
                   )}
@@ -155,7 +155,7 @@ export function ConnectedFoldersView() {
           <Button type="submit" variant="primary">Search</Button>
         </form>
         {hits && hits.length === 0 && <div className="text-[12px] text-dim">No matches in indexed content.</div>}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="feature-grid">
           <ul className="flex flex-col gap-1 max-h-[420px] overflow-auto">
             {hits?.map((h, i) => (
               <li key={i}>
@@ -164,7 +164,7 @@ export function ConnectedFoldersView() {
                     <Badge tone={h.type === 'symbol' ? 'accent' : h.type === 'knowledge' ? 'ok' : 'dim'}>{h.type}</Badge>
                     <span className="truncate">{h.type === 'knowledge' ? h.title : `${h.path}${h.line ? `:${h.line}` : ''}`}</span>
                   </div>
-                  <div className="text-[11px] text-dim truncate mt-0.5">{h.snippet}</div>
+                  <div className="text-[12px] text-dim truncate mt-0.5">{h.snippet}</div>
                 </button>
               </li>
             ))}
@@ -172,9 +172,9 @@ export function ConnectedFoldersView() {
           {preview && (
             <div className="bg-panel2 rounded-lg p-3 min-w-0">
               <div className="text-[12px] font-mono mb-2 truncate">{preview.title}</div>
-              <pre className="text-[11px] font-mono max-h-[380px] overflow-auto whitespace-pre">
+              <pre className="text-[12px] font-mono max-h-[380px] overflow-auto whitespace-pre">
                 {preview.content.split('\n').map((l, i) => (
-                  <div key={i} className={preview.line === i + 1 ? 'bg-accent/20' : undefined}><span className="text-dim/50 select-none inline-block w-10">{i + 1}</span>{l}</div>
+                  <div key={i} className={preview.line === i + 1 ? 'bg-accent/20' : undefined}><span className="text-dim select-none inline-block w-10">{i + 1}</span>{l}</div>
                 ))}
               </pre>
             </div>
@@ -211,11 +211,11 @@ export function ConnectedFoldersView() {
               ? <Button onClick={() => void run(async () => { await k.httpStop(); setHttp(null) })}>Stop</Button>
               : <Button onClick={() => void run(async () => setHttp(await k.httpStart({ port: 7341, host: httpHost.trim() || '127.0.0.1' })))}>Start</Button>}
           </div>
-          {http && <code className="block bg-bg2 rounded p-2 text-[11px] break-all select-all">{`claude mcp add --transport http nexus-remote ${http.url} --header "Authorization: Bearer ${http.token}"`}</code>}
+          {http && <code className="block bg-bg2 rounded p-2 text-[12px] break-all select-all">{`claude mcp add --transport http nexus-remote ${http.url} --header "Authorization: Bearer ${http.token}"`}</code>}
           {claudeCmd && (
             <details>
               <summary className="text-dim cursor-pointer">Manual command</summary>
-              <code className="block bg-bg2 rounded p-2 text-[11px] break-all select-all">{claudeCmd}</code>
+              <code className="block bg-bg2 rounded p-2 text-[12px] break-all select-all">{claudeCmd}</code>
             </details>
           )}
         </div>

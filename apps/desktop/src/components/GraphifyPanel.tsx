@@ -42,7 +42,7 @@ export function GraphifyPanel() {
           <span className="text-dim">Runs locally in a NEXUS-managed Python environment. Graph files are stored by NEXUS, never inside your folders.</span>
         </div>
         {error && <div className="text-bad font-mono whitespace-pre-wrap">{error}</div>}
-        {busy === 'install' && <pre className="text-[11px] text-dim max-h-32 overflow-auto">{log.join('\n')}</pre>}
+        {busy === 'install' && <pre className="text-[12px] text-dim max-h-32 overflow-auto">{log.join('\n')}</pre>}
         {status?.graphs.map(({ folderId, label, graph }) => {
           const warnings = graph ? (JSON.parse(graph.warnings) as string[]) : []
           const gaps = graph ? (JSON.parse(graph.gaps) as Array<{ path: string; name: string; line: number }>) : []
@@ -56,10 +56,10 @@ export function GraphifyPanel() {
                 <span className="flex-1" />
                 <Button disabled={!status.installed || !!busy} onClick={() => void act(folderId, () => g.rebuild(folderId))}>{busy === folderId ? <Spinner /> : 'Rebuild graph'}</Button>
               </div>
-              {graph?.error && <div className="text-bad font-mono text-[11px] whitespace-pre-wrap max-h-24 overflow-auto">{graph.error}</div>}
-              {warnings.length > 0 && <div className="text-warn text-[11px]">{warnings.slice(0, 4).join(' · ')}</div>}
+              {graph?.error && <div className="text-bad font-mono text-[12px] whitespace-pre-wrap max-h-24 overflow-auto">{graph.error}</div>}
+              {warnings.length > 0 && <div className="text-warn text-[12px]">{warnings.slice(0, 4).join(' · ')}</div>}
               {gaps.length > 0 && (
-                <div className="text-[11px] text-dim">
+                <div className="text-[12px] text-dim">
                   Not extracted by Graphify but found by NEXUS ({gaps.length}): {gaps.slice(0, 8).map((x) => `${x.name} (${x.path}:${x.line})`).join(', ')}{gaps.length > 8 ? '…' : ''}
                 </div>
               )}

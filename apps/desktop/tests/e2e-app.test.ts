@@ -6,7 +6,8 @@
  */
 import { describe, expect, it, beforeAll, afterAll } from 'vitest'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright-core'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const OUT_EXISTS = existsSync(join(__dirname, '..', 'out', 'main', 'index.js'))
@@ -15,6 +16,7 @@ const d = OUT_EXISTS ? describe : describe.skip
 let app: ElectronApplication
 let page: Page
 const errors: string[] = []
+const profile = mkdtempSync(join(tmpdir(), 'nexus-app-smoke-'))
 
 async function visible(locator: import('playwright-core').Locator, timeout = 10_000): Promise<void> {
   await locator.first().waitFor({ state: 'visible', timeout })
@@ -22,7 +24,7 @@ async function visible(locator: import('playwright-core').Locator, timeout = 10_
 
 d('NEXUS app e2e', () => {
   beforeAll(async () => {
-    app = await electron.launch({ args: [join(__dirname, '..')] })
+    app = await electron.launch({ args: [join(__dirname, '..')], env: { ...process.env, NEXUS_USER_DATA: profile } })
     page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
     page.on('pageerror', (e) => errors.push(String(e)))
@@ -31,16 +33,17 @@ d('NEXUS app e2e', () => {
 
   afterAll(async () => {
     await app.close()
+    rmSync(profile, { recursive: true, force: true })
   })
 
   it('boots into the dashboard with KPI cards', async () => {
-    await visible(page.getByText('Управляй'), 15_000)
-    await visible(page.getByText('Агентов готово'))
+    await visible(page.getByRole('heading', { name: 'Your workspace.' }), 15_000)
+    await visible(page.getByText('Work in progress'))
   })
 
   it('command palette opens via Ctrl+K and navigates', async () => {
     await page.keyboard.press('Control+k')
-    await visible(page.getByPlaceholder('Перейти к…'))
+    await visible(page.getByPlaceholder('Search views…'))
     await page.keyboard.type('visual')
     await page.keyboard.press('Enter')
     await visible(page.getByText('Dependency graph'), 5000)

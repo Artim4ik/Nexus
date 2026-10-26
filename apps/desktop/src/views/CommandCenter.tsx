@@ -62,7 +62,7 @@ export function CommandCenterView() {
   }
 
   return (
-    <div className="grid grid-cols-[380px_1fr] gap-4 max-w-6xl">
+    <div className="split-view">
       <div className="flex flex-col gap-4">
         <Panel title="Dispatch task">
           <div className="flex flex-col gap-3">
@@ -99,7 +99,7 @@ export function CommandCenterView() {
               <li key={a.kind} className="flex items-center justify-between bg-panel2 rounded-lg px-3 py-2 text-[13px]">
                 <div className="min-w-0">
                   <div className="truncate">{a.label}</div>
-                  <div className="text-[11px] text-dim truncate">{a.version ?? a.notes[0] ?? ''}</div>
+                  <div className="text-[12px] text-dim truncate">{a.version ?? a.notes[0] ?? ''}</div>
                 </div>
                 <Badge tone={a.installed ? 'ok' : 'bad'}>{a.installed ? 'ready' : 'missing'}</Badge>
               </li>
@@ -118,7 +118,7 @@ export function CommandCenterView() {
                 <div className="flex items-center gap-3 px-3 py-2">
                   <button className="flex-1 text-left min-w-0" onClick={() => setOpenTask(openTask === t.id ? null : t.id)}>
                     <div className="text-[13px] truncate">{t.title}</div>
-                    <div className="text-[11px] text-dim">
+                    <div className="text-[12px] text-dim">
                       {t.role} · depends on {t.dependsOn.length} · {t.agentKind ?? 'unassigned'}
                     </div>
                   </button>
@@ -137,12 +137,12 @@ export function CommandCenterView() {
                   )}
                 </div>
                 {openTask === t.id && (
-                  <div className="border-t border-edge px-3 py-2 max-h-64 overflow-y-auto font-mono text-[11px] leading-relaxed">
+                  <div className="  px-3 py-2 max-h-64 overflow-y-auto font-mono text-[12px] leading-relaxed">
                     {logs.length === 0 && <div className="text-dim">no agent output yet</div>}
                     {logs.map((l, i) => (
-                      <div key={i} className="text-dim/80 whitespace-pre-wrap break-all">{l.text}</div>
+                      <div key={i} className="text-dim whitespace-pre-wrap break-all">{l.text}</div>
                     ))}
-                    {t.resultText && <div className="mt-2 pt-2 border-t border-edge whitespace-pre-wrap">{t.resultText}</div>}
+                    {t.resultText && <div className="mt-2 pt-2   whitespace-pre-wrap">{t.resultText}</div>}
                   </div>
                 )}
               </li>

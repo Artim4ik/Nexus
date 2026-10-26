@@ -114,6 +114,12 @@ async function publishPatchIfAny(task: TaskRecord): Promise<void> {
 function registerIpc(): void {
   /* ----- app ----- */
   ipcMain.handle('app:version', () => app.getVersion())
+  ipcMain.handle('app:setTheme', (_e, theme: unknown) => {
+    if (theme !== 'light' && theme !== 'dark') throw new Error('Invalid theme')
+    const color = theme === 'dark' ? '#0b0c10' : '#edeff3'
+    mainWindow?.setBackgroundColor(color)
+    if (process.platform === 'win32') mainWindow?.setTitleBarOverlay({ color, symbolColor: theme === 'dark' ? '#a3a8b4' : '#565c69', height: 34 })
+  })
   ipcMain.handle('app:openPath', (_e, p: string) => shell.openPath(p))
   ipcMain.handle('app:pickDirectory', async () => {
     const res = await dialog.showOpenDialog(mainWindow!, { properties: ['openDirectory'] })
@@ -758,11 +764,11 @@ function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
-    minWidth: 1100,
-    minHeight: 700,
-    backgroundColor: '#0b0d12',
+    minWidth: 640,
+    minHeight: 520,
+    backgroundColor: '#edeff3',
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#0b0d12', symbolColor: '#9aa3b2', height: 36 },
+    titleBarOverlay: { color: '#edeff3', symbolColor: '#565c69', height: 34 },
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

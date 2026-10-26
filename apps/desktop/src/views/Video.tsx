@@ -121,7 +121,7 @@ export function VideoView() {
   const autoDirect = async (useAgent: boolean) => {
     if (!activeId || busy || !nlRequest.trim()) return
     setBusy(true)
-    setNlStatus(useAgent ? '🎬 Снимаем в игре и монтируем с агентом… (до пары минут)' : '🎬 Снимаем в игре и монтируем…')
+    setNlStatus(useAgent ? 'Снимаем в игре и монтируем с агентом… (до пары минут)' : 'Снимаем в игре и монтируем…')
     try {
       const result = await window.nexus.video.autodirect(activeId, nlRequest.trim(), useAgent)
       const parts = [...result.applied, result.captured ? `футаж ${result.captured.durationSec.toFixed(1)}с из ${result.captured.frames} кадров` : null, result.reason].filter(Boolean)
@@ -135,7 +135,7 @@ export function VideoView() {
   }
 
   return (
-    <div className="grid grid-cols-[280px_1fr] gap-4 max-w-6xl">
+    <div className="split-view split-view-compact">
       <div className="flex flex-col gap-4">
         <Panel title="New project">
           <div className="flex flex-col gap-2">
@@ -185,8 +185,8 @@ export function VideoView() {
                 <div className="flex gap-2 flex-wrap">
                   <Button variant="primary" onClick={() => void nlEdit('deterministic')} disabled={busy || !nlRequest.trim()}>Применить</Button>
                   <Button onClick={() => void nlEdit('agent')} disabled={busy || !nlRequest.trim()}>Спросить агента</Button>
-                  <Button onClick={() => void autoDirect(false)} disabled={busy || !nlRequest.trim()} title="Сами снимаем геймплей в Roblox Studio через MCP, затем монтируем по запросу">🎬 Снять в игре и смонтировать</Button>
-                  <Button onClick={() => void autoDirect(true)} disabled={busy || !nlRequest.trim()} title="Съёмка + AI-монтаж через агента (Claude/Codex)">🎬 Снять и смонтировать с AI</Button>
+                  <Button onClick={() => void autoDirect(false)} disabled={busy || !nlRequest.trim()} title="Сами снимаем геймплей в Roblox Studio через MCP, затем монтируем по запросу">Снять в игре и смонтировать</Button>
+                  <Button onClick={() => void autoDirect(true)} disabled={busy || !nlRequest.trim()} title="Съёмка + AI-монтаж через агента (Claude/Codex)">Снять и смонтировать с AI</Button>
                 </div>
                 <div role="status" className="text-[12px] text-dim">{nlStatus}</div>
               </div>
@@ -197,21 +197,20 @@ export function VideoView() {
               <div className="flex flex-col gap-3">
                 <div className="text-[12px] text-dim">{active.assetIds.length} asset(s) · {active.scenes.length} scenes · {active.captions.length} caption cues</div>
                 {active.scenes.length > 0 && (
-                  <div className="flex h-8 rounded overflow-hidden border border-edge">
+                  <div className="flex h-8 rounded overflow-hidden  ">
                     {active.scenes.map((s, i) => (
                       <div
                         key={i}
                         title={`${fmt(s.startSec)} – ${fmt(s.endSec)}`}
                         style={{
                           width: `${((s.endSec - s.startSec) / (active.scenes[active.scenes.length - 1]!.endSec || 1)) * 100}%`,
-                          background: i % 2 ? '#232a3d' : '#1b2233',
-                          borderRight: '1px solid #0b0d12',
+                          background: i % 2 ? 'var(--timeline-a)' : 'var(--timeline-b)',
                         }}
                       />
                     ))}
                   </div>
                 )}
-                <div className="text-[11px] uppercase tracking-wide text-dim">Timeline ({active.clips.length} clips)</div>
+                <div className="text-[12px] uppercase tracking-wide text-dim">Timeline ({active.clips.length} clips)</div>
                 <ul className="flex flex-col gap-1.5">
                   {active.clips.map((c) => (
                     <li key={c.id} className="flex items-center gap-3 bg-panel2 rounded-lg px-3 py-1.5 text-[12px]">

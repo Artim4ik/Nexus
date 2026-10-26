@@ -30,7 +30,7 @@ export function IntegrationsView() {
   }
 
   return (
-    <div className="flex flex-col gap-4 max-w-4xl">
+    <div className="view-stack">
       <Panel title="AI agents (native CLI integrations)">
         <ul className="flex flex-col gap-2">
           {agents.map((a) => (
@@ -38,19 +38,19 @@ export function IntegrationsView() {
               <div className="flex items-center gap-3">
                 <span className="text-[13px] font-medium">{a.label}</span>
                 <Badge tone={a.installed ? 'ok' : 'bad'}>{a.installed ? (a.authenticated === undefined ? 'installed' : a.authenticated ? 'authenticated' : 'not signed in') : 'not found'}</Badge>
-                {a.version && <span className="text-[11px] text-dim font-mono">{a.version}</span>}
+                {a.version && <span className="text-[12px] text-dim font-mono">{a.version}</span>}
                 <div className="flex-1" />
                 <Button variant="ghost" onClick={reload}>Re-probe</Button>
               </div>
               <div className="flex flex-wrap gap-1">
                 {a.capabilities.map((c) => <Badge key={c} tone="accent">{c}</Badge>)}
               </div>
-              {a.authHint && <div className="text-[11px] text-dim">{a.authHint}</div>}
-              {a.notes.map((n, i) => <div key={i} className="text-[11px] text-dim/70">{n}</div>)}
+              {a.authHint && <div className="text-[12px] text-dim">{a.authHint}</div>}
+              {a.notes.map((n, i) => <div key={i} className="text-[12px] text-dim">{n}</div>)}
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-[11px] text-dim">
+        <p className="mt-3 text-[12px] text-dim">
           NEXUS drives agents through their official headless CLIs — no API keys, no model-provider accounts.
           Credentials stay inside each agent's own login on this machine.
         </p>
@@ -71,7 +71,7 @@ export function IntegrationsView() {
               {busy ? <Spinner /> : 'Подключить Studio (мост Roblox)'}
             </Button>
             {bridge && (
-              <span className="text-[11px] text-dim font-mono truncate max-w-[340px]" title={bridge.path}>
+              <span className="text-[12px] text-dim font-mono truncate max-w-[340px]" title={bridge.path}>
                 мост: {bridge.path} {bridge.exists ? '✓' : '(файл не найден — запусти Studio с включённым MCP)'}
               </span>
             )}
@@ -90,7 +90,7 @@ export function IntegrationsView() {
           {studio && (
             <div className="flex flex-col gap-1.5 text-[12px] text-dim">
               <div>State: <Badge tone={studio.state === 'connected' ? 'ok' : studio.state === 'error' ? 'bad' : 'dim'}>{studio.state}</Badge></div>
-              {studio.lastError && <div className="text-bad/80 text-[11px]">{studio.lastError.slice(0, 260)}</div>}
+              {studio.lastError && <div className="text-bad/80 text-[12px]">{studio.lastError.slice(0, 260)}</div>}
               {studio.tools.length > 0 && (
                 <div className="flex flex-wrap gap-1 mt-1">
                   {studio.tools.map((t) => <Badge key={t}>{t}</Badge>)}
@@ -98,7 +98,7 @@ export function IntegrationsView() {
               )}
             </div>
           )}
-          <p className="text-[11px] text-dim">
+          <p className="text-[12px] text-dim">
             Studio: File → Bisector/Extensions → включи MCP-мост, Studio должен быть запущен.
             Все правки идут через safety-конвейер: снапшот → классификация → одобрение → применение → откат.
           </p>

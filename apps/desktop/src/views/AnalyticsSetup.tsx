@@ -82,14 +82,14 @@ export function AnalyticsSetupPanel() {
         <div className="flex flex-col gap-4">
           {/* endpoint + key */}
           <div className="flex flex-col gap-2">
-            <div className="text-[11px] uppercase tracking-wider text-dim/80">Endpoint приёма событий (POST /api/telemetry/batch)</div>
+            <div className="text-[12px] uppercase tracking-wider text-dim">Endpoint приёма событий (POST /api/telemetry/batch)</div>
             <div className="flex gap-2 items-center">
-              <code className="flex-1 font-mono text-[12px] bg-panel2 border border-edge rounded-lg px-3 py-2 truncate">{ingestUrl}/api/telemetry/batch</code>
+              <code className="flex-1 font-mono text-[12px] bg-panel2   rounded-lg px-3 py-2 truncate">{ingestUrl}/api/telemetry/batch</code>
               <Button onClick={() => void copy('url', `${ingestUrl}/api/telemetry/batch`)}>{copied === 'url' ? '✓' : 'Копировать'}</Button>
             </div>
-            <div className="text-[11px] uppercase tracking-wider text-dim/80 mt-1">Ingest-ключ workspace (owner-only)</div>
+            <div className="text-[12px] uppercase tracking-wider text-dim mt-1">Ingest-ключ workspace (owner-only)</div>
             <div className="flex gap-2 items-center">
-              <code className="flex-1 font-mono text-[12px] bg-panel2 border border-edge rounded-lg px-3 py-2 truncate">
+              <code className="flex-1 font-mono text-[12px] bg-panel2   rounded-lg px-3 py-2 truncate">
                 {ingestKey ? keyShown : 'недоступен (нужна роль owner в workspace)'}
               </code>
               {ingestKey && (
@@ -107,7 +107,7 @@ export function AnalyticsSetupPanel() {
                 </>
               )}
             </div>
-            <div className="text-[11px] text-dim/70">
+            <div className="text-[12px] text-dim">
               Ключ — секрет workspace, а не твой аккаунт: его знают только игровые серверы. Утечка ≠ доступ к данным — ротируй здесь.
             </div>
           </div>
@@ -115,7 +115,7 @@ export function AnalyticsSetupPanel() {
           {/* luau bootstrap */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2">
-              <div className="text-[11px] uppercase tracking-wider text-dim/80">Bootstrap для игры (Luau)</div>
+              <div className="text-[12px] uppercase tracking-wider text-dim">Bootstrap для игры (Luau)</div>
               <Input
                 value={gameId}
                 onChange={(e) => {
@@ -127,19 +127,19 @@ export function AnalyticsSetupPanel() {
               />
               <Button onClick={() => void copy('luau', luauSnippet)}>{copied === 'luau' ? '✓ Скопировано' : 'Копировать сниппет'}</Button>
             </div>
-            <pre className="font-mono text-[11px] leading-relaxed bg-bg border border-edge rounded-xl p-3 overflow-x-auto max-h-72">{luauSnippet}</pre>
-            <div className="text-[11px] text-dim/70">
+            <pre className="font-mono text-[12px] leading-relaxed bg-bg   rounded-xl p-3 overflow-x-auto max-h-72">{luauSnippet}</pre>
+            <div className="text-[12px] text-dim">
               Пакет шлёт батчи на hub (или зеркалит в AnalyticsService). События появляются в этой воронке через несколько секунд.
             </div>
           </div>
 
           {/* open cloud */}
-          <div className="flex flex-col gap-2 border-t border-edge/60 pt-3">
+          <div className="flex flex-col gap-2   pt-3">
             <div className="flex items-center gap-2">
-              <div className="text-[11px] uppercase tracking-wider text-dim/80">Open Cloud API key (официальная аналитика Roblox)</div>
+              <div className="text-[12px] uppercase tracking-wider text-dim">Open Cloud API key (официальная аналитика Roblox)</div>
               <Badge tone="warn">бета</Badge>
             </div>
-            <div className="text-[11px] text-dim">
+            <div className="text-[12px] text-dim">
               Ключ хранится только локально и никуда не пересылается. Получи его на{' '}
               <a
                 className="text-accent underline"

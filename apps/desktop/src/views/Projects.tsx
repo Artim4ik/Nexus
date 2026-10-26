@@ -36,7 +36,7 @@ export function ProjectsView() {
   }
 
   return (
-    <div className="flex flex-col gap-4 max-w-4xl">
+    <div className="view-stack">
       <Panel title="Add project">
         <div className="flex gap-2 items-end">
           <Field label="Project name">
@@ -55,7 +55,7 @@ export function ProjectsView() {
               <li key={p.id} className="flex items-center gap-3 bg-panel2 rounded-lg px-3 py-2.5">
                 <div className="flex-1 min-w-0">
                   <div className="text-[13px] font-medium">{p.name}</div>
-                  <div className="text-[11px] text-dim truncate font-mono">{p.rootPath}</div>
+                  <div className="text-[12px] text-dim truncate font-mono">{p.rootPath}</div>
                 </div>
                 {graphInfo[p.id] && (
                   <Badge tone="accent">{graphInfo[p.id]!.nodes} nodes · {graphInfo[p.id]!.edges} edges</Badge>

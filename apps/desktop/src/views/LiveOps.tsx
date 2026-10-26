@@ -115,8 +115,8 @@ export function LiveOpsView() {
   }
 
   return (
-    <div className="flex flex-col gap-4 max-w-5xl">
-      <div className="grid grid-cols-2 gap-4">
+    <div className="view-stack">
+      <div className="feature-grid">
         <Panel
           title="Onboarding funnel"
           actions={<Button onClick={() => void loadFunnel()}>{funnelLoading ? <Spinner /> : 'Refresh'}</Button>}
@@ -130,7 +130,7 @@ export function LiveOpsView() {
                 const entry = glossary[s.event]
                 const result = analysis[s.event]
                 return (
-                  <div key={s.index} className="flex flex-col gap-1.5 border border-edge rounded-lg p-2 bg-panel2/40">
+                  <div key={s.index} className="flex flex-col gap-1.5   rounded-lg p-2 bg-panel2/40">
                     <div className="flex items-center gap-2">
                       <div className="w-32 text-[12px] text-dim truncate" title={s.event}>{s.label}</div>
                       <div className="flex-1 h-5 bg-panel2 rounded overflow-hidden">
@@ -138,11 +138,11 @@ export function LiveOpsView() {
                           className="h-full rounded bar-fill"
                           style={{
                             width: `${Math.max(s.conversionFromStart * 100, 2)}%`,
-                            background: s.dropRate > 0.5 ? 'linear-gradient(90deg,#ffb454,#ff6b7a)' : 'linear-gradient(90deg,#5b8cff,#3ecf8e)',
+                            background: s.dropRate > 0.5 ? 'var(--color-warn)' : 'var(--color-accent)',
                           }}
                         />
                       </div>
-                      <div className="w-24 text-right text-[11px] text-dim">
+                      <div className="w-24 text-right text-[12px] text-dim">
                         {s.reached} · {(s.dropRate * 100).toFixed(0)}% drop
                       </div>
                       <Button
@@ -151,12 +151,12 @@ export function LiveOpsView() {
                         title={entry ? 'Glossary set — AI knows this event' : 'Add a glossary meaning below for best results'}
                         onClick={() => void aiAnalyze(s.event, stats)}
                       >
-                        {analyzing === s.event ? '…' : '🤖 AI'}
+                        {analyzing === s.event ? '…' : 'Analyze'}
                       </Button>
                     </div>
                     <GlossaryRow event={s.event} entry={entry} onSave={saveGlossary} />
                     {result && (
-                      <div className="text-[11px] bg-bg rounded-lg border border-edge p-2 max-h-40 overflow-y-auto whitespace-pre-wrap">
+                      <div className="text-[12px] bg-bg rounded-lg   p-2 max-h-40 overflow-y-auto whitespace-pre-wrap">
                         <span className="text-dim">[{result.status}] </span>
                         {result.result ?? 'AI is analyzing this step with focused context (glossary + linked scripts + funnel stats)…'}
                       </div>
@@ -164,7 +164,7 @@ export function LiveOpsView() {
                   </div>
                 )
               })}
-              <div className="text-[11px] text-dim mt-1">{funnel.totalSessions} sessions analyzed</div>
+              <div className="text-[12px] text-dim mt-1">{funnel.totalSessions} sessions analyzed</div>
             </div>
           )}
         </Panel>
@@ -175,7 +175,7 @@ export function LiveOpsView() {
             <Button variant="primary" disabled={!newTitle.trim() || !funnel} onClick={() => void createInvestigation()}>
               Create from worst funnel step
             </Button>
-            <p className="text-[11px] text-dim">
+            <p className="text-[12px] text-dim">
               The closed loop: funnel drop → Research subagent diagnoses → Implementation drafts a fix in an isolated
               worktree → QA validates → you approve before anything touches Studio.
             </p>
@@ -193,7 +193,7 @@ export function LiveOpsView() {
                 <div className="flex items-center gap-3">
                   <div className="flex-1 min-w-0">
                     <div className="text-[13px] font-medium truncate">{inv.title}</div>
-                    <div className="text-[11px] text-dim">event: {inv.funnelStepEvent ?? '—'}</div>
+                    <div className="text-[12px] text-dim">event: {inv.funnelStepEvent ?? '—'}</div>
                   </div>
                   <Badge tone={inv.status === 'closed' ? 'ok' : inv.status === 'fix_ready' ? 'warn' : 'accent'}>{inv.status}</Badge>
                   <Button variant="ghost" onClick={() => void mapEventScripts(inv)}>Map scripts</Button>
@@ -201,7 +201,7 @@ export function LiveOpsView() {
                 </div>
                 {mapped[inv.id] && (
                   <div className="flex flex-wrap gap-2">
-                    {mapped[inv.id]!.length === 0 && <span className="text-[11px] text-dim">no linked scripts found — index the project in Visual Brain first</span>}
+                    {mapped[inv.id]!.length === 0 && <span className="text-[12px] text-dim">no linked scripts found — index the project in Visual Brain first</span>}
                     {mapped[inv.id]!.map((n) => (
                       <Badge key={n.nodeId} tone="accent">{n.name} · {n.kind}</Badge>
                     ))}
@@ -238,13 +238,13 @@ function GlossaryRow({ event, entry, onSave }: {
         value={meaning}
         onChange={(e) => { setMeaning(e.target.value); setDirty(true) }}
         placeholder={`что такое «${event}» в этой игре (напр.: бассейн — мини-игра с прыжком, 3-й шаг туториала)`}
-        className="flex-1 !text-[11px]"
+        className="flex-1 !text-[12px]"
       />
       <Input
         value={fixHint}
         onChange={(e) => { setFixHint(e.target.value); setDirty(true) }}
         placeholder="подсказка для фикса (необязательно)"
-        className="w-52 !text-[11px]"
+        className="w-52 !text-[12px]"
       />
       {dirty && (
         <Button variant="ok" onClick={() => void onSave(event, meaning, fixHint)}>✓</Button>

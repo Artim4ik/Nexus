@@ -1,101 +1,83 @@
 import { useEffect, useState } from 'react'
-import { Panel, Badge, Button, Empty, StatCard } from '../components/ui'
+import { ArrowRight, BookOpen, ChartNoAxesCombined, Check, ChevronRight, Clock3, Command, Film, Folder, Network, Plus, Users, Boxes } from 'lucide-react'
+import { Badge, Button, Panel, Spinner } from '../components/ui'
 import type { AgentDiscoverInfo, TaskRecord } from '@nexus/shared'
+import type { ProjectRow } from '../../shared/ipc'
 import type { ViewId } from '../App'
 
 export function DashboardView({ onNavigate }: { onNavigate: (v: ViewId) => void }) {
   const [agents, setAgents] = useState<AgentDiscoverInfo[]>([])
   const [tasks, setTasks] = useState<TaskRecord[]>([])
-  const [version, setVersion] = useState('')
+  const [projects, setProjects] = useState<ProjectRow[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
+  const [agentsLoading, setAgentsLoading] = useState(true)
 
   useEffect(() => {
-    void window.nexus.appVersion().then(setVersion)
-    void window.nexus.agents.discover().then(setAgents)
-    void window.nexus.tasks.list().then(setTasks)
+    let active = true
+    const reload = async () => {
+      try {
+        const [nextTasks, nextProjects] = await Promise.all([
+          window.nexus.tasks.list(), window.nexus.projects.list(),
+        ])
+        if (active) { setTasks(nextTasks); setProjects(nextProjects); setError(false) }
+      } catch { if (active) setError(true) }
+      finally { if (active) setLoading(false) }
+    }
+    void reload()
+    void window.nexus.agents.discover().then((next) => { if (active) setAgents(next) }).catch(() => { if (active) setError(true) }).finally(() => { if (active) setAgentsLoading(false) })
+    const off = window.nexusEvents.onTaskChanged(() => void reload())
+    return () => { active = false; off() }
   }, [])
 
-  const installed = agents.filter((a) => a.installed)
-  const running = tasks.filter((t) => t.status === 'running')
-  const awaiting = tasks.filter((t) => t.status === 'awaiting_approval')
-  const done = tasks.filter((t) => t.status === 'done')
-
-  const cards: Array<{ id: ViewId; title: string; desc: string; icon: string }> = [
-    { id: 'command', title: 'AI Command Center', desc: 'Subagents, approval gates, live logs', icon: '⌘' },
-    { id: 'liveops', title: 'Roblox LiveOps', desc: 'Funnels → investigations → fixes', icon: '◭' },
-    { id: 'brain', title: 'Visual Brain', desc: 'Luau graph and event mapping', icon: '✳' },
-    { id: 'uigen', title: 'UI Generator', desc: 'Screenshots → editable UI', icon: '▣' },
-    { id: 'video', title: 'Video Studio', desc: 'Highlights, captions, export', icon: '▶' },
-    { id: 'team', title: 'Team Workspace', desc: 'Hub, notifications, activity', icon: '⊕' },
+  const installed = agents.filter((agent) => agent.installed)
+  const running = tasks.filter((task) => task.status === 'running')
+  const awaiting = tasks.filter((task) => task.status === 'awaiting_approval')
+  const done = tasks.filter((task) => task.status === 'done')
+  const tools = [
+    { id: 'liveops' as const, title: 'Roblox LiveOps', desc: 'Funnels & investigations', icon: ChartNoAxesCombined },
+    { id: 'brain' as const, title: 'Visual Brain', desc: 'Explore your codebase', icon: Network },
+    { id: 'uigen' as const, title: 'UI Generator', desc: 'Screenshot to Studio', icon: Boxes },
+    { id: 'video' as const, title: 'Video Studio', desc: 'Edit & export gameplay', icon: Film },
+    { id: 'brain2' as const, title: 'Second Brain', desc: 'Documents & decisions', icon: BookOpen },
+    { id: 'team' as const, title: 'Team Workspace', desc: 'People & shared work', icon: Users },
   ]
 
   return (
-    <div className="flex flex-col gap-5 max-w-5xl">
-      {/* hero */}
-      <div className="rise">
-        <h1 className="text-[26px] font-semibold leading-tight">
-          Управляй <span className="grad-text">всей разработкой</span> из одного окна
-        </h1>
-        <p className="text-dim text-[13px] mt-1">
-          NEXUS v{version} · локально-first · нативные AI-агенты · Roblox-aware
-        </p>
+    <div className="dashboard">
+      <div className="dashboard-heading">
+        <div className="page-heading"><h1>Your workspace.</h1><p>A place to build, understand, and ship your game.</p></div>
+        <Button variant="primary" onClick={() => onNavigate('command')}><Plus size={17} /> New task</Button>
       </div>
-
-      {/* KPI */}
-      <div className="grid grid-cols-4 gap-3">
-        <StatCard className="rise-1" icon="⌘" label="Агентов готово" value={installed.length} tone={installed.length > 0 ? 'ok' : 'warn'} hint={installed.map((a) => a.label).join(' · ') || 'Установи claude или codex'} />
-        <StatCard className="rise-2" icon="⚡" label="Выполняется" value={running.length} tone="accent" hint={running.length ? 'Живые сабагент-сессии' : 'Нет активных задач'} />
-        <StatCard className="rise-3" icon="⚑" label="Ждут одобрения" value={awaiting.length} tone={awaiting.length > 0 ? 'warn' : 'accent'} hint="Гейты перед изменениями" />
-        <StatCard className="rise-4" icon="✓" label="Завершено задач" value={done.length} tone="ok" />
+      {error && <div className="dashboard-error" role="status">Workspace data could not be loaded. <button onClick={() => onNavigate('integrations')}>Check integrations <ArrowRight size={14} /></button></div>}
+      <div className="dashboard-overview" aria-busy={loading}>
+        <section className="work-summary" aria-labelledby="summary-title">
+          <div className="summary-top"><span id="summary-title">Work in progress</span><Command size={22} strokeWidth={1.5} /></div>
+          <div className="summary-number">{loading ? <Spinner /> : running.length}<span>{running.length === 1 ? 'task running' : 'tasks running'}</span></div>
+          <div className="summary-bottom"><span>{agentsLoading ? 'Checking agents…' : `${installed.length} ${installed.length === 1 ? 'agent' : 'agents'} available`}</span><button onClick={() => onNavigate('command')} aria-label="Open AI Command Center"><ArrowRight size={21} /></button></div>
+        </section>
+        <section className="workspace-totals" aria-label="Task and project totals">
+          <button onClick={() => onNavigate('command')}><span className="total-label"><Clock3 size={17} /> Awaiting approval</span><span className="total-number">{loading ? '…' : awaiting.length}<ChevronRight size={17} /></span></button>
+          <button onClick={() => onNavigate('command')}><span className="total-label"><Check size={17} /> Tasks completed</span><span className="total-number">{loading ? '…' : done.length}<ChevronRight size={17} /></span></button>
+          <button onClick={() => onNavigate('projects')}><span className="total-label"><Folder size={17} /> Projects</span><span className="total-number">{loading ? '…' : projects.length}<ChevronRight size={17} /></span></button>
+        </section>
       </div>
-
-      {/* feature tiles */}
-      <div className="grid grid-cols-3 gap-3">
-        {cards.map((c, i) => (
-          <button
-            key={c.id}
-            onClick={() => onNavigate(c.id)}
-            className={`text-left bg-panel border border-edge rounded-2xl p-4 card-lift rise rise-${(i % 4) + 1} group`}
-          >
-            <div className="grid size-9 place-items-center rounded-xl border border-accent/25 bg-gradient-to-br from-[#6f7dff]/20 to-[#9d6bff]/5 text-[15px] text-[#aab4ff] mb-2.5 group-hover:scale-105 transition-transform">
-              {c.icon}
-            </div>
-            <div className="font-medium text-[14px]">{c.title}</div>
-            <div className="text-[12px] text-dim mt-0.5">{c.desc}</div>
-          </button>
-        ))}
-      </div>
-
-      {/* queues */}
-      <div className="grid grid-cols-2 gap-3">
-        <Panel title="Гейты одобрения" actions={<Button variant="ghost" onClick={() => onNavigate('command')}>Открыть →</Button>}>
-          {awaiting.length === 0
-            ? <Empty icon="✓" title="Нет задач, ожидающих одобрения" />
-            : (
-              <ul className="flex flex-col gap-2">
-                {awaiting.slice(0, 5).map((t) => (
-                  <li key={t.id} className="flex items-center justify-between bg-panel2 rounded-xl px-3 py-2.5 border border-edge/60">
-                    <span className="text-[13px] truncate">{t.title}</span>
-                    <Badge tone="warn">awaiting</Badge>
-                  </li>
-                ))}
-              </ul>
-            )}
+      <div className="dashboard-main">
+        <Panel title="Activity" className="activity-panel" actions={<Button variant="ghost" onClick={() => onNavigate('command')}>All tasks <ArrowRight size={15} /></Button>}>
+          {loading ? <div className="activity-empty"><Spinner /><p>Loading your tasks…</p></div> : tasks.length === 0 ? (
+            <div className="activity-empty"><span className="activity-empty-icon"><Command size={30} strokeWidth={1.3} /></span><h3>Ready when you are</h3><p>Give an agent a task. Follow its progress and review the result here.</p><Button onClick={() => onNavigate(projects.length ? 'command' : 'projects')}>{projects.length ? 'Create your first task' : 'Connect your first project'}<ArrowRight size={15} /></Button></div>
+          ) : (
+            <ul className="activity-list">{[...awaiting, ...running, ...tasks.filter((task) => task.status !== 'running' && task.status !== 'awaiting_approval')].slice(0, 5).map((task) => (
+              <li key={task.id}><button onClick={() => onNavigate('command')}><span className="activity-task-icon"><Command size={18} /></span><span className="activity-task-text"><strong>{task.title}</strong><small>{task.agentKind ?? task.role}</small></span><Badge tone={task.status === 'done' ? 'ok' : task.status === 'failed' ? 'bad' : task.status === 'awaiting_approval' ? 'warn' : 'dim'}>{task.status.replaceAll('_', ' ')}</Badge><ChevronRight size={16} /></button></li>
+            ))}</ul>
+          )}
         </Panel>
-        <Panel title="Запущенные агенты">
-          {running.length === 0
-            ? <Empty icon="◌" title="Нет активных сессий" hint="Отправь задачу из AI Command Center" />
-            : (
-              <ul className="flex flex-col gap-2">
-                {running.slice(0, 5).map((t) => (
-                  <li key={t.id} className="flex items-center justify-between bg-panel2 rounded-xl px-3 py-2.5 border border-edge/60">
-                    <span className="text-[13px] truncate">{t.title}</span>
-                    <Badge tone="accent">{t.agentKind}</Badge>
-                  </li>
-                ))}
-              </ul>
-            )}
+        <Panel title="Your projects" className="dashboard-projects" actions={<Button variant="ghost" onClick={() => onNavigate('projects')}>Manage <ArrowRight size={15} /></Button>}>
+          {projects.length ? <ul className="project-shortlist">{projects.slice(0, 3).map((project) => <li key={project.id}><button onClick={() => onNavigate('projects')}><Folder size={22} strokeWidth={1.5} /><span><strong>{project.name}</strong><small>{project.rootPath}</small></span><ChevronRight size={16} /></button></li>)}</ul> : <div className="projects-empty"><Folder size={26} strokeWidth={1.4} /><h3>Start with your source</h3><p>Connect a project folder to give your tools a shared starting point.</p><button onClick={() => onNavigate('projects')}>Add a project <Plus size={16} /></button></div>}
+          <button className="knowledge-shortcut" onClick={() => onNavigate('knowledge')}><BookOpen size={17} /><span>Connect reference folders</span><ChevronRight size={16} /></button>
         </Panel>
       </div>
+      <section className="tool-directory" aria-labelledby="tools-title"><div className="directory-heading"><h2 id="tools-title">Make something.</h2><p>Your tools, in one place.</p></div><div className="tool-grid">{tools.map(({id, title, desc, icon: Icon}) => <button key={id} onClick={() => onNavigate(id)}><Icon size={22} strokeWidth={1.5} /><span><strong>{title}</strong><small>{desc}</small></span><ArrowRight size={17} /></button>)}</div></section>
     </div>
   )
 }

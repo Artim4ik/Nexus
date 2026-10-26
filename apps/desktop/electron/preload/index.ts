@@ -16,6 +16,7 @@ function subscribe<T>(channel: string): (handler: (payload: T) => void) => () =>
 
 const api: NexusApi = {
   appVersion: () => ipcRenderer.invoke('app:version'),
+  setTheme: (theme) => ipcRenderer.invoke('app:setTheme', theme),
   openPath: (p) => ipcRenderer.invoke('app:openPath', p),
   pickDirectory: () => ipcRenderer.invoke('app:pickDirectory'),
   pickFile: (filters) => ipcRenderer.invoke('app:pickFile', filters),

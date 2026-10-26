@@ -9,7 +9,7 @@ interface Shown {
   nodes: Array<{ id: string; kind: string; name: string; filePath?: string; instancePath?: string; line?: number; source?: string }>
   edges: Array<{ from: string; to: string; kind: string; provenance?: string; filePath?: string; line?: number }>
 }
-const PROV_COLORS: Record<string, string> = { EXTRACTED: '#3a4a6b', INFERRED: '#6b5a2e', AMBIGUOUS: '#7a2e3a', NEXUS_VERIFIED: '#2e7a55', NEXUS_NATIVE: '#232836' }
+const PROV_COLORS: Record<string, string> = { EXTRACTED: 'var(--graph-line)', INFERRED: 'var(--graph-inferred)', AMBIGUOUS: 'var(--graph-ambiguous)', NEXUS_VERIFIED: 'var(--graph-verified)', NEXUS_NATIVE: 'var(--graph-line)' }
 
 const KIND_COLORS: Record<string, string> = {
   module: '#5b8cff',
@@ -53,7 +53,7 @@ function GraphSvg({ graph, onSelect, selected }: { graph: Shown; onSelect: (id: 
         const a = pos.get(e.from)
         const b = pos.get(e.to)
         if (!a || !b) return null
-        return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={PROV_COLORS[e.provenance ?? 'NEXUS_NATIVE'] ?? '#232836'} strokeWidth={1} strokeDasharray={e.provenance === 'INFERRED' || e.provenance === 'AMBIGUOUS' ? '3 2' : undefined} />
+        return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={PROV_COLORS[e.provenance ?? 'NEXUS_NATIVE'] ?? 'var(--graph-line)'} strokeWidth={1} strokeDasharray={e.provenance === 'INFERRED' || e.provenance === 'AMBIGUOUS' ? '3 2' : undefined} />
       })}
       {graph.nodes.map((n) => {
         const p = pos.get(n.id)
@@ -62,7 +62,7 @@ function GraphSvg({ graph, onSelect, selected }: { graph: Shown; onSelect: (id: 
         return (
           <g key={n.id} onClick={() => onSelect(n.id)} className="cursor-pointer">
             <circle cx={p.x} cy={p.y} r={selected === n.id ? r + 3 : r} fill={KIND_COLORS[n.kind] ?? '#9aa3b2'} opacity={selected && selected !== n.id ? 0.35 : 1} stroke={n.source === 'both' ? '#fff' : undefined} strokeWidth={n.source === 'both' ? 1.2 : 0} />
-            <text x={p.x} y={p.y - 10} textAnchor="middle" fontSize={8} fill="#9aa3b2">{n.name.slice(0, 22)}</text>
+            <text x={p.x} y={p.y - 10} textAnchor="middle" fontSize={8} fill="var(--color-dim)">{n.name.slice(0, 22)}</text>
           </g>
         )
       })}
@@ -111,7 +111,7 @@ export function VisualBrainView() {
   const selectedNode = shown?.nodes.find((n) => n.id === selected)
 
   return (
-    <div className="flex flex-col gap-4 max-w-5xl">
+    <div className="view-stack">
       <div className="flex items-end gap-2">
         <Select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -135,12 +135,12 @@ export function VisualBrainView() {
         ) : (
           <GraphSvg graph={shown} onSelect={setSelected} selected={selected} />
         )}
-        {overlay?.available && overlay.nativeMissing && <div className="text-[11px] text-warn mt-2">Native graph not indexed yet — combined view shows Graphify only. Click Re-index project.</div>}
-        {overlay?.available && overlay.gaps.length > 0 && <div className="text-[11px] text-warn mt-2">Graphify missed {overlay.gaps.length} function(s) NEXUS found (incomplete Luau extraction): {overlay.gaps.slice(0, 6).map((g) => g.name).join(', ')}</div>}
+        {overlay?.available && overlay.nativeMissing && <div className="text-[12px] text-warn mt-2">Native graph not indexed yet — combined view shows Graphify only. Click Re-index project.</div>}
+        {overlay?.available && overlay.gaps.length > 0 && <div className="text-[12px] text-warn mt-2">Graphify missed {overlay.gaps.length} function(s) NEXUS found (incomplete Luau extraction): {overlay.gaps.slice(0, 6).map((g) => g.name).join(', ')}</div>}
         {overlay?.available && overlay.view.conflicts.length > 0 && (
-          <details className="text-[11px] text-dim mt-2"><summary className="cursor-pointer text-warn">{overlay.view.conflicts.length} conflicting relationship(s)</summary>{overlay.view.conflicts.map((c, i) => <div key={i}>{c}</div>)}</details>
+          <details className="text-[12px] text-dim mt-2"><summary className="cursor-pointer text-warn">{overlay.view.conflicts.length} conflicting relationship(s)</summary>{overlay.view.conflicts.map((c, i) => <div key={i}>{c}</div>)}</details>
         )}
-        {mode !== 'native' && <div className="text-[10px] text-dim mt-2">Edges: solid = EXTRACTED / native, dashed = INFERRED or AMBIGUOUS (Graphify labels), green = NEXUS_VERIFIED (native analyzer and Graphify agree). White ring = node found by both.</div>}
+        {mode !== 'native' && <div className="text-[12px] text-dim mt-2">Edges: solid = EXTRACTED / native, dashed = INFERRED or AMBIGUOUS (Graphify labels), green = NEXUS_VERIFIED (native analyzer and Graphify agree). White ring = node found by both.</div>}
       </Panel>
 
       {selectedNode && (
@@ -153,14 +153,14 @@ export function VisualBrainView() {
           </div>
           {shown && (
             <div className="mt-3 flex flex-col gap-1">
-              <div className="text-[11px] uppercase text-dim">connections</div>
+              <div className="text-[12px] uppercase text-dim">connections</div>
               {shown.edges.filter((e) => e.from === selected || e.to === selected).map((e, i) => {
                 const other = shown.nodes.find((n) => n.id === (e.from === selected ? e.to : e.from))
                 return (
                   <div key={i} className="text-[12px] text-dim flex gap-2 items-center">
                     <Badge tone="accent">{e.kind}</Badge>
                     {e.provenance && <Badge tone={e.provenance === 'EXTRACTED' || e.provenance === 'NEXUS_VERIFIED' ? 'ok' : e.provenance === 'NEXUS_NATIVE' ? 'dim' : 'warn'}>{e.provenance}</Badge>}
-                    {e.filePath && <span className="font-mono text-[11px]">{e.filePath}{e.line ? `:${e.line}` : ''}</span>}
+                    {e.filePath && <span className="font-mono text-[12px]">{e.filePath}{e.line ? `:${e.line}` : ''}</span>}
                     <span className="cursor-pointer hover:text-text" onClick={() => setSelected(e.from === selected ? e.to : e.from)}>{other?.name}</span>
                   </div>
                 )

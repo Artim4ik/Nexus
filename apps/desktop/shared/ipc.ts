@@ -108,6 +108,7 @@ export interface StudioSnapshotBundle {
 export interface NexusApi {
   /* app */
   appVersion(): Promise<string>
+  setTheme(theme: 'light' | 'dark'): Promise<void>
   openPath(path: string): Promise<void>
   pickDirectory(): Promise<string | null>
   pickFile(filters: Array<{ name: string; extensions: string[] }>): Promise<string | null>

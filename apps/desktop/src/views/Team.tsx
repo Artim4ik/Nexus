@@ -37,7 +37,7 @@ export function TeamView() {
     return (
       <div className="max-w-md mx-auto flex flex-col gap-4">
         <Panel title={`Hub — ${mode === 'login' ? 'Sign in' : 'Create account'}`}>
-          {state.error && <div className="mb-3 text-[12px] text-bad bg-bad/10 border border-bad/30 rounded-lg px-3 py-2">{state.error}</div>}
+          {state.error && <div className="mb-3 text-[12px] text-bad bg-bad/10   rounded-lg px-3 py-2">{state.error}</div>}
           <div className="flex flex-col gap-3">
             <Field label="Hub URL (self-hosted)">
               <Input value={hubUrl} onChange={(e) => setHubUrl(e.target.value)} />
@@ -59,7 +59,7 @@ export function TeamView() {
             <button className="text-[12px] text-dim hover:text-text" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
               {mode === 'login' ? 'No account? Register' : 'Have an account? Sign in'}
             </button>
-            <p className="text-[11px] text-dim">
+            <p className="text-[12px] text-dim">
               Run your own hub: <code className="font-mono">apps/hub</code> + PostgreSQL (docker-compose included).
               Credentials stay on your machine — agents and sessions never share authentication.
             </p>
@@ -70,11 +70,11 @@ export function TeamView() {
   }
 
   return (
-    <div className="grid grid-cols-2 gap-4 max-w-5xl">
+    <div className="feature-grid">
       <Panel title={`Signed in — ${state.me?.user.displayName ?? ''}`} actions={<Button variant="ghost" onClick={() => void window.nexus.hub.logout().then(setState)}>Sign out</Button>}>
         <div className="flex flex-col gap-3">
           {state.error && (
-            <div className="text-[12px] text-bad bg-bad/10 border border-bad/30 rounded-lg px-3 py-2">{state.error}</div>
+            <div className="text-[12px] text-bad bg-bad/10   rounded-lg px-3 py-2">{state.error}</div>
           )}
           <Field label="Active workspace">
             <select
@@ -104,7 +104,7 @@ export function TeamView() {
           </div>
           {state.invitations.length > 0 && (
             <div className="text-[12px] text-dim flex flex-col gap-1">
-              <span className="uppercase text-[10px] tracking-wide">Invitation codes</span>
+              <span className="uppercase text-[12px] tracking-wide">Invitation codes</span>
               {state.invitations.map((i) => (
                 <span key={i.id} className="font-mono bg-panel2 rounded px-2 py-1 flex justify-between">
                   {i.code}<Badge>{i.role} · {i.usesLeft} left</Badge>
@@ -120,7 +120,7 @@ export function TeamView() {
           <ul className="flex flex-col gap-1.5">
             {state.members.map((m) => (
               <li key={m.userId} className="flex items-center gap-2 text-[13px] bg-panel2 rounded-lg px-3 py-1.5">
-                <StatusDot color={m.role === 'owner' ? '#ffb454' : '#3ecf8e'} />
+                <StatusDot color={m.role === 'owner' ? 'var(--color-warn)' : 'var(--color-ok)'} />
                 <span className="flex-1">{m.displayName}</span>
                 <Badge tone={m.role === 'owner' ? 'warn' : 'dim'}>{m.role}</Badge>
               </li>
@@ -131,12 +131,12 @@ export function TeamView() {
           {state.notifications.length === 0 ? <Empty icon="⊕" title="Nothing new" /> : (
             <ul className="flex flex-col gap-1.5 max-h-48 overflow-y-auto">
               {state.notifications.map((n) => (
-                <li key={n.id} className={`text-[12px] rounded-lg px-3 py-1.5 ${n.read ? 'text-dim/60' : 'bg-panel2'}`}>
+                <li key={n.id} className={`text-[12px] rounded-lg px-3 py-1.5 ${n.read ? 'text-dim' : 'bg-panel2'}`}>
                   <div className="flex items-center gap-2">
                     <Badge tone="accent">{n.kind}</Badge>
                     <span className="flex-1 truncate">{n.title}</span>
                     {!n.read && (
-                      <button className="text-[10px] text-dim hover:text-text" onClick={() => void window.nexus.hub.markNotificationRead(n.id).then(setState)}>mark read</button>
+                      <button className="text-[12px] text-dim hover:text-text" onClick={() => void window.nexus.hub.markNotificationRead(n.id).then(setState)}>mark read</button>
                     )}
                   </div>
                   <div className="text-dim">{n.body}</div>
@@ -188,7 +188,7 @@ function SharedWorkspaceData() {
         <Panel title={`Конфликты версий (${conflicts.length})`}>
           <ul className="flex flex-col gap-2">
             {conflicts.map((c) => (
-              <li key={c.mutationId} className="bg-bad/10 border border-bad/30 rounded-lg px-3 py-2 flex items-center gap-3 text-[13px]">
+              <li key={c.mutationId} className="bg-bad/10   rounded-lg px-3 py-2 flex items-center gap-3 text-[13px]">
                 <span className="flex-1">{c.recordType} · {c.recordId.slice(0, 8)}… — обе стороны меняли запись</span>
                 <Button variant="ok" onClick={() => void window.nexus.sync.resolve(c.mutationId, 'theirs').then(reload)}>Чужое</Button>
                 <Button variant="primary" onClick={() => void window.nexus.sync.resolve(c.mutationId, 'mine').then(reload)}>Моё</Button>
@@ -197,7 +197,7 @@ function SharedWorkspaceData() {
           </ul>
         </Panel>
       )}
-      <div className="grid grid-cols-2 gap-4">
+      <div className="feature-grid">
         <Panel title={`Общие задачи (${tasks.length})`} actions={<Button variant="ghost" onClick={reload}>↻</Button>}>
           {tasks.length === 0 ? <Empty icon="⌘" title="Нет общих задач" hint="Запусти сабагента — статусы появятся у напарника в реальном времени" /> : (
             <ul className="flex flex-col gap-1.5 max-h-56 overflow-y-auto">
@@ -205,7 +205,7 @@ function SharedWorkspaceData() {
                 <li key={t.recordId} className="bg-panel2 rounded-lg px-3 py-1.5 text-[12px] flex items-center gap-2">
                   <Badge tone={t.payload['status'] === 'done' ? 'ok' : t.payload['status'] === 'failed' ? 'bad' : 'accent'}>{String(t.payload['status'] ?? '?')}</Badge>
                   <span className="flex-1 truncate">{String(t.payload['title'] ?? t.recordId.slice(0, 8))}</span>
-                  <span className="text-dim/60">v{t.version}</span>
+                  <span className="text-dim">v{t.version}</span>
                 </li>
               ))}
             </ul>
@@ -214,7 +214,7 @@ function SharedWorkspaceData() {
         <Panel title={`Патчи на ревью (${patches.length})`} actions={<Button variant="ghost" onClick={reload}>↻</Button>}>
           {patchDiff ? (
             <div className="flex flex-col gap-2">
-              <pre className="font-mono text-[11px] bg-bg border border-edge rounded-lg p-2 max-h-40 overflow-auto whitespace-pre-wrap">{patchDiff.diff}</pre>
+              <pre className="font-mono text-[12px] bg-bg   rounded-lg p-2 max-h-40 overflow-auto whitespace-pre-wrap">{patchDiff.diff}</pre>
               <Button variant="ghost" onClick={() => setPatchDiff(null)}>← к списку</Button>
             </div>
           ) : patches.length === 0 ? <Empty icon="❐" title="Нет патчей" hint="Диффы implementation-задач попадают сюда автоматически" /> : (
@@ -223,7 +223,7 @@ function SharedWorkspaceData() {
                 <li key={String(p['id'])} className="bg-panel2 rounded-lg px-3 py-1.5 text-[12px] flex items-center gap-2">
                   <Badge tone="warn">base {(String(p['baseCommitSha']) || '').slice(0, 7)}</Badge>
                   <span className="flex-1 truncate">{String((p['repoIdentity'] as { name?: string } | undefined)?.name ?? 'repo')}</span>
-                  <span className="text-dim/60">{Array.isArray(p['manifest']) ? (p['manifest'] as unknown[]).length : 0} файлов</span>
+                  <span className="text-dim">{Array.isArray(p['manifest']) ? (p['manifest'] as unknown[]).length : 0} файлов</span>
                   <Button variant="ghost" onClick={() => void window.nexus.sync.patch(String(p['id'])).then((d) => setPatchDiff({ id: String(p['id']), diff: String((d as { patch?: { diff?: string } })?.patch?.diff ?? '') }))}>diff</Button>
                 </li>
               ))}

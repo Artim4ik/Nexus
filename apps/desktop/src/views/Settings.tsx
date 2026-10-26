@@ -11,7 +11,7 @@ export function SettingsView() {
   useEffect(reload, [])
 
   return (
-    <div className="flex flex-col gap-4 max-w-3xl">
+    <div className="view-stack">
       <Panel title="Application">
         <div className="flex flex-col gap-2 text-[13px] text-dim">
           <div>Local database: SQLite in your OS user-data folder (survives updates)</div>
@@ -41,7 +41,7 @@ export function SettingsView() {
           ))}
           {Object.keys(settings).length === 0 && <li className="text-[12px] text-dim">no custom settings</li>}
         </ul>
-        <p className="mt-3 text-[11px] text-dim">
+        <p className="mt-3 text-[12px] text-dim">
           Role routing keys: <code>agent.research</code>, <code>agent.implementation</code>, <code>agent.qa</code> → agent kind
           (<code>claude-code</code> or <code>codex</code>). Video binary overrides: <code>video.ffmpeg</code>.
         </p>

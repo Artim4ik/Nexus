@@ -15,6 +15,7 @@
     "probe:studio": "tsx tests/studio-live-probe.ts"
   },
   "dependencies": {
+    "@fontsource-variable/onest": "^5.3.1",
     "@hocuspocus/provider": "4.7.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@nexus/luau-analyzer": "workspace:*",

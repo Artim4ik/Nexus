@@ -82,7 +82,7 @@ export function SecondBrainView() {
   }, [body])
 
   return (
-    <div className="grid grid-cols-[280px_1fr] gap-4 max-w-6xl">
+    <div className="split-view split-view-compact">
       <div className="flex flex-col gap-4">
         <Panel title="Knowledge base">
           <div className="flex gap-1.5">
@@ -137,7 +137,7 @@ export function SecondBrainView() {
           <Empty icon="✦" title="Select or create a page" hint="Markdown with [[wikilinks]] and backlinks; real-time multiplayer when the hub is online" />
         ) : (
           <div className="flex flex-col gap-3">
-            <Input id="doc-title" value={title} onChange={(e) => { setTitle(e.target.value); setDirty(true) }} className="!text-lg !bg-transparent !border-0 font-semibold" />
+            <Input id="doc-title" value={title} onChange={(e) => { setTitle(e.target.value); setDirty(true) }} className="!text-lg !bg-transparent  font-semibold" />
             {active.kind === 'document' && collabHub ? (
               <CollabEditor
                 key={active.id}

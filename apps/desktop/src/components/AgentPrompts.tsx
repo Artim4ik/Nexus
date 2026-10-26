@@ -43,7 +43,7 @@ export function AgentPrompts() {
           {effective && <Badge tone={effective.workspaceId ? 'accent' : 'dim'}>v{effective.version} · {effective.workspaceId ? 'workspace override' : 'core template'}</Badge>}
           <span className="text-dim">Prompts set policy only — tool and file permissions are enforced by the runtime sandbox per role.</span>
         </div>
-        <textarea className="w-full h-56 font-mono text-[11px] bg-bg2 rounded p-2" value={draft} onChange={(e) => setDraft(e.target.value)} />
+        <textarea className="w-full h-56 font-mono text-[12px] bg-bg2 rounded p-2" value={draft} onChange={(e) => setDraft(e.target.value)} />
         {effective && (
           <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-dim">
             <div>Context policy: {effective.contextPolicy}</div>
@@ -57,10 +57,10 @@ export function AgentPrompts() {
           <Button onClick={() => void p.render(role).then(setRendered)}>Test: show effective prompt</Button>
           {msg && <span className="text-dim self-center">{msg}</span>}
         </div>
-        {rendered && <pre className="text-[11px] bg-bg2 rounded p-2 whitespace-pre-wrap max-h-64 overflow-auto">{rendered}</pre>}
+        {rendered && <pre className="text-[12px] bg-bg2 rounded p-2 whitespace-pre-wrap max-h-64 overflow-auto">{rendered}</pre>}
         {history && (
           <div>
-            <div className="uppercase text-[11px] text-dim mb-1">Version history</div>
+            <div className="uppercase text-[12px] text-dim mb-1">Version history</div>
             {[...history.overrides.map((v) => ({ v, scope: 'override' })), ...history.core.map((v) => ({ v, scope: 'core' }))].map(({ v, scope }) => (
               <div key={v.id} className="flex items-center gap-2 py-0.5">
                 <Badge tone={scope === 'core' ? 'dim' : 'accent'}>{scope} v{v.version}</Badge>

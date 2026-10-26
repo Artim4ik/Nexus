@@ -87,9 +87,9 @@ export function SkillsManager() {
                 <div className="flex items-center gap-3 px-3 py-2">
                   <button className="flex-1 text-left min-w-0" onClick={() => void open(item)}>
                     <div className="text-[13px] truncate">
-                      {item.name} <span className="text-dim text-[11px]">{SOURCE_LABELS[item.source]}</span>
+                      {item.name} <span className="text-dim text-[12px]">{SOURCE_LABELS[item.source]}</span>
                     </div>
-                    {item.description && <div className="text-[11px] text-dim truncate">{item.description}</div>}
+                    {item.description && <div className="text-[12px] text-dim truncate">{item.description}</div>}
                   </button>
                   <Badge tone={item.enabled ? 'ok' : 'dim'}>{item.enabled ? 'enabled' : 'disabled'}</Badge>
                   <Button
@@ -100,16 +100,16 @@ export function SkillsManager() {
                   </Button>
                 </div>
                 {openId === item.id && (
-                  <div className="border-t border-edge p-2 flex flex-col gap-2">
+                  <div className="  p-2 flex flex-col gap-2">
                     <textarea
                       value={body}
                       onChange={(e) => setBody(e.target.value)}
                       rows={14}
-                      className="font-mono text-[11px]"
+                      className="font-mono text-[12px]"
                     />
                     <div className="flex items-center gap-2">
                       <Button variant="primary" onClick={() => void save(item)}>Save</Button>
-                      <span className="text-[10px] text-dim font-mono truncate">{item.path}</span>
+                      <span className="text-[12px] text-dim font-mono truncate">{item.path}</span>
                     </div>
                   </div>
                 )}
@@ -120,10 +120,10 @@ export function SkillsManager() {
 
         {hooks.length > 0 && (
           <div>
-            <div className="text-[11px] uppercase text-dim mb-1.5">Claude Code hooks (read-only, edit in ~/.claude/settings.json)</div>
+            <div className="text-[12px] uppercase text-dim mb-1.5">Claude Code hooks (read-only, edit in ~/.claude/settings.json)</div>
             <ul className="flex flex-col gap-1">
               {hooks.map((h, i) => (
-                <li key={i} className="text-[11px] bg-panel2 rounded px-3 py-1.5 font-mono text-dim">
+                <li key={i} className="text-[12px] bg-panel2 rounded px-3 py-1.5 font-mono text-dim">
                   <span className="text-accent">{h.event}</span> {h.summary}
                 </li>
               ))}
@@ -131,7 +131,7 @@ export function SkillsManager() {
           </div>
         )}
 
-        <div className="flex items-end gap-2 border-t border-edge pt-3">
+        <div className="flex items-end gap-2   pt-3">
           <Field label="Create">
             <Select value={newSource} onChange={(e) => setNewSource(e.target.value as 'claude-skills' | 'codex-prompts')}>
               <option value="claude-skills">Claude Code skill</option>

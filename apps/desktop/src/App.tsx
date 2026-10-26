@@ -1,4 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowUpRight, AudioLines, BookOpen, Boxes, ChartNoAxesCombined, ChevronRight,
+  Command, Folder, FolderSync, LayoutDashboard, Moon, Network, PanelLeftClose,
+  PanelLeftOpen, Plug, Search, Settings2, Sun, Users, X, type LucideIcon,
+} from 'lucide-react'
 import { DashboardView } from './views/Dashboard'
 import { CommandCenterView } from './views/CommandCenter'
 import { ProjectsView } from './views/Projects'
@@ -17,19 +22,19 @@ export type ViewId =
   | 'dashboard' | 'command' | 'projects' | 'liveops' | 'brain'
   | 'uigen' | 'video' | 'brain2' | 'team' | 'integrations' | 'settings' | 'knowledge'
 
-const SECTIONS: Array<{ id: ViewId; label: string; icon: string; group: string }> = [
-  { id: 'dashboard', label: 'Dashboard', icon: '◈', group: 'Overview' },
-  { id: 'command', label: 'AI Command Center', icon: '⌘', group: 'AI' },
-  { id: 'projects', label: 'Projects', icon: '❖', group: 'AI' },
-  { id: 'knowledge', label: 'Connected Folders', icon: '▤', group: 'AI' },
-  { id: 'liveops', label: 'Roblox LiveOps', icon: '◭', group: 'Roblox' },
-  { id: 'brain', label: 'Visual Brain', icon: '✳', group: 'Roblox' },
-  { id: 'uigen', label: 'UI Generator', icon: '▣', group: 'Roblox' },
-  { id: 'video', label: 'Video Studio', icon: '▶', group: 'Creation' },
-  { id: 'brain2', label: 'Second Brain', icon: '✦', group: 'Creation' },
-  { id: 'team', label: 'Team Workspace', icon: '⊕', group: 'Collaboration' },
-  { id: 'integrations', label: 'Integrations', icon: '⚙', group: 'System' },
-  { id: 'settings', label: 'Settings', icon: '⋯', group: 'System' },
+const SECTIONS: Array<{ id: ViewId; label: string; icon: LucideIcon; group: string; description: string }> = [
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Workspace', description: '' },
+  { id: 'command', label: 'AI Command Center', icon: Command, group: 'Workspace', description: 'Dispatch tasks, follow agent work, and review changes.' },
+  { id: 'projects', label: 'Projects', icon: Folder, group: 'Workspace', description: 'Your source folders and code indexes.' },
+  { id: 'knowledge', label: 'Connected Folders', icon: FolderSync, group: 'Workspace', description: 'Connect source material and give your agents context.' },
+  { id: 'liveops', label: 'Roblox LiveOps', icon: ChartNoAxesCombined, group: 'Build & understand', description: 'Find where players leave and investigate the cause.' },
+  { id: 'brain', label: 'Visual Brain', icon: Network, group: 'Build & understand', description: 'Explore the relationships across your codebase.' },
+  { id: 'uigen', label: 'UI Generator', icon: Boxes, group: 'Build & understand', description: 'Turn a reference screenshot into an editable Studio interface.' },
+  { id: 'video', label: 'Video Studio', icon: AudioLines, group: 'Create & collaborate', description: 'Edit footage, add captions, and export gameplay clips.' },
+  { id: 'brain2', label: 'Second Brain', icon: BookOpen, group: 'Create & collaborate', description: 'Keep documents, decisions, and project knowledge together.' },
+  { id: 'team', label: 'Team Workspace', icon: Users, group: 'Create & collaborate', description: 'Connect your team and keep shared work in sync.' },
+  { id: 'integrations', label: 'Integrations', icon: Plug, group: 'Preferences', description: 'Manage agents, Studio connections, and installed skills.' },
+  { id: 'settings', label: 'Settings', icon: Settings2, group: 'Preferences', description: 'Configure your workspace and agent defaults.' },
 ]
 
 export default function App() {
@@ -37,162 +42,161 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [paletteQuery, setPaletteQuery] = useState('')
-  const [studioState, setStudioState] = useState<string>('disconnected')
-  const [hubState, setHubState] = useState<string>('offline')
+  const [paletteIndex, setPaletteIndex] = useState(0)
+  const [studioState, setStudioState] = useState('disconnected')
+  const [hubState, setHubState] = useState('offline')
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => localStorage.getItem('nexus.theme') === 'dark' ? 'dark' : 'light')
+  const dialog = useRef<HTMLDialogElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  const apple = navigator.platform.toLowerCase().includes('mac')
 
   useEffect(() => {
-    void window.nexus.studio.getStatus().then((s) => setStudioState(s.state))
-    void window.nexus.hub.getState().then((s) => setHubState(s.loggedIn ? 'online' : 'offline'))
-    const t = setInterval(() => {
-      void window.nexus.studio.getStatus().then((s) => setStudioState(s.state))
-      void window.nexus.hub.getState().then((s) => setHubState(s.loggedIn ? 'online' : 'offline'))
-    }, 15_000)
-    return () => clearInterval(t)
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('nexus.theme', theme)
+    void window.nexus.setTheme(theme).catch(() => {})
+  }, [theme])
+
+  useEffect(() => {
+    const refresh = () => {
+      void window.nexus.studio.getStatus().then((s) => setStudioState(s.state)).catch(() => setStudioState('error'))
+      void window.nexus.hub.getState().then((s) => setHubState(s.loggedIn ? 'online' : 'offline')).catch(() => setHubState('offline'))
+    }
+    refresh()
+    const timer = setInterval(refresh, 15_000)
+    return () => clearInterval(timer)
   }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        setPaletteOpen((v) => !v)
+        setPaletteOpen((open) => !open)
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault()
-        setCollapsed((v) => !v)
+        setCollapsed((value) => !value)
       }
-      if (e.key === 'Escape') setPaletteOpen(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const filtered = useMemo(
-    () => SECTIONS.filter((s) => s.label.toLowerCase().includes(paletteQuery.toLowerCase())),
-    [paletteQuery],
-  )
+  useEffect(() => {
+    if (paletteOpen) {
+      setPaletteQuery('')
+      setPaletteIndex(0)
+      dialog.current?.showModal()
+      searchInput.current?.focus()
+    } else dialog.current?.close()
+  }, [paletteOpen])
 
-  const active = SECTIONS.find((s) => s.id === view)
+  const filtered = useMemo(() => SECTIONS.filter((s) => s.label.toLowerCase().includes(paletteQuery.toLowerCase())), [paletteQuery])
+  useEffect(() => {
+    if (paletteOpen && filtered[paletteIndex]) document.getElementById(`search-${filtered[paletteIndex].id}`)?.scrollIntoView({ block: 'nearest' })
+  }, [paletteIndex, paletteOpen, filtered])
+
+  const active = SECTIONS.find((s) => s.id === view)!
   const groups = [...new Set(SECTIONS.map((s) => s.group))]
+  const navigate = (id: ViewId) => {
+    setView(id)
+    setPaletteOpen(false)
+    content.current?.scrollTo(0, 0)
+    requestAnimationFrame(() => content.current?.focus())
+  }
 
   return (
-    <div className="flex h-full">
-      {/* sidebar */}
-      <aside className={`relative flex flex-col border-r border-edge bg-bg2 transition-all duration-200 ${collapsed ? 'w-14' : 'w-60'}`}>
-        <div className="flex items-center gap-2.5 px-4 h-[44px] border-b border-edge/70 shrink-0" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
-          <div className="grid size-6 place-items-center rounded-lg grad-accent text-[13px] font-black text-white shadow-[0_0_14px_rgba(111,125,255,.5)]">N</div>
-          {!collapsed && (
-            <span className="grad-text font-bold text-[15px] tracking-[0.18em]">NEXUS</span>
-          )}
-        </div>
-        <nav className="flex-1 overflow-y-auto py-3 px-2.5">
-          {groups.map((group) => (
-            <div key={group} className="mb-3">
-              {!collapsed && <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-dim/40">{group}</div>}
-              {SECTIONS.filter((s) => s.group === group).map((s) => (
-                <button
-                  key={s.id}
-                  onClick={() => setView(s.id)}
-                  className={`nav-item w-full flex items-center gap-2.5 px-2.5 py-[7px] rounded-[10px] text-left text-[13px] ${
-                    view === s.id ? 'active font-medium' : 'text-dim hover:text-text'
-                  }`}
-                  title={s.label}
-                >
-                  <span className="w-4 text-center text-[13px] opacity-90">{s.icon}</span>
-                  {!collapsed && <span className="truncate">{s.label}</span>}
-                </button>
-              ))}
-            </div>
-          ))}
-        </nav>
-        <div className="px-3.5 py-3 border-t border-edge/70 flex flex-col gap-2 text-[11px] shrink-0">
-          <div className="flex items-center gap-2 text-dim">
-            <StatusDot color={studioState === 'connected' ? '#34d399' : studioState === 'error' ? '#fb7185' : '#fbbf24'} pulse={studioState === 'connected'} />
-            {!collapsed ? `Studio · ${studioState}` : ''}
-          </div>
-          <div className="flex items-center gap-2 text-dim">
-            <StatusDot color={hubState === 'online' ? '#34d399' : '#fbbf24'} pulse={hubState === 'online'} />
-            {!collapsed ? `Hub · ${hubState}` : ''}
-          </div>
-        </div>
-      </aside>
-
-      {/* main */}
-      <main className="relative flex-1 flex flex-col min-w-0">
-        {/* ambient accent glow */}
-        <div className="pointer-events-none absolute -top-32 right-0 size-[420px] rounded-full opacity-[0.07] blur-3xl grad-accent" />
-        <header className="h-[44px] shrink-0 border-b border-edge/70 flex items-center px-5 gap-3 text-[12px] text-dim" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
-          <span className="text-[13px] text-text font-medium">{active?.label}</span>
-          <span className="text-dim/40">/</span>
-          <span className="text-dim/70">NEXUS</span>
-          <div className="flex-1" />
-          <button
-            onClick={() => setPaletteOpen(true)}
-            className="flex items-center gap-2 px-2.5 py-1 rounded-lg border border-edge bg-panel2/60 text-[11px] text-dim hover:text-text hover:border-edge2 transition"
-            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-          >
-            Search… <kbd>Ctrl K</kbd>
+    <div className={`app ${collapsed ? 'sidebar-collapsed' : ''}`}>
+      <div className="titlebar"><span>Nexus</span></div>
+      <div className="app-layout">
+        <aside className="sidebar" aria-label="Workspace sidebar">
+          <div className="sidebar-brand"><span className="brand-mark" aria-hidden="true">n.</span><span className="brand-name">nexus</span></div>
+          <button className="workspace-switch" onClick={() => navigate('team')} title="Team Workspace">
+            <span className="workspace-avatar"><Users size={17} /></span>
+            <span className="sidebar-label"><strong>Local workspace</strong><small>{hubState === 'online' ? 'Team connected' : 'Personal workspace'}</small></span>
+            <ChevronRight size={14} className="sidebar-label" />
           </button>
-        </header>
-        <div key={view} className="flex-1 overflow-y-auto p-5 rise">
-          {view === 'dashboard' && <DashboardView onNavigate={setView} />}
-          {view === 'command' && <CommandCenterView />}
-          {view === 'projects' && <ProjectsView />}
-          {view === 'knowledge' && <ConnectedFoldersView />}
-          {view === 'liveops' && <LiveOpsView />}
-          {view === 'brain' && <VisualBrainView />}
-          {view === 'uigen' && <UiGenView />}
-          {view === 'video' && <VideoView />}
-          {view === 'brain2' && <SecondBrainView />}
-          {view === 'team' && <TeamView />}
-          {view === 'integrations' && <IntegrationsView />}
-          {view === 'settings' && <SettingsView />}
-        </div>
-      </main>
-
-      {/* command palette */}
-      {paletteOpen && (
-        <div className="fixed inset-0 bg-black/55 backdrop-blur-[2px] flex items-start justify-center pt-28 z-50" onClick={() => setPaletteOpen(false)}>
-          <div className="w-[480px] bg-panel border border-edge2 rounded-2xl shadow-[0_24px_80px_-12px_rgba(0,0,0,.7)] overflow-hidden rise" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center gap-3 px-4 border-b border-edge/70">
-              <span className="text-dim/50">⌕</span>
-              <input
-                autoFocus
-                value={paletteQuery}
-                onChange={(e) => setPaletteQuery(e.target.value)}
-                placeholder="Перейти к…"
-                className="flex-1 !bg-transparent !border-0 !shadow-none !px-0 !py-3.5"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && filtered[0]) {
-                    setView(filtered[0].id)
-                    setPaletteOpen(false)
-                    setPaletteQuery('')
-                  }
-                }}
-              />
-              <kbd>Esc</kbd>
-            </div>
-            <ul className="max-h-72 overflow-y-auto py-1.5">
-              {filtered.map((s) => (
-                <li key={s.id}>
-                  <button
-                    className="w-full text-left px-4 py-2 text-[13px] text-dim hover:bg-panel3 hover:text-text flex items-center gap-3 transition"
-                    onClick={() => {
-                      setView(s.id)
-                      setPaletteOpen(false)
-                      setPaletteQuery('')
-                    }}
-                  >
-                    <span className="w-4 text-center">{s.icon}</span> {s.label}
-                    <span className="flex-1" />
-                    <span className="text-[10px] text-dim/40 uppercase tracking-wider">{s.group}</span>
+          <nav className="sidebar-nav" aria-label="Main navigation">
+            {groups.map((group) => (
+              <div className="nav-group" key={group}>
+                <p className="nav-group-label">{group}</p>
+                {SECTIONS.filter((s) => s.group === group).map(({ id, label, icon: Icon }) => (
+                  <button key={id} onClick={() => navigate(id)} className={`nav-item ${view === id ? 'active' : ''}`}
+                    title={label} aria-label={label} aria-current={view === id ? 'page' : undefined}>
+                    <Icon size={18} strokeWidth={1.65} aria-hidden="true" /><span className="sidebar-label">{label}</span>
                   </button>
-                </li>
-              ))}
-              {filtered.length === 0 && <li className="px-4 py-3 text-dim text-[13px]">Нет совпадений</li>}
-            </ul>
+                ))}
+              </div>
+            ))}
+          </nav>
+          <div className="sidebar-status">
+            <button onClick={() => navigate('integrations')} title={`Studio: ${studioState}`}>
+              <StatusDot color={`var(--color-${studioState === 'connected' ? 'ok' : studioState === 'error' ? 'bad' : 'faint'})`} />
+              <span className="sidebar-label">Studio <span>{studioState === 'connected' ? 'connected' : studioState === 'error' ? 'connection error' : 'not connected'}</span></span>
+              <ArrowUpRight size={14} className="sidebar-label" />
+            </button>
+            <button className="collapse-control" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+              {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}<span className="sidebar-label">Collapse sidebar <kbd>{apple ? '⌘' : 'Ctrl'} B</kbd></span>
+            </button>
           </div>
+        </aside>
+        <main className="main-workspace">
+          <header className="workspace-header">
+            <div className="breadcrumb"><span>Workspace</span><ChevronRight size={13} /><span>{active.label}</span></div>
+            <div className="header-actions">
+              <button className="search-trigger" onClick={() => setPaletteOpen(true)} aria-label="Search views">
+                <Search size={16} /><span>Search anything</span><kbd>{apple ? '⌘' : 'Ctrl'} K</kbd>
+              </button>
+              <button className="icon-button" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}>
+                {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
+              </button>
+            </div>
+          </header>
+          <div ref={content} tabIndex={-1} className="workspace-content" key={view}>
+            <div className="view-container">
+              {view !== 'dashboard' && <div className="page-heading"><h1>{active.label}</h1><p>{active.description}</p></div>}
+              {view === 'dashboard' && <DashboardView onNavigate={navigate} />}
+              {view === 'command' && <CommandCenterView />}
+              {view === 'projects' && <ProjectsView />}
+              {view === 'knowledge' && <ConnectedFoldersView />}
+              {view === 'liveops' && <LiveOpsView />}
+              {view === 'brain' && <VisualBrainView />}
+              {view === 'uigen' && <UiGenView />}
+              {view === 'video' && <VideoView />}
+              {view === 'brain2' && <SecondBrainView />}
+              {view === 'team' && <TeamView />}
+              {view === 'integrations' && <IntegrationsView />}
+              {view === 'settings' && <SettingsView />}
+            </div>
+          </div>
+        </main>
+      </div>
+      <dialog ref={dialog} className="command-dialog" aria-labelledby="search-title" onCancel={() => setPaletteOpen(false)} onClose={() => setPaletteOpen(false)} onClick={(e) => { if (e.target === e.currentTarget) setPaletteOpen(false) }}>
+        <h2 id="search-title" className="sr-only">Go to a workspace view</h2>
+        <div className="command-search"><Search size={20} />
+          <input ref={searchInput} value={paletteQuery} onChange={(e) => { setPaletteQuery(e.target.value); setPaletteIndex(0) }}
+            placeholder="Search views…" aria-label="Search views" role="combobox" aria-expanded={paletteOpen}
+            aria-controls="search-results" aria-activedescendant={filtered[paletteIndex] ? `search-${filtered[paletteIndex].id}` : undefined}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown') { e.preventDefault(); setPaletteIndex((i) => Math.max(0, Math.min(i + 1, filtered.length - 1))) }
+              if (e.key === 'ArrowUp') { e.preventDefault(); setPaletteIndex((i) => Math.max(i - 1, 0)) }
+              if (e.key === 'Enter' && filtered[paletteIndex]) navigate(filtered[paletteIndex].id)
+            }} />
+          <button className="icon-button" onClick={() => setPaletteOpen(false)} aria-label="Close search"><X size={18} /></button>
         </div>
-      )}
+        <p className="command-caption">Go to</p>
+        <ul id="search-results" role="listbox">
+          {filtered.map(({ id, label, group, icon: Icon }, index) => (
+            <li key={id} id={`search-${id}`} role="option" aria-selected={index === paletteIndex}>
+              <button tabIndex={-1} className={index === paletteIndex ? 'selected' : ''} onClick={() => navigate(id)}>
+                <Icon size={18} /><span>{label}</span><small>{group}</small><ChevronRight size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+        {!filtered.length && <p className="command-empty">No views found. Try “projects” or “video”.</p>}
+        <div className="command-footer"><span>↑ ↓ to move</span><span>Enter to open</span><span>Esc to close</span></div>
+      </dialog>
     </div>
   )
 }

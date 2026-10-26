@@ -191,9 +191,9 @@ export function CollabEditor({ docId, initialMarkdown, hub, onLocalBackup }: Col
         {status === 'connecting' && <Badge tone="accent">подключение…</Badge>}
         {status === 'offline' && <Badge tone="warn">оффлайн — правки кэшируются</Badge>}
         {peers.map((p) => <Badge key={p} tone="accent">{p} здесь</Badge>)}
-        {saveHint && <span className="text-[11px] text-dim/60 ml-auto">{saveHint}</span>}
+        {saveHint && <span className="text-[12px] text-dim ml-auto">{saveHint}</span>}
       </div>
-      <div className="rounded-2xl border border-edge bg-panel2/50 px-4 py-3">
+      <div className="rounded-2xl   bg-panel2/50 px-4 py-3">
         <EditorContent editor={editor} />
       </div>
     </div>

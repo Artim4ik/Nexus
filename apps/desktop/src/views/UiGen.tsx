@@ -21,7 +21,6 @@ function PreviewCanvas({ tree }: { tree: UiElementTree }) {
         width: `${el.rect.w * 100}%`,
         height: `${el.rect.h * 100}%`,
         background: el.props['BackgroundColor3'] ? rgb(el.props['BackgroundColor3']) : 'transparent',
-        border: el.kind === 'Frame' || el.kind === 'TextButton' ? '1px solid rgba(255,255,255,0.08)' : undefined,
         borderRadius: el.kind === 'TextButton' ? 10 : 4,
         display: 'flex',
         alignItems: 'center',
@@ -40,7 +39,7 @@ function PreviewCanvas({ tree }: { tree: UiElementTree }) {
   )
   const root = byId.get(tree.rootId)
   return (
-    <div className="aspect-[9/16] max-h-[480px] mx-auto rounded-xl border border-edge overflow-hidden bg-[#101318]">
+    <div className="aspect-[9/16] max-h-[480px] mx-auto rounded-xl   overflow-hidden bg-[#101318]">
       {root ? render(root) : <Empty icon="▣" title="No tree" />}
     </div>
   )
@@ -88,7 +87,7 @@ export function UiGenView() {
   }
 
   return (
-    <div className="grid grid-cols-[300px_1fr] gap-4 max-w-6xl">
+    <div className="split-view split-view-compact">
       <div className="flex flex-col gap-4">
         <Panel title="New from screenshot">
           <div className="flex flex-col gap-2">
@@ -137,7 +136,7 @@ export function UiGenView() {
               }
             >
               {active.tree ? (
-                <div className="grid grid-cols-[auto_1fr] gap-6">
+                <div className="feature-grid">
                   <PreviewCanvas tree={active.tree as UiElementTree} />
                   <div className="flex flex-col gap-2 min-w-0">
                     <div className="text-[12px] text-dim">
@@ -145,7 +144,7 @@ export function UiGenView() {
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {(active.tree as UiElementTree).palette.map((c, i) => (
-                        <span key={i} className="size-6 rounded border border-edge" style={{ background: `rgb(${c[0]},${c[1]},${c[2]})` }} title={`rgb(${c.join(',')})`} />
+                        <span key={i} className="size-6 rounded  " style={{ background: `rgb(${c[0]},${c[1]},${c[2]})` }} title={`rgb(${c.join(',')})`} />
                       ))}
                     </div>
                     <ul className="flex flex-col gap-1 mt-2 max-h-72 overflow-y-auto">
@@ -154,7 +153,7 @@ export function UiGenView() {
                           <span className="size-3 rounded" style={{ background: el.props['BackgroundColor3'] ? rgb(el.props['BackgroundColor3']) : '#333' }} />
                           <span className="truncate flex-1">{el.name}</span>
                           <Badge>{el.kind}</Badge>
-                          <span className="text-dim text-[10px]">{(el.rect.w * 100).toFixed(0)}×{(el.rect.h * 100).toFixed(0)}%</span>
+                          <span className="text-dim text-[12px]">{(el.rect.w * 100).toFixed(0)}×{(el.rect.h * 100).toFixed(0)}%</span>
                         </li>
                       ))}
                     </ul>
@@ -166,7 +165,7 @@ export function UiGenView() {
             </Panel>
             {luau && (
               <Panel title="Generated Luau (paste into Studio or apply via MCP)">
-                <pre className="font-mono text-[11px] whitespace-pre-wrap max-h-80 overflow-auto bg-bg rounded-lg p-3 border border-edge">{luau}</pre>
+                <pre className="font-mono text-[12px] whitespace-pre-wrap max-h-80 overflow-auto bg-bg rounded-lg p-3  ">{luau}</pre>
                 <div className="mt-2"><Button onClick={() => void navigator.clipboard.writeText(luau)}>Copy</Button></div>
               </Panel>
             )}
