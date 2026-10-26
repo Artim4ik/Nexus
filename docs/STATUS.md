@@ -130,4 +130,20 @@ Implements the STEP 0 gaps from NEXT_PROMPT.md. Commits `7b630be`, `2b41293`, `d
 
 Test evidence (this worktree, macOS): `apps/desktop` orchestrator suites — `orchestrator.test.ts` 2/2, `orchestrator-step0.test.ts` 9/9 (new), `orchestrator-lifecycle.test.ts` 3/3, `orchestrator-recovery.test.ts` 4/4; `packages/shared` 12/12, `packages/luau-analyzer` 47/47, `apps/hub` 39/39; `pnpm -r typecheck` 0 errors. Full desktop `vitest run`: 94 passed / 3 failed / 38 skipped — the 3 failures (`export-demo`, `video` scene detection, `video-nl` hanging-agent deadline) fail identically on unmodified `main` on this machine (electron.exe/ffmpeg environment differences); they are not caused by this change. Skips are the opt-in real-model/GUI e2e groups.
 
+## STEP 4a — structural Studio edits via execute_luau (2026-10-26, branch `nexus/step0-harness`)
+
+Implements the CRITICAL gap: the live Roblox Studio MCP bridge has NO create_instance / set_instance_properties / delete_instance — object creation, property changes and deletion (including UI push from the Generator and game building) never worked in real Studio. Commit `7ca6741`.
+
+| Piece | Status | Evidence |
+|---|---|---|
+| EditPlan → Luau compiler (`luau-plan.ts`) | ✅ | Strict grammar: dot-identifier paths, PascalCase classNames, identifier property names, whitelisted value constructors (string/number/boolean/nil, Color3, Vector2/3, UDim/UDim2, BrickColor, Enum tokens); injection vectors refused (12 unit tests, incl. bracket paths, `__index`, non-whitelisted objects, NaN). |
+| NexusEditId tagging + rollback | ✅ | Every created instance is tagged `NexusEditId = <planId>#<opIndex>`; rollback destroys by attribute (rename-safe) and restores snapshotted property values. Pipeline test: create → verify → rollback leaves no NEXUS instances and untouched user content. |
+| Chunked execution | ✅ | 20 ops per `execute_luau` call, `task.wait()` between ops (bridge requirement). Chunking asserted in tests. |
+| Apply verification | ✅ | After apply, a generated verify script confirms every created instance exists (parsed from `__NEXUS_VERIFY__` output); missing instances → automatic rollback of the whole plan. |
+| Property snapshots | ✅ | `prepareEdit` captures pre-change property values via `inspect_instance` (best-effort; bridges without an inspector degrade to no property restore) and script sources for `set_source` (drift check unchanged). |
+| Transport routing | ✅ | `hasNativeStructuralTools()` → legacy direct tools; otherwise `executeLuau` codegen path; `set_source` always rides `multi_edit`, never execute_luau; a bridge with neither path refuses loudly. |
+| UI Generator push (STEP 2d dependency) | ✅ core | The uigen plan builder already emitted correct nested paths — the flat-tree failure was the missing create path. Pipeline test reproduces the uigen shape (ScreenGui → Frame → TextButton, UDim2 sizes, escaped strings) and asserts real nesting via inspect + rollback. |
+
+Test evidence: `luau-plan.test.ts` 12/12, `studio-luau.test.ts` 6/6, `studio-mcp.test.ts` 5/5 (legacy native-tool path still green), orchestrator suites 18/18, uigen suite green, desktop typecheck 0 errors. The execute_luau tests run against an in-process server that exposes ONLY the real bridge toolset with a pattern interpreter over an emulated DataModel — it verifies the generated-code contract, not arbitrary Luau. **Live verification on a real place (create → inspect → rollback → verify in an actual Studio) remains opt-in and not yet run on this machine** — run `studio-live-probe` on the Windows box with Roblox Studio open.
+
 Not yet done (carried to next steps): token/cost budgets, drawn execution-graph layout, live-CLI verification of `planFromRequest` and Codex resume, hub `patch`/`review` records consuming the merge flow (STEP 5c). Fresh-checkout install also required a pnpm-workspace.yaml build-approval fix (`allowBuilds` for darwin/better-sqlite3/electron) — pnpm 12 ignores `package.json#pnpm`.
