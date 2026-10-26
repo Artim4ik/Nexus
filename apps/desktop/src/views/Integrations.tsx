@@ -1,7 +1,334 @@
 import { useEffect, useState } from 'react'
 import { Panel, Badge, Button, Empty, Input, Spinner, Field, Select } from '../components/ui'
-import type { AgentDiscoverInfo, SnapshotRecord, StudioConnection } from '@nexus/shared'
+import type {
+  AgentDiscoverInfo,
+  SnapshotRecord,
+  StudioConnection,
+  FlokzyProject,
+  FlokzyKnowledgeHit,
+} from '@nexus/shared'
+import type { FlokzyStatus } from '../../shared/ipc'
 import { SkillsManager } from '../components/SkillsManager'
+
+function FlokzyIntegrationPanel() {
+  const [status, setStatus] = useState<FlokzyStatus | null>(null)
+  const [loadingStatus, setLoadingStatus] = useState(false)
+  const [projects, setProjects] = useState<FlokzyProject[]>([])
+  const [selectedProjectId, setSelectedProjectId] = useState<string>('')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchResults, setSearchResults] = useState<FlokzyKnowledgeHit[]>([])
+  const [searching, setSearching] = useState(false)
+  const [searchAttempted, setSearchAttempted] = useState(false)
+  const [syncing, setSyncing] = useState(false)
+  const [syncResult, setSyncResult] = useState<{ imported: number; updated: number; pages: string[] } | null>(null)
+  const [syncError, setSyncError] = useState<string | null>(null)
+  const [apiKeyInput, setApiKeyInput] = useState('')
+  const [showKeyInput, setShowKeyInput] = useState(false)
+  const [savingKey, setSavingKey] = useState(false)
+  const [keyNotice, setKeyNotice] = useState<string | null>(null)
+
+  const probe = async () => {
+    setLoadingStatus(true)
+    try {
+      const s = await window.nexus.flokzy.getStatus()
+      setStatus(s)
+      if (s.configured) {
+        const p = await window.nexus.flokzy.listProjects().catch(() => [])
+        setProjects(p)
+        if (s.activeProject) {
+          setSelectedProjectId(s.activeProject)
+        } else if (p[0]?.id) {
+          setSelectedProjectId(p[0].id)
+        }
+      } else {
+        setProjects([])
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setStatus({ configured: false, whoami: null, activeProject: null, configSource: null, error: msg })
+    } finally {
+      setLoadingStatus(false)
+    }
+  }
+
+  useEffect(() => {
+    void probe()
+  }, [])
+
+  const handleAuthorizeBrowser = async () => {
+    try {
+      await window.nexus.flokzy.openAuthInBrowser()
+    } catch (err) {
+      console.error('Failed to open browser:', err)
+    }
+  }
+
+  const handleSaveKey = async () => {
+    if (!apiKeyInput.trim()) return
+    setSavingKey(true)
+    setKeyNotice(null)
+    try {
+      const res = await window.nexus.flokzy.saveApiKey(apiKeyInput.trim())
+      setKeyNotice(`Key saved successfully! Authenticated as ${res.whoami.name || res.whoami.email}.`)
+      setApiKeyInput('')
+      setShowKeyInput(false)
+      await probe()
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setKeyNotice(`Failed to save key: ${msg}`)
+    } finally {
+      setSavingKey(false)
+    }
+  }
+
+  const handleProjectSelect = async (projectId: string) => {
+    setSelectedProjectId(projectId)
+    await window.nexus.settings.set('flokzy.activeProject', projectId)
+  }
+
+  const handleSearch = async () => {
+    if (!searchQuery.trim()) return
+    setSearching(true)
+    setSearchAttempted(true)
+    try {
+      const res = await window.nexus.flokzy.searchKnowledge(searchQuery.trim(), 5)
+      setSearchResults(res)
+    } catch (err) {
+      console.error(err)
+      setSearchResults([])
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  const handleSync = async () => {
+    setSyncing(true)
+    setSyncResult(null)
+    setSyncError(null)
+    try {
+      const res = await window.nexus.flokzy.syncToSecondBrain({
+        projectId: selectedProjectId || undefined,
+      })
+      setSyncResult(res)
+    } catch (err: unknown) {
+      setSyncError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSyncing(false)
+    }
+  }
+
+  const statusTone = status?.configured ? 'ok' : status?.error ? 'bad' : 'dim'
+  const statusLabel = status?.configured ? 'connected' : status?.error ? 'error' : 'not configured'
+
+  return (
+    <Panel
+      title="Flokzy Integration (Durable Knowledge & Tasks)"
+      actions={
+        <div className="flex items-center gap-2">
+          <Button variant="primary" onClick={() => void handleAuthorizeBrowser()} title="Open Flokzy Developer Settings in your browser to create or manage API keys">
+            Authorize in Browser ↗
+          </Button>
+          <Button
+            onClick={() => void handleSync()}
+            disabled={!status?.configured || syncing}
+          >
+            {syncing ? <Spinner /> : 'Sync to Second Brain'}
+          </Button>
+          <Button variant="ghost" onClick={() => void probe()} disabled={loadingStatus}>
+            {loadingStatus ? <Spinner /> : 'Re-probe'}
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {/* Status header */}
+        <div className="flex items-center gap-3">
+          <span className="text-[13px] font-medium">Connection Status:</span>
+          <Badge tone={statusTone}>{statusLabel}</Badge>
+          {status?.configSource && (
+            <span className="text-[12px] text-dim font-mono">
+              source: {status.configSource}
+            </span>
+          )}
+          <div className="flex-1" />
+          <Button
+            variant="ghost"
+            onClick={() => setShowKeyInput(!showKeyInput)}
+            className="text-[12px]"
+          >
+            {showKeyInput ? 'Hide Key Input' : status?.configured ? 'Change API Key' : 'Enter API Key'}
+          </Button>
+        </div>
+
+        {/* API Key Input Drawer */}
+        {showKeyInput && (
+          <div className="bg-panel2 p-3 rounded-lg flex flex-col gap-2 border border-border/40">
+            <div className="text-[12px] font-medium text-text">
+              Configure Flokzy API Key
+            </div>
+            <p className="text-[12px] text-dim">
+              Click <strong>Authorize in Browser ↗</strong> to open your Flokzy account, create a key under <em>Settings → Developer</em>, and paste it below. Keys start with <code>flkzy_</code>.
+            </p>
+            <div className="flex gap-2">
+              <Input
+                type="password"
+                value={apiKeyInput}
+                onChange={(e) => setApiKeyInput(e.target.value)}
+                placeholder="Paste flkzy_... key here"
+                className="flex-1 font-mono text-[12px]"
+              />
+              <Button
+                variant="primary"
+                onClick={() => void handleSaveKey()}
+                disabled={savingKey || !apiKeyInput.trim()}
+              >
+                {savingKey ? <Spinner /> : 'Save Key'}
+              </Button>
+            </div>
+            {keyNotice && (
+              <div className={`text-[12px] ${keyNotice.includes('Failed') ? 'text-bad' : 'text-ok'}`}>
+                {keyNotice}
+              </div>
+            )}
+          </div>
+        )}
+
+        {status?.error && (
+          <div className="text-bad/80 text-[12px] bg-panel2 p-2.5 rounded-lg font-mono">
+            {status.error}
+          </div>
+        )}
+
+        {/* User Identity Info */}
+        {status?.whoami && (
+          <div className="bg-panel2 rounded-lg p-3 flex flex-col gap-1.5 text-[12px]">
+            <div className="font-semibold text-text text-[13px] mb-1">Authenticated Identity</div>
+            <div className="flex flex-wrap gap-x-6 gap-y-1 text-dim">
+              <div>
+                <span className="text-text font-medium">Name: </span>
+                {status.whoami.name || '—'}
+              </div>
+              <div>
+                <span className="text-text font-medium">Email: </span>
+                {status.whoami.email}
+              </div>
+              <div>
+                <span className="text-text font-medium">Organization: </span>
+                <span className="font-mono">{status.whoami.organizationId}</span>
+              </div>
+              <div>
+                <span className="text-text font-medium">Key Name: </span>
+                {status.whoami.apiKeyName || 'API Key'}
+              </div>
+            </div>
+            {status.whoami.scopes && status.whoami.scopes.length > 0 && (
+              <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                <span className="text-text font-medium">Scopes:</span>
+                {status.whoami.scopes.map((scope) => (
+                  <Badge key={scope} tone="accent">{scope}</Badge>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Projects dropdown / info */}
+        {status?.configured && (
+          <div className="flex flex-col gap-1.5">
+            <Field label="Active Project">
+              <Select
+                value={selectedProjectId}
+                onChange={(e) => void handleProjectSelect(e.target.value)}
+                className="max-w-md"
+              >
+                <option value="">All Projects (Workspace Wide)</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.totalTasks} tasks)
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {projects.length > 0 && (
+              <div className="text-[12px] text-dim">
+                Found {projects.length} project(s) in Flokzy workspace.
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Sync feedback */}
+        {syncResult && (
+          <div className="text-ok text-[12px] bg-panel2 p-2.5 rounded-lg flex items-center justify-between">
+            <span>
+              Synced {syncResult.pages.length} pages to Second Brain ({syncResult.imported} new, {syncResult.updated} updated).
+            </span>
+            <button className="text-dim hover:text-text text-[11px]" onClick={() => setSyncResult(null)}>✕</button>
+          </div>
+        )}
+        {syncError && (
+          <div className="text-bad text-[12px] bg-panel2 p-2.5 rounded-lg flex items-center justify-between">
+            <span>Sync failed: {syncError}</span>
+            <button className="text-dim hover:text-text text-[11px]" onClick={() => setSyncError(null)}>✕</button>
+          </div>
+        )}
+
+        {/* Knowledge Search Test */}
+        {status?.configured && (
+          <div className="border-t border-border/40 pt-3 flex flex-col gap-2">
+            <div className="text-[13px] font-medium">Test Knowledge Search</div>
+            <div className="flex gap-2">
+              <Input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') void handleSearch() }}
+                placeholder="Search Flokzy knowledge pages (e.g. architecture, decisions)..."
+                className="flex-1 font-mono text-[12px]"
+              />
+              <Button onClick={() => void handleSearch()} disabled={searching || !searchQuery.trim()}>
+                {searching ? <Spinner /> : 'Search'}
+              </Button>
+            </div>
+
+            {searchResults.length > 0 && (
+              <ul className="flex flex-col gap-1.5 mt-1 bg-panel2 p-2.5 rounded-lg">
+                {searchResults.map((hit) => (
+                  <li key={hit.id} className="text-[12px] flex items-start justify-between gap-2 p-1.5 hover:bg-surface/40 rounded-md">
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-semibold text-text">{hit.title}</span>
+                        {hit.slug && <span className="text-[11px] font-mono text-dim">/{hit.slug}</span>}
+                        {hit.tags.map((t) => <Badge key={t} tone="accent">{t}</Badge>)}
+                      </div>
+                      {hit.excerpt && <p className="text-dim text-[11px] line-clamp-2">{hit.excerpt}</p>}
+                    </div>
+                    <Button
+                      variant="ghost"
+                      className="text-[11px] shrink-0"
+                      onClick={() => void window.nexus.flokzy.openPageInBrowser(hit.id)}
+                      title="Open page in Flokzy web app"
+                    >
+                      Open ↗
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {searchAttempted && searchResults.length === 0 && !searching && (
+              <div className="text-[12px] text-dim italic">No matching pages found in Flokzy.</div>
+            )}
+          </div>
+        )}
+
+        <p className="text-[12px] text-dim">
+          Credentials are automatically loaded from <code>FLOKZY_API_KEY</code>, <code>~/.flokzy/mcp.env</code>, or <code>~/.claude.json</code>.
+          Claude Code, Codex, and NEXUS subagents query Flokzy durable knowledge during task execution.
+        </p>
+      </div>
+    </Panel>
+  )
+}
 
 export function IntegrationsView() {
   const [agents, setAgents] = useState<AgentDiscoverInfo[]>([])
@@ -55,6 +382,8 @@ export function IntegrationsView() {
           Credentials stay inside each agent's own login on this machine.
         </p>
       </Panel>
+
+      <FlokzyIntegrationPanel />
 
       <Panel title="Roblox Studio MCP">
         <div className="flex flex-col gap-3">

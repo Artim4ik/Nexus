@@ -10,6 +10,12 @@ import type {
   CodeGraph,
   Comment,
   EditPlan,
+  FlokzyKnowledgeContext,
+  FlokzyKnowledgeHit,
+  FlokzyKnowledgePageDetail,
+  FlokzyProject,
+  FlokzyTask,
+  FlokzyWhoAmI,
   Invitation,
   Member,
   SnapshotRecord,
@@ -102,6 +108,29 @@ export interface StudioSnapshotBundle {
   plan: EditPlan
   /** classification result for UI display */
   safety: { cls: 'benign' | 'consequential' | 'forbidden'; reasons: string[] }
+}
+
+/* ---------- Flokzy (Durable Knowledge & Tasks) ---------- */
+export interface FlokzyStatus {
+  configured: boolean
+  whoami: FlokzyWhoAmI | null
+  activeProject: string | null
+  configSource: string | null
+  error: string | null
+}
+
+export interface FlokzyApi {
+  getStatus(): Promise<FlokzyStatus>
+  openAuthInBrowser(): Promise<void>
+  openPageInBrowser(urlOrId: string): Promise<void>
+  saveApiKey(apiKey: string, baseUrl?: string, webUrl?: string): Promise<{ ok: boolean; whoami: FlokzyWhoAmI }>
+  listProjects(): Promise<FlokzyProject[]>
+  listTasks(opts?: { projectId?: string; limit?: number }): Promise<FlokzyTask[]>
+  searchKnowledge(query: string, limit?: number): Promise<FlokzyKnowledgeHit[]>
+  getKnowledgePage(idOrSlug: string): Promise<FlokzyKnowledgePageDetail>
+  createKnowledgePage(input: { title: string; body: string; tags?: string[]; projectId?: string }): Promise<FlokzyKnowledgePageDetail>
+  getKnowledgeContext(opts: { project?: string; task?: string; budget?: number }): Promise<FlokzyKnowledgeContext>
+  syncToSecondBrain(opts?: { projectId?: string; limit?: number }): Promise<{ imported: number; updated: number; pages: string[] }>
 }
 
 /* ---------- The full API surface exposed over the preload bridge ---------- */
@@ -275,6 +304,9 @@ export interface NexusApi {
     set(key: string, value: string): Promise<void>
     all(): Promise<Record<string, string>>
   }
+
+  /* flokzy durable knowledge & tasks */
+  flokzy: FlokzyApi
 
   /* multiplayer sync */
   sync: {

@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+import { spawn } from 'node:child_process'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { existsSync } from 'node:fs'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = dirname(__filename)
+const rootDir = resolve(__dirname, '..')
+const cliTs = resolve(rootDir, 'apps/desktop/electron/flokzy/cli.ts')
+
+// Locate tsx executable in monorepo
+const candidateBins = [
+  resolve(rootDir, 'node_modules/.bin/tsx'),
+  resolve(rootDir, 'apps/desktop/node_modules/.bin/tsx'),
+  resolve(rootDir, 'apps/hub/node_modules/.bin/tsx'),
+]
+
+let tsxBin = 'tsx'
+for (const cand of candidateBins) {
+  if (existsSync(cand)) {
+    tsxBin = cand
+    break
+  }
+}
+
+const child = spawn(tsxBin, [cliTs, ...process.argv.slice(2)], {
+  stdio: 'inherit',
+  cwd: process.cwd(),
+  env: process.env,
+})
+
+child.on('exit', (code, signal) => {
+  if (signal) {
+    process.kill(process.pid, signal)
+  } else {
+    process.exit(code ?? 0)
+  }
+})

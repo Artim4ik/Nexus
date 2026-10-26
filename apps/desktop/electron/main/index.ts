@@ -27,7 +27,9 @@ import { KnowledgeService } from './knowledge-service.js'
 import { SyncService, type HubSyncApi } from '../sync/sync-service.js'
 import { ingestLocal, localFunnel, localEventCounts, getGlossary, setGlossaryEntry, buildFocusPrompt } from './local-liveops.js'
 import { scanSkills, toggleSkill, readSkillBody, writeSkillBody, createSkill, type SkillItem } from './skills-manager.js'
-import type { NexusApi } from '../../shared/ipc.js'
+import { FlokzyClient, saveFlokzyApiKeyToEnv } from '../flokzy/client.js'
+import { syncFlokzyToSecondBrain } from '../flokzy/sync.js'
+import type { NexusApi, FlokzyStatus } from '../../shared/ipc.js'
 import type { AgentEvent, EditPlan, UiElementTree, VideoProject, CodeGraph, TaskRecord, SubagentRole } from '@nexus/shared'
 import { analyzeProject } from '@nexus/luau-analyzer'
 import * as schema from '../db/schema.js'
@@ -39,8 +41,16 @@ let orchestrator: Orchestrator
 let knowledge: KnowledgeService | undefined
 let studio = new StudioMcpClient()
 let hubClient = new HubClient()
+let flokzyClient = new FlokzyClient()
 let sync: SyncService | null = null
 let mainWindow: BrowserWindow | null = null
+
+function getFlokzyClient(): FlokzyClient {
+  if (!flokzyClient.isConfigured()) {
+    flokzyClient = new FlokzyClient()
+  }
+  return flokzyClient
+}
 
 const now = () => new Date().toISOString()
 
@@ -739,6 +749,106 @@ function registerIpc(): void {
     dbBundle.db.insert(schema.settings).values({ key, value }).onConflictDoUpdate({ target: schema.settings.key, set: { value } }))
   ipcMain.handle('settings:all', () =>
     Object.fromEntries(dbBundle.db.select().from(schema.settings).all().map((r) => [r.key, r.value])))
+
+  /* ----- flokzy durable knowledge & tasks ----- */
+  ipcMain.handle('flokzy:getStatus', async (): Promise<FlokzyStatus> => {
+    flokzyClient = new FlokzyClient()
+    const config = flokzyClient.getConfig()
+
+    const [activeRow] = await dbBundle.db
+      .select()
+      .from(schema.settings)
+      .where(eq(schema.settings.key, 'flokzy.activeProject'))
+
+    const activeProject = activeRow?.value ?? null
+
+    if (!flokzyClient.isConfigured()) {
+      return {
+        configured: false,
+        whoami: null,
+        activeProject,
+        configSource: null,
+        error: 'Flokzy credentials not configured',
+      }
+    }
+
+    try {
+      const whoami = await flokzyClient.whoami()
+      return {
+        configured: true,
+        whoami,
+        activeProject,
+        configSource: config.source ?? null,
+        error: null,
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      return {
+        configured: false,
+        whoami: null,
+        activeProject,
+        configSource: config.source ?? null,
+        error: msg,
+      }
+    }
+  })
+
+  ipcMain.handle('flokzy:openAuthInBrowser', async () => {
+    const webUrl = getFlokzyClient().getConfig().webUrl || 'https://flokzy.com'
+    const targetUrl = `${webUrl}/app/settings/developer`
+    await shell.openExternal(targetUrl)
+  })
+
+  ipcMain.handle('flokzy:openPageInBrowser', async (_e, urlOrId: string) => {
+    const trimmed = urlOrId.trim()
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      await shell.openExternal(trimmed)
+      return
+    }
+    const webUrl = getFlokzyClient().getConfig().webUrl || 'https://flokzy.com'
+    const targetUrl = trimmed.startsWith('/app/') ? `${webUrl}${trimmed}` : `${webUrl}/app/knowledge?page=${encodeURIComponent(trimmed)}`
+    await shell.openExternal(targetUrl)
+  })
+
+  ipcMain.handle('flokzy:saveApiKey', async (_e, apiKey: string, baseUrl?: string, webUrl?: string) => {
+    const trimmed = apiKey.trim()
+    if (!trimmed.startsWith('flkzy_')) {
+      throw new Error('Invalid Flokzy API key. Keys must start with "flkzy_".')
+    }
+    const testClient = new FlokzyClient({ override: { apiKey: trimmed, baseUrl, webUrl } })
+    const whoami = await testClient.whoami()
+    saveFlokzyApiKeyToEnv(trimmed, baseUrl, webUrl)
+    flokzyClient = new FlokzyClient()
+    return { ok: true, whoami }
+  })
+
+  ipcMain.handle('flokzy:listProjects', async () => {
+    return getFlokzyClient().listProjects()
+  })
+
+  ipcMain.handle('flokzy:listTasks', async (_e, opts?: { projectId?: string; limit?: number }) => {
+    return getFlokzyClient().listTasks(opts)
+  })
+
+  ipcMain.handle('flokzy:searchKnowledge', async (_e, query: string, limit?: number) => {
+    return getFlokzyClient().searchKnowledge(query, limit)
+  })
+
+  ipcMain.handle('flokzy:getKnowledgePage', async (_e, idOrSlug: string) => {
+    return getFlokzyClient().getKnowledgePage(idOrSlug)
+  })
+
+  ipcMain.handle('flokzy:createKnowledgePage', async (_e, input: { title: string; body: string; tags?: string[]; projectId?: string }) => {
+    return getFlokzyClient().createKnowledgePage(input)
+  })
+
+  ipcMain.handle('flokzy:getKnowledgeContext', async (_e, opts: { project?: string; task?: string; budget?: number }) => {
+    return getFlokzyClient().getKnowledgeContext(opts)
+  })
+
+  ipcMain.handle('flokzy:syncToSecondBrain', async (_e, opts?: { projectId?: string; limit?: number }) => {
+    return syncFlokzyToSecondBrain(getFlokzyClient(), dbBundle.db, knowledge, opts)
+  })
 }
 
 /** Asset registry kept in settings JSON: projectId → {assetId: path} */

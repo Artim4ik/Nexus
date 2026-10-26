@@ -6,6 +6,7 @@
   "packageManager": "pnpm@12.15.0",
   "pnpm": {
     "onlyBuiltDependencies": [
+      "@embedded-postgres/darwin-arm64",
       "@embedded-postgres/windows-x64",
       "embedded-postgres",
       "esbuild",
@@ -23,9 +24,14 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
-    "package:win": "pnpm --filter @nexus/desktop package:win"
+    "package:win": "pnpm --filter @nexus/desktop package:win",
+    "nexus-flokzy": "tsx apps/desktop/electron/flokzy/cli.ts"
+  },
+  "bin": {
+    "nexus-flokzy": "./bin/nexus-flokzy"
   },
   "devDependencies": {
-    "embedded-postgres": "18.4.0-beta.17"
+    "embedded-postgres": "18.4.0-beta.17",
+    "tsx": "^4.23.15"
   }
 }

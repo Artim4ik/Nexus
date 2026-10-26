@@ -3,6 +3,7 @@ packages:
   - packages/*
 # roblox/ contains Luau packages shipped into Studio, not npm workspaces
 allowBuilds:
+  '@embedded-postgres/darwin-arm64': true
   '@embedded-postgres/windows-x64': true
   electron-winstaller: true
   esbuild: true

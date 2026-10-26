@@ -24,12 +24,10 @@ import { KnowledgeStore, type SyncPolicy } from '../knowledge/store.js'
 import { FolderIndexer, type IndexProgress } from '../knowledge/indexer.js'
 import { resolveInsideRoot } from '../knowledge/policy.js'
 import { EXTERNAL_CLIENTS, clientStatus, registerClient, unregisterClient, type ExternalClientKind } from './mcp-clients.js'
+import { resolveFlokzyMcpLaunch, type McpLaunch } from '../flokzy/mcp-bridge.js'
+import { resolveFlokzyConfig } from '../flokzy/client.js'
 
-export interface McpLaunch {
-  command: string
-  args: string[]
-  env: Record<string, string>
-}
+export type { McpLaunch } from '../flokzy/mcp-bridge.js'
 
 export type { McpHealth } from '../../shared/knowledge-ipc.js'
 import type { McpHealth } from '../../shared/knowledge-ipc.js'
@@ -138,6 +136,7 @@ export class KnowledgeService {
    */
   agentArgs(kind: string): string[] {
     const launch = this.mcpLaunch()
+    const flokzyLaunch = resolveFlokzyMcpLaunch()
     // Graphify's own MCP server, one per folder graph, when the runtime is installed
     const graphServers = this.graphifyVersion
       ? this.store.listFolders(this.workspaceId()).flatMap((f, i) => {
@@ -147,10 +146,19 @@ export class KnowledgeService {
       : []
     if (kind === 'claude-code') {
       const file = join(this.dbPath, '..', 'nexus-mcp.claude.json')
-      const all: [string, McpLaunch][] = [['nexus', launch], ...graphServers]
+      const all: [string, McpLaunch][] = [
+        ['nexus', launch],
+        ...graphServers,
+        ...(flokzyLaunch ? [['flokzy', flokzyLaunch] as [string, McpLaunch]] : []),
+      ]
       const servers = Object.fromEntries(all.map(([n, l]) => [n, { type: 'stdio', ...l }]))
       writeFileSync(file, JSON.stringify({ mcpServers: servers }, null, 2))
-      return ['--mcp-config', file, ...graphServers.flatMap(([n]) => ['--allowedTools', `mcp__${n}`])]
+      return [
+        '--mcp-config',
+        file,
+        ...graphServers.flatMap(([n]) => ['--allowedTools', `mcp__${n}`]),
+        ...(flokzyLaunch ? ['--allowedTools', 'mcp__flokzy'] : []),
+      ]
     }
     if (kind === 'codex') {
       const toml = (s: string) => `'${s.replaceAll('\\', '/')}'`
@@ -159,7 +167,11 @@ export class KnowledgeService {
         '-c', `mcp_servers.${name}.args=[${l.args.map(toml).join(', ')}]`,
         '-c', `mcp_servers.${name}.env={ ${Object.entries(l.env).map(([k, v]) => `${k}=${toml(v)}`).join(', ')} }`,
       ]
-      return [...server('nexus', launch), ...graphServers.flatMap(([n, l]) => server(n.replace('-', '_'), l))]
+      return [
+        ...server('nexus', launch),
+        ...graphServers.flatMap(([n, l]) => server(n.replace('-', '_'), l)),
+        ...(flokzyLaunch ? server('flokzy', flokzyLaunch) : []),
+      ]
     }
     return []
   }
@@ -269,14 +281,34 @@ export class KnowledgeService {
     const folders = this.store.listFolders(ws)
     const st = this.store.status(ws)
     const recent = this.store.recentKnowledge(ws, 5)
-    if (folders.length === 0) return ''
-    return [
-      '--- NEXUS PROJECT KNOWLEDGE ---',
-      `Workspace ${ws}: ${st.folders} connected folder(s), ${st.indexed} indexed files, ${st.symbols} symbols, ${st.knowledge} knowledge entries.`,
-      ...folders.map((f) => `- ${f.label} (folderId ${f.id}, ${f.file_count} files, ${f.status})`),
-      recent.length ? `Recent knowledge: ${recent.map((k) => `"${k.title}" [${k.kind}${k.verified ? ', verified' : ', unverified'}]`).join('; ')}` : '',
-      'Use the nexus MCP tools (nexus_search_knowledge, nexus_read_source, nexus_get_dependency_graph, nexus_get_agent_memory, nexus_save_knowledge) to retrieve exactly what you need; cite folderId/path/line/revision.',
-    ].filter(Boolean).join('\n')
+
+    const sections: string[] = []
+
+    if (folders.length > 0) {
+      sections.push(
+        [
+          '--- NEXUS PROJECT KNOWLEDGE ---',
+          `Workspace ${ws}: ${st.folders} connected folder(s), ${st.indexed} indexed files, ${st.symbols} symbols, ${st.knowledge} knowledge entries.`,
+          ...folders.map((f) => `- ${f.label} (folderId ${f.id}, ${f.file_count} files, ${f.status})`),
+          recent.length ? `Recent knowledge: ${recent.map((k) => `"${k.title}" [${k.kind}${k.verified ? ', verified' : ', unverified'}]`).join('; ')}` : '',
+          'Use the nexus MCP tools (nexus_search_knowledge, nexus_read_source, nexus_get_dependency_graph, nexus_get_agent_memory, nexus_save_knowledge) to retrieve exactly what you need; cite folderId/path/line/revision.',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      )
+    }
+
+    const flokzyConfig = resolveFlokzyConfig()
+    if (flokzyConfig.apiKey) {
+      sections.push(
+        [
+          '--- FLOKZY PROJECT MANAGEMENT & KNOWLEDGE ---',
+          'Flokzy workspace connected. MCP tools (knowledge_search, knowledge_context, knowledge_get, list_tasks, get_task, add_comment) are available.',
+        ].join('\n'),
+      )
+    }
+
+    return sections.join('\n\n')
   }
 
   registerIpc(ipcMain: IpcMain): void {

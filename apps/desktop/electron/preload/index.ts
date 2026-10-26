@@ -152,6 +152,20 @@ const api: NexusApi = {
     all: () => ipcRenderer.invoke('settings:all'),
   },
 
+  flokzy: {
+    getStatus: () => ipcRenderer.invoke('flokzy:getStatus'),
+    openAuthInBrowser: () => ipcRenderer.invoke('flokzy:openAuthInBrowser'),
+    openPageInBrowser: (urlOrId) => ipcRenderer.invoke('flokzy:openPageInBrowser', urlOrId),
+    saveApiKey: (apiKey, baseUrl, webUrl) => ipcRenderer.invoke('flokzy:saveApiKey', apiKey, baseUrl, webUrl),
+    listProjects: () => ipcRenderer.invoke('flokzy:listProjects'),
+    listTasks: (opts) => ipcRenderer.invoke('flokzy:listTasks', opts),
+    searchKnowledge: (query, limit) => ipcRenderer.invoke('flokzy:searchKnowledge', query, limit),
+    getKnowledgePage: (idOrSlug) => ipcRenderer.invoke('flokzy:getKnowledgePage', idOrSlug),
+    createKnowledgePage: (input) => ipcRenderer.invoke('flokzy:createKnowledgePage', input),
+    getKnowledgeContext: (opts) => ipcRenderer.invoke('flokzy:getKnowledgeContext', opts),
+    syncToSecondBrain: (opts) => ipcRenderer.invoke('flokzy:syncToSecondBrain', opts),
+  },
+
   knowledge: {
     listFolders: () => ipcRenderer.invoke('knowledge:listFolders'),
     addFolder: (rootPath, opts) => ipcRenderer.invoke('knowledge:addFolder', rootPath, opts),
