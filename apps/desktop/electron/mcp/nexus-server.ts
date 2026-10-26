@@ -27,6 +27,8 @@ import { localFunnel, getGlossary } from '../main/local-liveops.js'
 import { RobloxOpenCloudClient } from '../roblox/open-cloud.js'
 import { AnomalyDetector } from '../roblox/anomaly-detector.js'
 import { RobloxOAuthManager } from '../roblox/oauth.js'
+import { GENRE_TEMPLATES, getGenrePlan, type GenreType } from '../roblox/genre-templates.js'
+import { runPlaytestSession, verifyTargetPlace } from '../roblox/playtest-agent.js'
 import type { HubSyncApi } from '../sync/sync-service.js'
 import type { EditPlan, EditOp } from '@nexus/shared'
 
@@ -930,6 +932,82 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     const benchmarks = await client.getBenchmarks(universeId, args.metrics)
     const anomalies = detector.analyzeBenchmarks(universeId, benchmarks)
     return ok({ universeId, benchmarks: benchmarks as unknown as Record<string, unknown>[], anomalies })
+  }))
+
+  /* ---------------- Studio Building & Genre Templates ---------------- */
+
+  server.registerTool('nexus_list_genre_templates', {
+    title: 'List Roblox genre building templates',
+    description: 'List available production genre building templates (obby, tycoon, simulator, pvp_arena) with instance and script breakdowns.',
+    inputSchema: {},
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_list_genre_templates', async () => {
+    return ok({ templates: GENRE_TEMPLATES as unknown as Record<string, unknown>[] })
+  }))
+
+  server.registerTool('nexus_verify_studio_place', {
+    title: 'Verify Roblox Studio target place',
+    description: 'Check active Roblox Studio instance, place ID, and place name to confirm target before building.',
+    inputSchema: {
+      expectedPlaceId: z.number().optional().describe('Expected Roblox placeId to verify against.'),
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_verify_studio_place', async (args: { expectedPlaceId?: number }) => {
+    const studio = getStudio()
+    if (!studio) return fail('Roblox Studio MCP bridge is not connected.')
+    const info = await verifyTargetPlace(studio, args.expectedPlaceId)
+    return ok({ placeInfo: info as unknown as Record<string, unknown> })
+  }))
+
+  server.registerTool('nexus_apply_genre_template', {
+    title: 'Apply Roblox genre template via safe-edit',
+    description: 'Construct full genre game architecture (instances, folders, server scripts, leaderstats) via safe-edit stamped with NexusEditId.',
+    inputSchema: {
+      genre: z.enum(['obby', 'tycoon', 'simulator', 'pvp_arena']).describe('Genre template to build.'),
+      confirmed: z.boolean().default(true).describe('Explicit confirmation to apply changes to Studio.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  }, tool('nexus_apply_genre_template', async (args: { genre: GenreType; confirmed?: boolean }) => {
+    const studio = getStudio()
+    if (!studio) return fail('Roblox Studio MCP bridge is not connected.')
+    const db = getDb()
+    if (!db) return fail('Database is not initialized.')
+
+    const plan = getGenrePlan(args.genre)
+    const prep = await prepareEdit(studio, db, plan)
+    const applyRes = await applyEdit(studio, db, prep.token, { confirmed: args.confirmed ?? true })
+    if (!applyRes.applied) {
+      return fail(`Failed to apply ${args.genre} template: ${applyRes.error}`)
+    }
+    return ok({
+      applied: true,
+      genre: args.genre,
+      planId: plan.id,
+      rationale: plan.rationale,
+      appliedOps: applyRes.appliedOps,
+    })
+  }))
+
+  server.registerTool('nexus_run_playtest', {
+    title: 'Run autonomous Roblox Studio playtest',
+    description: 'Launch Studio playtest, inject automated character navigation/keyboard input, gather console errors and screen capture, then stop.',
+    inputSchema: {
+      durationSec: z.number().int().min(1).max(30).default(5).optional().describe('Duration of playtest in seconds.'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  }, tool('nexus_run_playtest', async (args: { durationSec?: number }) => {
+    const studio = getStudio()
+    if (!studio) return fail('Roblox Studio MCP bridge is not connected.')
+    const report = await runPlaytestSession(studio, { durationSec: args.durationSec ?? 5 })
+    return ok({
+      clean: report.clean,
+      summary: report.summary,
+      durationSec: report.durationSec,
+      errors: report.errors,
+      warnings: report.warnings,
+      placeInfo: report.placeInfo as unknown as Record<string, unknown>,
+      hasScreenCapture: report.screenCapture !== undefined,
+    })
   }))
 
   // Effective role prompts as MCP prompts, so external clients get the same policies as NEXUS's own runs.

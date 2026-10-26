@@ -241,8 +241,28 @@ Still open: live Codex MCP conversation (account limit), PDF text extraction, sh
   - `tests/viral-video.test.ts`: **17/17 tests passing**, verifying capture args, ASS styling, beat snapping, audio ducking, templates, revisions, and NL commands.
   - `tests/video.test.ts`, `tests/video-nl.test.ts`, `tests/autodirector.test.ts`: **38/38 passing**.
 
-### 8. Aggregate Test & Typecheck Evidence
+### 8. STEP 4: Roblox Studio Building, Genre Templates & Playtest Agent (2026-10-26)
+- **4 Foundation Genre Templates (`genre-templates.ts`)**:
+  - `obby`: 5 progressive neon platforms, hazard kill bricks with Touch listeners, checkpoint leaderstats, and spawn teleporter in `Workspace.ObbyStages` and `ServerScriptService`.
+  - `tycoon`: plot floor, physical conveyor (`AssemblyLinearVelocity`), ore dropper loop, collector pad, and Cash economy leaderstats.
+  - `simulator`: click zones, clicker `RemoteEvent` in `ReplicatedStorage`, Clicks & Coins leaderstats, and Sell pad converter.
+  - `pvp_arena`: enclosed cobblestone arena, Red/Blue team spawns, weapon/combat leaderstats (KOs/Wipeouts), and kill attribution.
+  - Every template generated as a strictly validated `EditPlan` with `create_instance` and `set_source`, stamped with `NexusEditId` for rollback.
+- **Autonomous Playtest Agent (`playtest-agent.ts`)**:
+  - Place confirmation: queries `getActivePlaceInfo` before any mutation to verify `placeId` and `placeName`, preventing accidental edits to other games.
+  - Automated playtest loop: `start_stop_play` (start) → `character_navigation`/`user_keyboard_input` (movement) → `get_console_output` (Luau runtime errors) + `screen_capture` (viewport snapshot) → `start_stop_play` (stop).
+  - Runtime diagnostic reporting: classifies logs into clean/errors/warnings.
+  - Closed-loop fix recovery: `playtestAndFixLoop` detects script syntax/runtime errors and applies safe-edit patches until clean.
+- **NEXUS MCP Building Surface**:
+  - `nexus_list_genre_templates`: lists obby, tycoon, simulator, and pvp_arena.
+  - `nexus_verify_studio_place`: confirms active place ID and name.
+  - `nexus_apply_genre_template`: prepares and applies safe-edit plan with rollback tracking.
+  - `nexus_run_playtest`: executes autonomous playtest and returns console diagnostics + screenshot.
+- **Verification**:
+  - `tests/studio-building.test.ts`: **10/10 tests passing**, verifying template generation, safe-edit apply/rollback, place confirmation, playtest execution, and MCP tool surface.
+
+### 9. Aggregate Test & Typecheck Evidence
 - `pnpm -r typecheck`: **0 errors across all 4 packages**.
-- Core unit & integration suites: **107 passing tests**, 0 failed (`viral-video` 17, `roblox-analytics` 14, `flokzy-client` 23, `video` 8, `video-nl` 25, `autodirector` 5, `orchestrator` 2, `studio-mcp` 6, `nexus-mcp-full` 7).
+- Core unit & integration suites: **117 passing tests**, 0 failed (`studio-building` 10, `viral-video` 17, `roblox-analytics` 14, `flokzy-client` 23, `video` 8, `video-nl` 25, `autodirector` 5, `orchestrator` 2, `studio-mcp` 6, `nexus-mcp-full` 7).
 - Clean working tree and build verification.
 

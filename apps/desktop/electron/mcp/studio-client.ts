@@ -37,6 +37,12 @@ const TOOL_CANDIDATES = {
   createInstance: ['create_instance', 'insert_asset'],
   deleteInstance: ['delete_instance'],
   executeLuau: ['execute_luau', 'run_luau', 'exec_luau'],
+  startStopPlay: ['start_stop_play', 'play_solo', 'start_play'],
+  getConsoleOutput: ['get_console_output', 'get_console_logs', 'read_console_logs'],
+  characterNavigation: ['character_navigation', 'navigate_character'],
+  userKeyboardInput: ['user_keyboard_input', 'keyboard_input'],
+  screenCapture: ['screen_capture', 'capture_screen'],
+  getStudioState: ['get_studio_state', 'list_roblox_studios'],
 } as const
 
 export type StudioOperation = keyof typeof TOOL_CANDIDATES
@@ -215,6 +221,10 @@ export class StudioMcpClient {
       lastError: this.lastError,
       transport: this.transportKind ?? undefined,
     }
+  }
+
+  get currentStudioId(): string | undefined {
+    return this.studioId
   }
 
   /**
@@ -497,5 +507,81 @@ export class StudioMcpClient {
       const luau = buildRollbackByEditIdLuau(editId)
       await this.executeLuau(luau, 'Edit')
     }
+  }
+
+  async startPlay(studioId?: string): Promise<void> {
+    const tool = this.resolveTool('startStopPlay')
+    await this.callTool(tool, { is_start: true, ...(studioId ? { studio_id: studioId } : {}) })
+  }
+
+  async stopPlay(studioId?: string): Promise<void> {
+    const tool = this.resolveTool('startStopPlay')
+    await this.callTool(tool, { is_start: false, ...(studioId ? { studio_id: studioId } : {}) })
+  }
+
+  async getConsoleOutput(studioId?: string): Promise<Array<{ type: string; message: string; timestamp?: string }>> {
+    if (!this.tools.some((t) => (TOOL_CANDIDATES.getConsoleOutput as readonly string[]).includes(t))) return []
+    const tool = this.resolveTool('getConsoleOutput')
+    const raw = await this.callTool(tool, studioId ? { studio_id: studioId } : {})
+    const text = this.contentToText(raw)
+    try {
+      const parsed = JSON.parse(text)
+      if (Array.isArray(parsed)) return parsed
+      if (Array.isArray(parsed?.logs)) return parsed.logs
+      if (Array.isArray(parsed?.output)) return parsed.output
+    } catch {
+      if (text.trim()) {
+        return text.split('\n').filter(Boolean).map((line) => ({
+          type: line.toLowerCase().includes('error') ? 'error' : line.toLowerCase().includes('warn') ? 'warning' : 'output',
+          message: line,
+        }))
+      }
+    }
+    return []
+  }
+
+  async characterNavigation(target: { x: number; y: number; z: number }, studioId?: string): Promise<void> {
+    if (!this.tools.some((t) => (TOOL_CANDIDATES.characterNavigation as readonly string[]).includes(t))) return
+    const tool = this.resolveTool('characterNavigation')
+    await this.callTool(tool, { destination: [target.x, target.y, target.z], ...(studioId ? { studio_id: studioId } : {}) })
+  }
+
+  async userKeyboardInput(keys: string[], durationMs = 500, studioId?: string): Promise<void> {
+    if (!this.tools.some((t) => (TOOL_CANDIDATES.userKeyboardInput as readonly string[]).includes(t))) return
+    const tool = this.resolveTool('userKeyboardInput')
+    await this.callTool(tool, { keys, duration_ms: durationMs, ...(studioId ? { studio_id: studioId } : {}) })
+  }
+
+  async captureScreen(captureId = `nexus_capture_${Date.now()}`, studioId?: string): Promise<{ mimeType: string; data: string } | null> {
+    if (!this.tools.some((t) => (TOOL_CANDIDATES.screenCapture as readonly string[]).includes(t))) return null
+    const tool = this.resolveTool('screenCapture')
+    const raw = await this.callTool(tool, { capture_id: captureId, ...(studioId ? { studio_id: studioId } : {}) })
+    if (Array.isArray(raw)) {
+      const img = (raw as Array<{ type?: string; mimeType?: string; data?: string }>).find((c) => c.type === 'image')
+      if (img?.data) return { mimeType: img.mimeType ?? 'image/jpeg', data: img.data }
+    }
+    return null
+  }
+
+  async getActivePlaceInfo(studioId?: string): Promise<{ studioId: string; placeId?: number; placeName?: string } | null> {
+    if (!this.tools.some((t) => (TOOL_CANDIDATES.getStudioState as readonly string[]).includes(t))) {
+      return this.studioId ? { studioId: this.studioId } : null
+    }
+    const tool = this.resolveTool('getStudioState')
+    const raw = await this.callTool(tool, studioId ? { studio_id: studioId } : {})
+    const text = this.contentToText(raw)
+    try {
+      const parsed = JSON.parse(text)
+      const studios = parsed?.studios ?? (Array.isArray(parsed) ? parsed : [parsed])
+      const target = (studioId ? studios.find((s: any) => s.id === studioId || s.studio_id === studioId) : studios[0]) ?? studios[0]
+      if (target) {
+        return {
+          studioId: target.id ?? target.studio_id ?? this.studioId ?? 'studio_0',
+          placeId: target.place_id ?? target.placeId,
+          placeName: target.name ?? target.place_name,
+        }
+      }
+    } catch { /* ignore */ }
+    return this.studioId ? { studioId: this.studioId } : null
   }
 }
