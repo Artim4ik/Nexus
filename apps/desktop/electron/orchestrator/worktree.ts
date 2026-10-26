@@ -99,3 +99,36 @@ export async function mergeWorktree(root: string, taskId: string): Promise<{ mer
   }
   return { merged: true, message: `merged ${branch}` }
 }
+
+/**
+ * True when a path is a NEXUS-managed worktree (`.nexus/worktrees/<taskId>`).
+ * QA and fix-round tasks REUSE the implementation's worktree instead of
+ * creating their own so the loop operates on the same tree.
+ */
+export function isNexusWorktreePath(path: string): boolean {
+  const { sep } = require('node:path') as typeof import('node:path')
+  return path.includes(`${sep}.nexus${sep}worktrees${sep}`)
+}
+
+/**
+ * Merge the CURRENT BRANCH of a worktree (resolved via `git rev-parse`,
+ * because fix-round tasks reuse an earlier task's worktree and branch)
+ * into the current branch of the main checkout. Aborts cleanly on conflict.
+ */
+export async function mergeWorktreeByPath(worktreePath: string): Promise<{ merged: boolean; message: string }> {
+  const branchRes = await execCapture('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: worktreePath, timeoutMs: 15_000 })
+  const branch = branchRes.stdout.trim()
+  if (branchRes.failed || !branch || branch === 'HEAD') {
+    return { merged: false, message: 'could not resolve the worktree branch (detached HEAD?)' }
+  }
+  const root = await gitToplevel(worktreePath)
+  const res = await execCapture('git', ['merge', '--no-ff', branch, '-m', `merge NEXUS branch ${branch}`], {
+    cwd: root,
+    timeoutMs: 60_000,
+  })
+  if (res.failed) {
+    await execCapture('git', ['merge', '--abort'], { cwd: root, timeoutMs: 30_000 })
+    return { merged: false, message: res.stderr.trim() || `merge of ${branch} failed (aborted cleanly)` }
+  }
+  return { merged: true, message: `merged ${branch}` }
+}

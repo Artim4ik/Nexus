@@ -171,4 +171,14 @@ CREATE TABLE sync_state (
 );
 `,
   },
+  {
+    version: 4,
+    sql: `
+ALTER TABLE tasks ADD COLUMN acceptance_criteria TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE tasks ADD COLUMN worktree TEXT;
+ALTER TABLE tasks ADD COLUMN session_id TEXT;
+ALTER TABLE tasks ADD COLUMN attempt INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN verdict TEXT;
+`,
+  },
 ]

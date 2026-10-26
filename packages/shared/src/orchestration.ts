@@ -23,6 +23,16 @@ export const TaskStatus = z.enum([
 ])
 export type TaskStatus = z.infer<typeof TaskStatus>
 
+/** Structured QA verdict — QA agents must emit this JSON block in their output. */
+export const QaVerdict = z.object({
+  verdict: z.enum(['PASS', 'FAIL']),
+  passed: z.array(z.string()).default([]),
+  failed: z.array(z.string()).default([]),
+  /** concrete reproduction steps for every failed item */
+  repro: z.array(z.string()).default([]),
+})
+export type QaVerdict = z.infer<typeof QaVerdict>
+
 export const TaskRecord = z.object({
   id: z.string(),
   workspaceProjectId: z.string().optional(),
@@ -35,7 +45,17 @@ export const TaskRecord = z.object({
   /** true → require human approval before leaving 'ready' */
   needsApproval: z.boolean().default(false),
   prompt: z.string().default(''),
+  /** task contract: measurable conditions the result must satisfy (shown to the agent and QA) */
+  acceptanceCriteria: z.array(z.string()).default([]),
   cwd: z.string().optional(),
+  /** git worktree the task runs in (implementation/QA chain), when isolated */
+  worktree: z.string().optional(),
+  /** agent CLI session id (persisted for `--resume` after crash/retry) */
+  sessionId: z.string().optional(),
+  /** dispatch attempt counter (transient retries + QA feedback iterations) */
+  attempt: z.number().int().default(0),
+  /** structured QA verdict, parsed from the QA agent's output */
+  verdict: QaVerdict.optional(),
   createdAt: z.string(),
   startedAt: z.string().optional(),
   finishedAt: z.string().optional(),
@@ -47,6 +67,59 @@ export const TaskRecord = z.object({
   logIds: z.array(z.string()).default([]),
 })
 export type TaskRecord = z.infer<typeof TaskRecord>
+
+/**
+ * Extract a QaVerdict from free-form agent output: tries fenced ```json
+ * blocks and raw {...} objects (last match wins), tolerates surrounding
+ * prose. Returns null when no valid verdict object is present.
+ */
+export function extractQaVerdict(text: string): QaVerdict | null {
+  for (const raw of jsonCandidates(text).reverse()) {
+    try {
+      const parsed = QaVerdict.safeParse(JSON.parse(raw))
+      if (parsed.success) return parsed.data
+    } catch {
+      /* not JSON — try the next candidate */
+    }
+  }
+  return null
+}
+
+/** Fenced ```json blocks plus bare {...} fragments, in document order. */
+function jsonCandidates(text: string): string[] {
+  const candidates: string[] = []
+  for (const m of text.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) candidates.push(m[1] ?? '')
+  const stripped = text.replace(/```(?:json)?[\s\S]*?```/g, '\n')
+  for (const m of stripped.matchAll(/\{[^{}]*\}/g)) candidates.push(m[0])
+  return candidates
+}
+
+/** One planned task produced by the orchestrator agent (0-based dep indices). */
+export const TaskPlanSpec = z.object({
+  title: z.string().min(1),
+  role: SubagentRole,
+  prompt: z.string().min(1),
+  dependsOn: z.array(z.number().int()).default([]),
+  acceptanceCriteria: z.array(z.string()).default([]),
+  needsApproval: z.boolean().default(false),
+})
+export type TaskPlanSpec = z.infer<typeof TaskPlanSpec>
+
+export const TaskPlan = z.object({ tasks: z.array(TaskPlanSpec).min(1) })
+export type TaskPlan = z.infer<typeof TaskPlan>
+
+/** Extract a TaskPlan from the orchestrator agent's free-form output. */
+export function extractTaskPlan(text: string): TaskPlan | null {
+  for (const raw of jsonCandidates(text).reverse()) {
+    try {
+      const parsed = TaskPlan.safeParse(JSON.parse(raw))
+      if (parsed.success) return parsed.data
+    } catch {
+      /* not JSON — try the next candidate */
+    }
+  }
+  return null
+}
 
 export const TaskEvent = z.object({
   id: z.string(),
@@ -95,9 +168,6 @@ export function readyTasks(tasks: TaskRecord[]): TaskRecord[] {
   const byId = new Map(tasks.map((t) => [t.id, t]))
   return tasks.filter((t) => {
     if (t.status !== 'pending') return false
-    return t.dependsOn.every((dep) => {
-      const d = byId.get(dep)
-      return d && (d.status === 'done' || d.status === 'rejected')
-    })
+    return t.dependsOn.every((dep) => byId.get(dep)?.status === 'done')
   })
 }

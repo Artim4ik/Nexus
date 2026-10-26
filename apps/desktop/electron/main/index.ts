@@ -95,6 +95,8 @@ function syncTaskRecord(task: TaskRecord): void {
       finishedAt: task.finishedAt ?? null,
       resultSummary: (task.resultText ?? task.errorText ?? '').slice(0, 4000),
       hasDiff: Boolean(task.diff),
+      attempt: task.attempt,
+      qaVerdict: task.verdict?.verdict ?? null,
     },
   })
 }
@@ -227,6 +229,15 @@ function registerIpc(): void {
   ipcMain.handle('tasks:retry', (_e, id: string) => orchestrator.retry(id))
   ipcMain.handle('tasks:tick', () => orchestrator.tick())
   ipcMain.handle('tasks:agentLogs', (_e, taskId: string) => orchestrator.agentLog(taskId))
+  ipcMain.handle('tasks:mergeCandidates', () => orchestrator.mergeCandidates())
+  ipcMain.handle('tasks:merge', (_e, id: string) => orchestrator.merge(id))
+  ipcMain.handle('tasks:stopAll', () => orchestrator.stopAll())
+  ipcMain.handle('tasks:resume', () => {
+    orchestrator.resume()
+  })
+  ipcMain.handle('tasks:plan', (_e, input: { request: string; projectRoot: string; projectId?: string }) =>
+    orchestrator.planFromRequest(input),
+  )
 
   /* ----- hub ----- */
   ipcMain.handle('hub:getState', () => hubClient.getState())
