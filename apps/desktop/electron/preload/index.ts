@@ -132,7 +132,7 @@ const api: NexusApi = {
     saveTree: (id, tree) => ipcRenderer.invoke('uigen:saveTree', id, tree),
     remove: (id) => ipcRenderer.invoke('uigen:remove', id),
     analyze: (id, prefer) => ipcRenderer.invoke('uigen:analyze', id, prefer),
-    emitLuau: (id) => ipcRenderer.invoke('uigen:emitLuau', id),
+    emitLuau: (id, options) => ipcRenderer.invoke('uigen:emitLuau', id, options),
     pushToStudio: (id, parentPath) => ipcRenderer.invoke('uigen:pushToStudio', id, parentPath),
   },
 

@@ -306,9 +306,9 @@ export interface NexusApi {
     remove(id: string): Promise<void>
     /** run analysis: vision agent when available, local analyzer otherwise */
     analyze(id: string, prefer: 'agent-vision' | 'local-analyzer'): Promise<UiProjectRow>
-    emitLuau(id: string): Promise<{ source: string }>
-    /** optional: build instances directly in Studio via MCP (approval-gated) */
-    pushToStudio(id: string, parentPath: string): Promise<{ created: boolean; error?: string }>
+    emitLuau(id: string, options?: { layoutMode?: 'adaptive' | 'offset' }): Promise<{ source: string }>
+    /** optional: build instances directly in Studio via MCP (approval-gated with visual verification) */
+    pushToStudio(id: string, parentPath: string): Promise<{ created: boolean; error?: string; verified?: boolean; verificationDetails?: string; screenCapture?: string }>
   }
 
   /* video */

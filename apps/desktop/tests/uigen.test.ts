@@ -90,20 +90,25 @@ describe('local analyzer', () => {
 })
 
 describe('luau emitter', () => {
-  it('emits runnable Luau constructing editable instances', () => {
+  it('emits runnable Luau constructing editable instances in adaptive and offset modes', () => {
     const img = decodeImage(makeMockScreenshot())
     const tree = analyzeScreenshot(img)
-    const src = emitLuauScript(tree)
-    expect(src).toContain('--!strict')
-    expect(src).toContain('Instance.new("ScreenGui")')
-    expect(src).toContain('Instance.new("TextButton")')
-    expect(src).toContain('UDim2.fromOffset(')
-    expect(src).toContain('Color3.fromRGB(')
-    expect(src).toContain('game:GetService("StarterGui")')
+    const srcAdaptive = emitLuauScript(tree, { layoutMode: 'adaptive' })
+    expect(srcAdaptive).toContain('--!strict')
+    expect(srcAdaptive).toContain('Instance.new("ScreenGui")')
+    expect(srcAdaptive).toContain('Instance.new("TextButton")')
+    expect(srcAdaptive).toContain('UDim2.fromScale(')
+    expect(srcAdaptive).toContain('UIAspectRatioConstraint')
+    expect(srcAdaptive).toContain('Color3.fromRGB(')
+    expect(srcAdaptive).toContain('game:GetService("StarterGui")')
+
+    const srcOffset = emitLuauScript(tree, { layoutMode: 'offset' })
+    expect(srcOffset).toContain('UDim2.fromOffset(')
+
     // every generated element id referenced as a valid Luau identifier
     const ids = tree.elements.map((e) => e.id.replaceAll('-', '_'))
     for (const id of ids) {
-      expect(src).toContain(`local ${id} = Instance.new`)
+      expect(srcAdaptive).toContain(`local ${id} = Instance.new`)
     }
   })
 })

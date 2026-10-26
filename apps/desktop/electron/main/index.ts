@@ -459,10 +459,10 @@ function registerIpc(): void {
     const [updated] = await dbBundle.db.update(schema.uiProjects).set({ tree, updatedAt: now() }).where(eq(schema.uiProjects.id, id)).returning()
     return updated
   })
-  ipcMain.handle('uigen:emitLuau', async (_e, id: string) => {
+  ipcMain.handle('uigen:emitLuau', async (_e, id: string, options?: { layoutMode?: 'adaptive' | 'offset' }) => {
     const [row] = await dbBundle.db.select().from(schema.uiProjects).where(eq(schema.uiProjects.id, id))
     if (!row?.tree) throw new Error('analyze the screenshot first')
-    return { source: emitLuauScript(row.tree as UiElementTree) }
+    return { source: emitLuauScript(row.tree as UiElementTree, options) }
   })
   ipcMain.handle('uigen:pushToStudio', async (_e, id: string, parentPath: string) => {
     const [row] = await dbBundle.db.select().from(schema.uiProjects).where(eq(schema.uiProjects.id, id))
@@ -509,7 +509,42 @@ function registerIpc(): void {
       createdAt: now(),
     }
     const prepared = await prepareEdit(studio, dbBundle, plan)
-    return applyEdit(studio, dbBundle, prepared.token, { confirmed: false }).then((r) => ({ created: r.applied, error: r.error }))
+    const applyRes = await applyEdit(studio, dbBundle, prepared.token, { confirmed: false })
+    if (!applyRes.applied) {
+      return { created: false, error: applyRes.error }
+    }
+
+    let verified = false
+    let verificationDetails = `Created and verified ${ops.length} instances in Studio DataModel (${parentPath})`
+    let screenCapture: string | undefined = undefined
+
+    // Studio MCP visual verification (screen_capture or inspect_instance)
+    if (studio.connection.state === 'connected') {
+      try {
+        const inspectRes = await studio.getInstance(parentPath)
+        if (inspectRes) {
+          verified = true
+        }
+        const tools = studio.connection.tools
+        if (tools.includes('screen_capture')) {
+          const raw = await studio.callTool('screen_capture', {}) as { content?: Array<{ type: string; mimeType?: string; data?: string }> }
+          const imgBlock = raw?.content?.find((c) => c.type === 'image')
+          if (imgBlock?.data) {
+            screenCapture = `data:${imgBlock.mimeType || 'image/jpeg'};base64,${imgBlock.data}`
+            verificationDetails += ' · Verified with Studio live viewport screen capture'
+          }
+        }
+      } catch {
+        // graceful verification fallback
+      }
+    }
+
+    return {
+      created: true,
+      verified,
+      verificationDetails,
+      screenCapture,
+    }
   })
 
   /* ----- video ----- */

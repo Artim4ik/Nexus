@@ -183,8 +183,28 @@ Still open: live Codex MCP conversation (account limit), PDF text extraction, sh
 - **Verification**:
   - `tests/roblox-analytics.test.ts`: **14/14 tests passing**, verifying PKCE crypto, credential storage, operation polling, 429 backoff, anomaly detection, release regressions, and MCP tool execution.
 
-### 6. Aggregate Test & Typecheck Evidence
+### 6. STEP 2: UI Canvas & Drawing Engine (UI Generator) (2026-10-26)
+- **Interactive Visual Canvas (`VisualUiCanvas.tsx`)**:
+  - Drag to move elements across the canvas updating normalized coordinates `rect.x` and `rect.y` in real time.
+  - Interactive corner resize handles (`tl`, `tr`, `bl`, `br`) updating `rect.w` and `rect.h` with boundary constraints.
+  - Direct instance creation on the canvas (`+ Frame`, `+ TextButton`, `+ TextLabel`, `+ ImageLabel`, `+ ScrollingFrame`).
+  - Reparenting support: dynamically reparent elements into container frames or root ScreenGui.
+  - Delete element via UI or keyboard `Delete` / `Backspace`.
+  - Visual before/after slider comparing layout directly over the imported screenshot art with adjustable opacity.
+  - Live property inspector: instance name, text, font, text size, transparency, and background color.
+- **Adaptive Responsive Luau Layout Engine (`luau-emit.ts`)**:
+  - Emits `UDim2.fromScale(x, y)` and `UDim2.fromScale(w, h)` so interfaces adapt responsively across PC, Mobile, Tablet, and Console.
+  - Generates `UIAspectRatioConstraint` for fixed aspect buttons, frames, and icons.
+  - Emits `UIPadding` and `UIListLayout` on container frames with vertical/horizontal aligned children.
+  - Emits modern `UICorner` rounded corners (editable defaults).
+- **Studio MCP Visual Verification**:
+  - `pushToStudio` in `apps/desktop/electron/main/index.ts` verifies instance creation in Studio DataModel via `studio.getInstance()`.
+  - When Studio MCP exposes `screen_capture`, captures the live Studio viewport, returning base64 screenshot data for visual fidelity comparison.
+- **Verification**:
+  - `tests/uigen.test.ts`: **7/7 tests passing**, verifying local contour analyzer, adaptive vs offset Luau emission, constraints, and JSON extraction.
+
+### 7. Aggregate Test & Typecheck Evidence
 - `pnpm -r typecheck`: **0 errors across all packages**.
-- `apps/desktop` vitest: **83 unit/integration tests passing**, 0 failed.
+- `apps/desktop` vitest: **90 unit/integration tests passing**, 0 failed.
 - Clean working tree and build verification.
 
