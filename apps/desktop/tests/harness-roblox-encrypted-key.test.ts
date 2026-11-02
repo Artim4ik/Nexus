@@ -38,6 +38,8 @@ describe('Roblox Open Cloud API key credential isolation', () => {
   })
   it('removes legacy plaintext SQLite key storage and never reads key into UI', () => {
     expect(mainSource).toContain("dbBundle.db.delete(schema.settings).where(eq(schema.settings.key, 'analytics.openCloudKey'))")
+    expect(mainSource).toContain("dbBundle.raw.prepare('DELETE FROM settings WHERE key = ?').run('analytics.openCloudKey')")
+    expect(mainSource).toContain('safeStorage.isEncryptionAvailable()')
     expect(mainSource).not.toContain(".values({ key: 'analytics.openCloudKey'")
     expect(setupSource).not.toContain("settings.get('analytics.openCloudKey')")
     expect(setupSource).not.toContain("settings.set('analytics.openCloudKey'")
