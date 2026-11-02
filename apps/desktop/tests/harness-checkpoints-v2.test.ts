@@ -129,4 +129,47 @@ describe('Harness V2 durable checkpoints and crash recovery', () => {
       .toBe('retryable')
   })
 
+  it('quarantines a verified receipt when another matching record is malformed', () => {
+    const good = {
+      idempotencyKey: 'send-123', receiptId: 'receipt-1',
+      verified: true, outcome: 'success' as const,
+    }
+    const corrupt = [
+      {...good, verified: 'true'},
+      {...good, outcome: 'unrecognized'},
+      {...good, receiptId: ''},
+    ]
+    for (const entry of corrupt) {
+      expect(reconcileToolReceipt('send-123', [
+        good, entry as unknown as typeof good,
+      ])).toBe('reconciliation_required')
+    }
+    // An unrelated key must not invalidate a genuinely verified receipt.
+    expect(reconcileToolReceipt('send-123', [
+      good, {...good, idempotencyKey: 'other-key', verified: false},
+    ])).toBe('confirmed_success')
+  })
+
+  it('checks malformed snapshot fields before terminal and receipt shortcuts', () => {
+    const bad = [
+      {taskId: 'task-1', terminal: 'succeeded', receiptVerified: 'true'},
+      {taskId: 'task-1', terminal: 'succeeded', claim: {...claim, taskId: 'task-2'}},
+      {taskId: 'task-1', receiptVerified: true, claim: {...claim, workerId: ''}},
+      {taskId: 'task-1', receiptVerified: true, claim: {...claim, token: null}},
+      {taskId: 'task-1', receiptVerified: true, claim: null},
+      {taskId: 'task-1', receiptVerified: true, effectStarted: 'false'},
+    ]
+    for (const snapshot of bad) {
+      expect(classifyInterrupted(
+        snapshot as unknown as Parameters<typeof classifyInterrupted>[0], 150,
+      )).toBe('reconciliation_required')
+    }
+    expect(classifyInterrupted({
+      taskId: 'task-1', terminal: 'succeeded', claim,
+    }, 150)).toBe('completed')
+    expect(classifyInterrupted({
+      taskId: 'task-1', receiptVerified: true, claim,
+    }, 150)).toBe('receipt_ready_for_finalize')
+  })
+
 })
