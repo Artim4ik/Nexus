@@ -6,6 +6,7 @@ on:
     branches:
       - feature/harness-v2-remote-control-app
       - feature/harness-v2-research-orchestration
+      - main
   pull_request:
     paths:
       - 'apps/desktop/**'
