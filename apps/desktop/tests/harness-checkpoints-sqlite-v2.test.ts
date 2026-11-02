@@ -134,6 +134,30 @@ describe('Harness V2 durable SQLite checkpoint store (native SQLite)', () => {
       .get('task-1') as {status: string}).status).toBe('done')
   })
 
+  it('rolls back receipt and event inserts if terminal status cannot be persisted', async () => {
+    const database = db()
+    task(database)
+    const s = store(database)
+    await s.appendIntentAndClaim(intent, claim)
+    await s.markEffectStarted('task-1', 'token-1')
+    database.raw.exec(`
+      CREATE TRIGGER deny_terminal BEFORE UPDATE OF status ON tasks
+      WHEN NEW.status = 'done'
+      BEGIN SELECT RAISE(ABORT, 'terminal-write-blocked'); END;
+    `)
+    await expect(s.commitVerifiedReceipt('task-1', 'token-1', receipt))
+      .rejects.toThrow('terminal-write-blocked')
+    expect((database.raw.prepare(
+      'SELECT count(*) AS n FROM harness_tool_receipts',
+    ).get() as {n: number}).n).toBe(0)
+    expect((database.raw.prepare(
+      "SELECT count(*) AS n FROM harness_checkpoint_events WHERE kind = 'receipt'",
+    ).get() as {n: number}).n).toBe(0)
+    expect((database.raw.prepare(
+      'SELECT status FROM tasks WHERE id = ?',
+    ).get('task-1') as {status: string}).status).toBe('running')
+  })
+
   it('quarantine fences scheduling and requires manual reconciliation', async () => {
     const database = db()
     task(database)
