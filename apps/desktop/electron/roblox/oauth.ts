@@ -375,8 +375,16 @@ export class RobloxOAuthManager {
 
     if (!res.ok) {
       const errText = await res.text()
-      this.tokens = null
-      this.saveTokens()
+      // A temporary Roblox outage or rate limit must not destroy the user's
+      // encrypted refresh token. Only explicit revocation invalidates it.
+      let oauthError: unknown
+      try {
+        oauthError = (JSON.parse(errText) as { error?: unknown }).error
+      } catch { /* Non-JSON errors are not proof of token revocation. */ }
+      if (res.status === 401 || (res.status === 400 && oauthError === 'invalid_grant')) {
+        this.tokens = null
+        this.saveTokens()
+      }
       throw new Error(`Failed to refresh Roblox tokens (${res.status}): ${errText}`)
     }
 
