@@ -19,27 +19,41 @@ export interface HubHarness {
 let pgCounter = 50000 + Math.floor(Math.random() * 15000) // avoid cross-run collisions
 
 export async function startHubHarness(): Promise<HubHarness> {
-  const dataDir = mkdtempSync(join(tmpdir(), 'nexus-hub-e2e-'))
-  const pgPort = pgCounter++ // unique per concurrent harness
-  const pg = new (EmbeddedPostgres as unknown as new (opts: Record<string, unknown>) => {
-    initialise(): Promise<void>
-    start(): Promise<void>
-    stop(): Promise<void>
-    createDatabase(name: string): Promise<void>
-  })({
-    databaseDir: dataDir,
-    user: 'nexus',
-    password: 'nexus',
-    port: pgPort,
-    persistent: false,
-    onError: (msg: string) => console.error('[embedded-pg]', msg),
-  })
-
-  await pg.initialise()
-  await pg.start()
-  await pg.createDatabase('nexus')
-
-  process.env['DATABASE_URL'] = `postgres://nexus:nexus@127.0.0.1:${pgPort}/nexus`
+  // CI uses an actual PostgreSQL service. The bundled embedded binary links
+  // against an old ICU library unavailable on current ubuntu-latest images.
+  // Preserve the embedded path for developers who have a compatible runtime.
+  const externalDatabaseUrl = process.env['HUB_TEST_DATABASE_URL']
+  let stopDatabase: (() => Promise<void>) | undefined
+  let pgPort: number
+  if (externalDatabaseUrl) {
+    const parsed = new URL(externalDatabaseUrl)
+    if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
+      throw new Error('HUB_TEST_DATABASE_URL must be a PostgreSQL URL')
+    }
+    pgPort = Number(parsed.port || '5432')
+    process.env['DATABASE_URL'] = externalDatabaseUrl
+  } else {
+    const dataDir = mkdtempSync(join(tmpdir(), 'nexus-hub-e2e-'))
+    pgPort = pgCounter++ // unique per concurrent embedded harness
+    const pg = new (EmbeddedPostgres as unknown as new (opts: Record<string, unknown>) => {
+      initialise(): Promise<void>
+      start(): Promise<void>
+      stop(): Promise<void>
+      createDatabase(name: string): Promise<void>
+    })({
+      databaseDir: dataDir,
+      user: 'nexus',
+      password: 'nexus',
+      port: pgPort,
+      persistent: false,
+      onError: (msg: string) => console.error('[embedded-pg]', msg),
+    })
+    await pg.initialise()
+    await pg.start()
+    await pg.createDatabase('nexus')
+    stopDatabase = () => pg.stop()
+    process.env['DATABASE_URL'] = `postgres://nexus:nexus@127.0.0.1:${pgPort}/nexus`
+  }
   process.env['JWT_SECRET'] = 'e2e-harness-secret-e2e-harness-secret'
 
   // dynamic imports AFTER env is set (modules read env at import time)
@@ -69,7 +83,7 @@ export async function startHubHarness(): Promise<HubHarness> {
         await app.close()
         await pool.end()
       } finally {
-        await pg.stop()
+        await stopDatabase?.()
       }
     },
   }
