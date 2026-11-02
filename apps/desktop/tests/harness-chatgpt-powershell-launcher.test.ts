@@ -58,7 +58,7 @@ describe('ChatGPT Free Windows PowerShell draft opening (NOT autonomous work)',(
   })
   it('refuses probable credentials and oversized private prompts in URLs',()=>{
     expect(()=>chatGptDraftUrl('token: abcdefghijklmnopqrstuvwxyz09876543210')).toThrow('access credential')
-    expect(()=>chatGptDraftUrl('x'.repeat(22000))).toThrow('too long')
+    expect(()=>chatGptDraftUrl('review scope '.repeat(3000))).toThrow('too long')
   })
   it('only exposes a user-click action and never claims a submitted prompt',()=>{
     const panel=readFileSync(new URL('../src/components/ChatGptFreeHarness.tsx',import.meta.url),'utf8')
