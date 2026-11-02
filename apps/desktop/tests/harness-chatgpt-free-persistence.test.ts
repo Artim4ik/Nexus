@@ -11,7 +11,7 @@ describe('NEXUS ChatGPT Free durable session registry',()=>{
    try {
      const file=join(root,'chat-free-jobs.json')
      const responses=new Map<string,unknown>()
-     const relay={report:async (_job:string,role:string)=>responses.get(role)??null} as unknown as GitHubRelayClient
+     const relay={plan:async (_job:string)=>null,report:async (_job:string,role:string)=>responses.get(role)??null} as unknown as GitHubRelayClient
      const store=new ChatGptFreeHarness(file,relay)
      let job=store.create({title:'Fix game',goal:'Verify actual results',projectRoot:root,createFolder:true,workerCount:2})
      expect(existsSync(job.workspacePath)).toBe(true)
