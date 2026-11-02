@@ -58,6 +58,25 @@ export function ChatGptFreeHarnessPanel({projects}:{projects:Project[]}) {
     setJobs(old=>old.some(x=>x.id===j.id)?old.map(x=>x.id===j.id?j:x):[j,...old])
     setSelectedId(j.id)
   }
+  // A ChatGPT Free conversation cannot be auto-sent via the consumer API.
+  // This explicit action creates a SEPARATE executable CLI task DAG from the saved goal.
+  // The persisted marker prevents accidental duplicate dispatch after reopening NEXUS.
+  const runWithCli=(source:ChatHarnessJob)=>void action(async()=>{
+    const key=`harness.cliFromChat.${source.id}`
+    const prior=await window.nexus.settings.get(key)
+    if(prior){setNote('CLI workflow was already created for this goal. Open Claude Code / Codex mode to review tasks: '+prior);return}
+    const discovered=await window.nexus.agents.discover()
+    if(!discovered.some(a=>a.installed&&a.authenticated!==false))
+      throw Error('No installed and authenticated Claude Code/Codex CLI is available. Sign in to a supported CLI first, then retry.')
+    const planned=await window.nexus.tasks.plan({request:`${source.title}\n\n${source.goal}`,projectRoot:source.projectRoot})
+    if(!planned.tasks.length)throw Error('CLI planner created no executable tasks')
+    const ids=planned.tasks.map(t=>t.id)
+    await window.nexus.settings.set(key,ids.join(','))
+    await window.nexus.tasks.tick()
+    const actual=await window.nexus.tasks.list()
+    const batch=actual.filter(t=>ids.includes(t.id))
+    setNote(`Separate CLI workflow saved (${ids.length} tasks; ${batch.filter(t=>t.status==='running').length} running, ${batch.filter(t=>t.status==='failed').length} failed). Use Claude Code / Codex mode to monitor statuses, approvals and evidence. ChatGPT browser chats remain manual.`)
+  })
   const create=()=>void action(async()=>{
     const j=await window.nexus.chatgpt.harness.create({title,goal,projectId,workerCount,createFolder})
     replace(j);setNote('Job saved. ChatGPT chats require a real user turn; link each conversation below.')
@@ -128,6 +147,11 @@ export function ChatGptFreeHarnessPanel({projects}:{projects:Project[]}) {
           <div>Job: <code>{job.id}</code> <Badge tone={job.status==='complete'?'ok':'accent'}>{job.status}</Badge></div>
           <div>Workspace: <code className="break-all">{job.workspacePath}</code></div>
           <div>Confirmed workers: {job.workers.filter(w=>w.role==='worker'&&w.state==='verified').length} / {job.workers.length-1}</div>
+        </div>
+        <div className="rounded-lg border border-line p-3 flex flex-col gap-2">
+          <strong>Want actual automatic workers instead of manual ChatGPT chats?</strong>
+          <p className="text-dim">Create a separate executable task plan from this saved goal. Only installed, signed-in Claude Code/Codex CLI workers can execute; normal ChatGPT Free chats are not started or messaged automatically.</p>
+          <Button disabled={busy} onClick={()=>runWithCli(job)}>Plan & run this goal with CLI agents</Button>
         </div>
         <Button disabled={busy} onClick={refresh}>Refresh actual GitHub worker reports</Button>
         {!job.approvedPlan&&<p className="text-dim">
