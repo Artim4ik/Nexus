@@ -64,6 +64,10 @@ export class GitHubRelayClient {
     if(!value||value.id!==id||typeof value.status!=='string')throw Error('Invalid or mismatched receipt')
     return value
   }
+  async plan(jobId:string):Promise<unknown|null> {
+    if(!ID_RE.test(jobId))throw Error('Invalid job ID')
+    return this.readJson('nexus-harness/plans/'+jobId+'.json')
+  }
   async report(jobId:string,roleId:string):Promise<unknown|null> {
     if(!ID_RE.test(jobId)||!/^(orchestrator|worker-[0-9]{2})$/.test(roleId))throw Error('Invalid report identity')
     return this.readJson('nexus-harness/reports/'+jobId+'/'+roleId+'.json')
