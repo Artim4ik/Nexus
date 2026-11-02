@@ -77,6 +77,12 @@ describe('Windows GitHub Relay safety boundaries — real production serializati
   it.each(['', '  ', '\n\t', 'x'.repeat(241)])('rejects absent or unsafe approval purpose', (purpose) => {
     expect(() => buildRelayRequest({ ...read, purpose }, id)).toThrow()
   })
+  it('preserves Unicode project filenames under an approved root without rewriting them', () => {
+    const path = 'Моделі/качка.blend'
+    const request = buildRelayRequest({ ...read, root: 'project', path }, id)
+    expect(request.path).toBe(path)
+    expect(request.id).toBe(id)
+  })
   it.each([
     ['project', 'src/duck.py'], ['desktop', 'Game Projects/Launch a Duck!'],
     ['documents', 'NEXUS-Tasks/job-12345'], ['downloads', 'models/duck.blend'],
