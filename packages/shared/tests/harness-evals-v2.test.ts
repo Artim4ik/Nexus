@@ -131,6 +131,19 @@ describe('Harness V2 deterministic evidence evaluator', () => {
     expect(() => evaluateHarnessEvidence([{ ...good, evidenceIds: ['absent'] }], [ci])).toThrow(/Unknown evidence/)
     expect(() => evaluateHarnessEvidence([{ ...good, evidenceIds: ['ci', 'ci'] }], [ci])).toThrow(/Duplicate evidence reference/)
     expect(() => evaluateHarnessEvidence([good], [ci], { minScore: 101 })).toThrow(/minScore/)
+    expect(() => evaluateHarnessEvidence([good], [ci], { minScore: 0 })).toThrow(/minScore/)
+  })
+
+  it('never rounds a near-100 score into a false PASS', () => {
+    const result = evaluateHarnessEvidence([
+      check('large pass', 'test', 99999, ['pass']),
+      check('tiny failure', 'test', 1, ['fail']),
+    ], [
+      receipt('pass', 'test', { exitCode: 0 }),
+      receipt('fail', 'test', { exitCode: 1 }),
+    ])
+    expect(result.score).toBe(100) // display precision only
+    expect(result.verdict).toBe('FAIL') // decision uses unrounded weight
   })
 
   it('returns frozen evidence pointers detached from mutable input records', () => {
