@@ -353,6 +353,15 @@ function registerIpc(): void {
     buildChatRolePrompt(chatHarness().get(jobId),roleId))
   ipcMain.handle('chatgpt:harness:openChat', (_e, url:string) =>
     shell.openExternal(safeChatUrl(url)))
+  // Official codex:// Desktop handler (when installed) may PREFILL a new draft.
+  // It neither sends the message nor returns a consumer conversation id.
+  ipcMain.handle('chatgpt:harness:openDesktopDraft', async (_e, jobId:string, roleId:string) => {
+    const job=chatHarness().get(jobId)
+    if(roleId!=='orchestrator'&&!job.approvedPlan) throw Error('Approve the coordinator plan first')
+    const prompt=buildChatRolePrompt(job,roleId)
+    if(prompt.length>3500) throw Error('Prompt too long for Desktop deep-link; use copy/paste instead')
+    await shell.openExternal('codex://new?prompt='+encodeURIComponent(prompt))
+  })
   ipcMain.handle('chatgpt:relay:send', (_e, request:WorkspaceAction) => chatRelay.enqueue(request))
   ipcMain.handle('chatgpt:relay:receipt', (_e, id:string) => chatRelay.receipt(id))
 
