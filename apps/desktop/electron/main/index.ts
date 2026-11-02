@@ -1290,13 +1290,11 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('roblox:auth:setApiKey', async (_e, key: string | null) => {
+    // Credentials belong in the OS-encrypted roblox-auth.bin vault, not SQLite
+    // settings that are readable via the general renderer settings IPC.
     getRobloxOAuth().setManualApiKey(key)
-    if (dbBundle) {
-      await dbBundle.db
-        .insert(schema.settings)
-        .values({ key: 'analytics.openCloudKey', value: key ?? '' })
-        .onConflictDoUpdate({ target: schema.settings.key, set: { value: key ?? '' } })
-    }
+    // Clear legacy plaintext settings only after encrypted persistence succeeds.
+    await dbBundle.db.delete(schema.settings).where(eq(schema.settings.key, 'analytics.openCloudKey'))
   })
 
   ipcMain.handle('roblox:auth:setActiveUniverse', async (_e, universeId: string | null) => {
