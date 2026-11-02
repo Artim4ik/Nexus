@@ -71,7 +71,11 @@ const anomalyDetector = new AnomalyDetector()
 function getRobloxOAuth(): RobloxOAuthManager {
   if (!robloxOAuth) {
     const storageDir = app.getPath('userData')
-    robloxOAuth = new RobloxOAuthManager({ storageDir })
+    const saved = dbBundle.raw.prepare('SELECT value FROM settings WHERE key = ?')
+      .get('analytics.oauthClientId') as { value: string } | undefined
+    robloxOAuth = new RobloxOAuthManager({
+      storageDir, clientId: saved?.value?.trim() || DEFAULT_ROBLOX_CLIENT_ID,
+    })
   }
   return robloxOAuth
 }
