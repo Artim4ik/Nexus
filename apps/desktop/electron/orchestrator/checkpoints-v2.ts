@@ -124,23 +124,30 @@ export function classifyInterrupted(
   // Persisted snapshots can be corrupted or untrusted at runtime. Never treat
   // truthy strings as verified receipts or terminal states.
   if (!snapshot || !validId(snapshot.taskId)) return 'reconciliation_required'
-  if (snapshot.terminal !== undefined) {
-    return snapshot.terminal === 'succeeded' || snapshot.terminal === 'failed' ||
-      snapshot.terminal === 'cancelled' ? 'completed' : 'reconciliation_required'
-  }
-  if (snapshot.receiptVerified === true) return 'receipt_ready_for_finalize'
-  if (snapshot.receiptVerified !== undefined && snapshot.receiptVerified !== false) {
+  // Validate the entire persisted envelope before accepting a terminal or
+  // verified-receipt shortcut. Otherwise a valid-looking flag could mask a
+  // corrupt/mismatched claim or another malformed field.
+  if (snapshot.receiptVerified !== undefined && typeof snapshot.receiptVerified !== 'boolean') {
     return 'reconciliation_required'
   }
   if (snapshot.effectStarted !== undefined && typeof snapshot.effectStarted !== 'boolean') {
     return 'reconciliation_required'
   }
-  if (snapshot.claim && (
-    !Number.isSafeInteger(snapshot.claim.claimedAt) || snapshot.claim.claimedAt < 0 ||
-    !Number.isSafeInteger(snapshot.claim.expiresAt) ||
-    snapshot.claim.expiresAt <= snapshot.claim.claimedAt ||
-    typeof snapshot.claim.effectStarted !== 'boolean'
-  )) return 'reconciliation_required'
+  if (snapshot.claim !== undefined) {
+    const claim = snapshot.claim
+    if (!claim || typeof claim !== 'object' || Array.isArray(claim) ||
+        !validId(claim.taskId) || claim.taskId !== snapshot.taskId ||
+        !validId(claim.workerId) || !validId(claim.token) ||
+        !Number.isSafeInteger(claim.claimedAt) || claim.claimedAt < 0 ||
+        !Number.isSafeInteger(claim.expiresAt) ||
+        claim.expiresAt <= claim.claimedAt ||
+        typeof claim.effectStarted !== 'boolean') return 'reconciliation_required'
+  }
+  if (snapshot.terminal !== undefined) {
+    return snapshot.terminal === 'succeeded' || snapshot.terminal === 'failed' ||
+      snapshot.terminal === 'cancelled' ? 'completed' : 'reconciliation_required'
+  }
+  if (snapshot.receiptVerified === true) return 'receipt_ready_for_finalize'
   if (snapshot.claim && snapshot.claim.expiresAt > now) return 'waiting_for_lease'
   if (snapshot.effectStarted === true || snapshot.claim?.effectStarted === true) {
     return 'reconciliation_required'
@@ -167,12 +174,16 @@ export function reconcileToolReceipt(
   // Fail closed on malformed persisted data. Only the literal boolean true is
   // evidence of host verification; a truthy string must never finalize a task.
   if (!Array.isArray(receipts)) return 'reconciliation_required'
-  const matching = receipts.filter((receipt) =>
+  const relevant = receipts.filter((receipt) =>
     receipt !== null && typeof receipt === 'object' && !Array.isArray(receipt) &&
-    receipt.idempotencyKey === idempotencyKey && receipt.verified === true &&
-    validId(receipt.receiptId) &&
-    (receipt.outcome === 'success' || receipt.outcome === 'failure' ||
-      receipt.outcome === 'unknown'))
+    receipt.idempotencyKey === idempotencyKey)
+  // Do not silently discard malformed matching receipts: one valid success
+  // beside a corrupt/forged matching entry is ambiguous, not verified success.
+  if (relevant.some((receipt) =>
+    typeof receipt.verified !== 'boolean' || !validId(receipt.receiptId) ||
+    (receipt.outcome !== 'success' && receipt.outcome !== 'failure' &&
+      receipt.outcome !== 'unknown'))) return 'reconciliation_required'
+  const matching = relevant.filter((receipt) => receipt.verified === true)
   if (matching.length === 0) return 'reconciliation_required'
   const outcomes = new Set(matching.map((receipt) => receipt.outcome))
   if (outcomes.size !== 1) return 'reconciliation_required'
