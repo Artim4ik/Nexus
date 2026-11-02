@@ -337,6 +337,7 @@ export function IntegrationsView() {
   const [url, setUrl] = useState('http://127.0.0.1:43111/mcp')
   const [busy, setBusy] = useState(false)
   const [bridge, setBridge] = useState<{ path: string; exists: boolean } | null>(null)
+  const [studioError, setStudioError] = useState('')
 
   const reload = () => {
     void window.nexus.agents.discover().then(setAgents)
@@ -348,12 +349,32 @@ export function IntegrationsView() {
 
   const connect = async () => {
     setBusy(true)
+    setStudioError('')
     try {
       setStudio(await window.nexus.studio.connect(url))
+    } catch (error) {
+      setStudioError(error instanceof Error ? error.message : String(error))
+      const state = await window.nexus.studio.getStatus().catch(() => null)
+      if (state) setStudio(state)
     } finally {
       setBusy(false)
     }
-    reload()
+  }
+
+  const connectStudioStdio = async () => {
+    setBusy(true)
+    setStudioError('')
+    try {
+      setStudio(await window.nexus.studio.connectStdio())
+    } catch (error) {
+      // Preserve the actual error state rather than silently dropping
+      // the failed promise or pretending a present mcp.bat is connected.
+      setStudioError(error instanceof Error ? error.message : String(error))
+      const state = await window.nexus.studio.getStatus().catch(() => null)
+      if (state) setStudio(state)
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -392,10 +413,7 @@ export function IntegrationsView() {
             <Button
               variant="primary"
               disabled={busy}
-              onClick={async () => {
-                setBusy(true)
-                try { setStudio(await window.nexus.studio.connectStdio()) } finally { setBusy(false) }
-              }}
+              onClick={() => void connectStudioStdio()}
             >
               {busy ? <Spinner /> : 'Подключить Studio (мост Roblox)'}
             </Button>
@@ -413,6 +431,7 @@ export function IntegrationsView() {
               <Button onClick={() => void connect()} disabled={busy}>{busy ? <Spinner /> : 'Connect'}</Button>
             </div>
           </details>
+          {studioError && <p role="alert" className="text-[12px] text-bad">{studioError}</p>}
           {studio?.state === 'connected' && (
             <div><Button onClick={() => void window.nexus.studio.disconnect().then(setStudio)}>Отключить</Button></div>
           )}
@@ -428,8 +447,10 @@ export function IntegrationsView() {
             </div>
           )}
           <p className="text-[12px] text-dim">
-            Roblox Studio → Assistant → Assistant Settings → MCP Servers: включи MCP Server
-            и оставь Studio с открытой игрой. NEXUS автоматически использует Windows-команду
+            Если handshake не проходит: открой игру в Roblox Studio → Assistant → … → Manage MCP Servers →
+            Enable Studio as MCP server. Проверь зелёный индикатор подключений, затем повтори подключение.
+            Если индикатора нет, перезапусти Studio и NEXUS и проверь, что порт 13469 не занят другой программой.
+            Файл mcp.bat сам по себе не означает успешное подключение. NEXUS автоматически использует Windows-команду
             из раздела JSON Configuration (cmd.exe + mcp.bat); вставлять JSON в NEXUS не нужно.
             Все правки идут через safety-конвейер: снапшот → классификация → одобрение → применение → откат.
           </p>

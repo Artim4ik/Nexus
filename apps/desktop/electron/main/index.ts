@@ -1275,7 +1275,7 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('roblox:auth:login', async () => {
-    // The registered public OAuth client ID is optional, set in Analytics.
+    // A real registered public OAuth Client ID is required (setting or explicit env).
     // Never accept a redirect URL or a secret from renderer; the redirect is
     // fixed to our loopback callback, and tokens remain in local storage.
     const stored = dbBundle.raw.prepare('SELECT value FROM settings WHERE key = ?')
