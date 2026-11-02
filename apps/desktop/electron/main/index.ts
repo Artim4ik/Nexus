@@ -1173,14 +1173,21 @@ function registerIpc(): void {
   ipcMain.handle('hub:host:check', (_e, url: string) => checkHubConnectivity(url))
 
   /* ----- settings ----- */
+  // Historic Roblox API keys must never be available from generic settings IPC.
   ipcMain.handle('settings:get', async (_e, key: string) => {
+    if (key === 'analytics.openCloudKey') return null
     const [row] = await dbBundle.db.select().from(schema.settings).where(eq(schema.settings.key, key))
     return row?.value ?? null
   })
-  ipcMain.handle('settings:set', (_e, key: string, value: string) =>
-    dbBundle.db.insert(schema.settings).values({ key, value }).onConflictDoUpdate({ target: schema.settings.key, set: { value } }))
+  ipcMain.handle('settings:set', (_e, key: string, value: string) => {
+    if (key === 'analytics.openCloudKey') throw Error('Roblox API keys must be saved through encrypted auth')
+    return dbBundle.db.insert(schema.settings).values({ key, value })
+      .onConflictDoUpdate({ target: schema.settings.key, set: { value } })
+  })
   ipcMain.handle('settings:all', () =>
-    Object.fromEntries(dbBundle.db.select().from(schema.settings).all().map((r) => [r.key, r.value])))
+    Object.fromEntries(dbBundle.db.select().from(schema.settings).all()
+      .filter(r => r.key !== 'analytics.openCloudKey')
+      .map((r) => [r.key, r.value])))
 
   /* ----- flokzy durable knowledge & tasks ----- */
   ipcMain.handle('flokzy:getStatus', async (): Promise<FlokzyStatus> => {
