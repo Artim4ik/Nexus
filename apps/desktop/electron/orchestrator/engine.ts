@@ -916,15 +916,18 @@ export class Orchestrator extends EventEmitter {
       '',
       'Plan the task DAG now. Return only the required fenced JSON task plan.',
     ].join('\n')
-    const finished = new Promise<AgentEvent>((resolve) => {
-      const handler = (payload: { taskId: string; ev: AgentEvent }) => {
-        if (payload.taskId === id && payload.ev.type === 'finished') {
-          this.deps.registry.off('agent-event', handler)
-          resolve(payload.ev)
-        }
-      }
-      this.deps.registry.on('agent-event', handler)
-    })
+    // Register before run(): a fast adapter may emit finished synchronously.
+    // Always detach the listener, including CLI launch failure or missing
+    // completion, or each retry leaves another permanent listener behind.
+    const onFinish = (payload: { taskId: string; ev: AgentEvent }) => {
+      if (payload.taskId === id && payload.ev.type === 'finished') resolveFinished(payload.ev)
+    }
+    let resolveFinished!: (ev: AgentEvent) => void
+    const finished = new Promise<AgentEvent>((resolve) => { resolveFinished = resolve })
+    this.deps.registry.on('agent-event', onFinish)
+    let finishTimer: ReturnType<typeof setTimeout> | undefined
+    let launched = false
+    let fin: AgentEvent
     try {
       await this.deps.registry.run(agentKind, id, {
         prompt,
@@ -934,10 +937,28 @@ export class Orchestrator extends EventEmitter {
         extraArgs: this.deps.knowledge?.agentArgs(agentKind) ?? [],
         sandbox: 'read-only',
       })
-    } catch (e) {
-      throw new Error(`planner agent failed to start: ${String(e)}`)
+      launched = true
+      // The CLI adapter normally emits finished on close. A crashed or buggy
+      // adapter must not leave the UI's Plan button waiting indefinitely.
+      fin = await Promise.race([
+        finished,
+        new Promise<never>((_, reject) => {
+          finishTimer = setTimeout(
+            () => reject(new Error('planner completion deadline exceeded')),
+            this.policies.timeoutMs.orchestrator + 1000,
+          )
+        }),
+      ])
+    } catch {
+      await this.deps.registry.cancel(id).catch(() => undefined)
+      // Avoid displaying raw provider errors; some echo prompt text or tokens.
+      throw new Error(launched
+        ? 'Planner agent did not report completion before its deadline. Check local CLI logs; no tasks were created.'
+        : 'Planner CLI failed to start. Check the selected CLI and authentication; no tasks were created.')
+    } finally {
+      if (finishTimer) clearTimeout(finishTimer)
+      this.deps.registry.off('agent-event', onFinish)
     }
-    const fin = await finished
     if (fin.type !== 'finished') throw new Error(`planner agent did not finish (${fin.type})`)
     const raw = fin.resultText ?? ''
     const plan = extractTaskPlan(raw)
