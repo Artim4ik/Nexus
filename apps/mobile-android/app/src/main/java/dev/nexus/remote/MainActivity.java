@@ -3,6 +3,7 @@ package dev.nexus.remote;
 import android.app.Activity;
 import android.os.Bundle;
 import android.graphics.Color;
+import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.content.Context;
 import android.net.http.SslError;
@@ -12,6 +13,8 @@ import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -32,6 +35,7 @@ public final class MainActivity extends Activity {
     private TextView banner;
     private WebView browser;
     private String allowedHost = "";
+    private boolean pageFailed = false;
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
@@ -76,6 +80,7 @@ public final class MainActivity extends Activity {
             return;
         }
         allowedHost = URI.create(target).getHost();
+        pageFailed = false;
         getPreferences(MODE_PRIVATE).edit().putString(PREFS, target).apply();
         showStatus("Соединение с NEXUS…", false);
         browser.loadUrl(target);
@@ -147,6 +152,25 @@ public final class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false);
         browser.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                pageFailed = false;
+                showStatus("Загрузка NEXUS…", false);
+            }
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame()) {
+                    pageFailed = true;
+                    showStatus("Не удалось открыть NEXUS. Проверь Tailscale и адрес сервера.", true);
+                }
+            }
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+                if (request.isForMainFrame() && response.getStatusCode() >= 400) {
+                    pageFailed = true;
+                    showStatus("Сервер NEXUS вернул HTTP " + response.getStatusCode() + ".", true);
+                }
+            }
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 URI link;
                 try { link = new URI(request.getUrl().toString()); }
@@ -157,11 +181,15 @@ public final class MainActivity extends Activity {
             @Override
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
+                pageFailed = true;
                 showStatus("Ошибка TLS. Нужен действительный HTTPS Tailscale Serve.", true);
             }
             @Override
             public void onPageFinished(WebView view, String url) {
-                showStatus("NEXUS подключён — для действий введи ключ из приложения ПК.", false);
+                if (!pageFailed && isAllowed(url) &&
+                    URI.create(url).getHost().equalsIgnoreCase(allowedHost)) {
+                    showStatus("Панель NEXUS загружена — введи ключ из приложения ПК.", false);
+                }
             }
         });
         root.addView(browser, new LinearLayout.LayoutParams(
