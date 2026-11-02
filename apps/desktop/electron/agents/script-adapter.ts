@@ -35,15 +35,22 @@ export class ScriptAdapter implements AgentAdapter {
   ): Promise<AgentRunHandle> {
     // Contract: `node script -- <jsonSpec>` ; script prints JSONL AgentEvents.
     const isJs = this.scriptPath.endsWith('.js') || this.scriptPath.endsWith('.mjs')
-    const cmdLine = isJs
-      ? `node ${JSON.stringify(this.scriptPath)}`
-      : JSON.stringify(this.scriptPath)
-    const child: ChildProcess = spawn(cmdLine, {
-      shell: true,
-      windowsHide: true,
-      cwd: spec.cwd,
-      env: { ...process.env, NEXUS_SPEC: JSON.stringify(spec), NEXUS_SUBAGENT: taskId },
-    })
+    // Shell wrappers can outlive the process we cancel (particularly on Linux):
+    // killing /bin/sh leaves its Node grandchild alive with stdout open, so
+    // "close" and the finished event never arrive. Spawn JS scripts directly.
+    const child: ChildProcess = isJs
+      ? spawn(process.execPath, [this.scriptPath], {
+        shell: false,
+        windowsHide: true,
+        cwd: spec.cwd,
+        env: { ...process.env, NEXUS_SPEC: JSON.stringify(spec), NEXUS_SUBAGENT: taskId },
+      })
+      : spawn(JSON.stringify(this.scriptPath), {
+        shell: true,
+        windowsHide: true,
+        cwd: spec.cwd,
+        env: { ...process.env, NEXUS_SPEC: JSON.stringify(spec), NEXUS_SUBAGENT: taskId },
+      })
 
     let killed = false
     const timer = setTimeout(() => {
