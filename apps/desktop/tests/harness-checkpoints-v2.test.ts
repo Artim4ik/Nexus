@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest'
+import {
+  appendCheckpointEvent, claimExecution, classifyInterrupted,
+  decideRetry, reconcileToolReceipt,
+  type CheckpointEvent, type ExecutionClaim,
+} from '../electron/orchestrator/checkpoints-v2'
+
+const intent: CheckpointEvent = {
+  id: 'event-1', taskId: 'task-1', kind: 'intent',
+  idempotencyKey: 'send-123', occurredAt: 100,
+}
+const claim: ExecutionClaim = {
+  taskId: 'task-1', workerId: 'worker-1', token: 'lease-1',
+  claimedAt: 100, expiresAt: 200, effectStarted: false,
+}
+
+describe('Harness V2 durable checkpoints and crash recovery', () => {
+  it('appends a new intent without mutating the existing log', () => {
+    const events: CheckpointEvent[] = []
+    const decision = appendCheckpointEvent(events, intent)
+    expect(decision.status).toBe('appended')
+    expect(decision.events).toEqual([intent])
+    expect(events).toEqual([])
+  })
+  it('deduplicates a replayed event but rejects changed payload under the same ID', () => {
+    const events = [intent]
+    expect(appendCheckpointEvent(events, {...intent}).status).toBe('duplicate')
+    expect(appendCheckpointEvent(events, {...intent, occurredAt: 101}).status).toBe('conflict')
+  })
+  it('rejects duplicate intent keys and cross-task reuse', () => {
+    const events = [intent]
+    expect(appendCheckpointEvent(events, {...intent, id: 'event-2'}).reason)
+      .toBe('intent_key_already_used')
+    expect(appendCheckpointEvent(events, {
+      ...intent, id: 'event-3', taskId: 'task-2', kind: 'receipt', receiptId: 'provider-1',
+    }).reason).toBe('key_belongs_to_another_task')
+  })
+  it('requires receipt identifiers and valid timestamps', () => {
+    expect(() => appendCheckpointEvent([], {...intent, kind: 'receipt'})).toThrow('Receipt')
+    expect(() => appendCheckpointEvent([], {...intent, occurredAt: -1})).toThrow('Invalid')
+  })
+  it('enforces an active claim and allows safe reclaim only before effect start', () => {
+    expect(claimExecution('task-1', 'worker-2', 'lease-2', 150, 100, claim).status)
+      .toBe('busy')
+    const expired = claimExecution('task-1', 'worker-2', 'lease-2', 201, 100, claim)
+    expect(expired.status).toBe('acquired')
+    expect(expired.claim?.expiresAt).toBe(301)
+  })
+  it('never automatically reclaims an expired claim after external effects began', () => {
+    expect(claimExecution('task-1', 'worker-2', 'lease-2', 201, 100, {
+      ...claim, effectStarted: true,
+    }).status).toBe('reconciliation_required')
+  })
+  it('classifies interrupted execution without treating lease expiry as failure', () => {
+    expect(classifyInterrupted({taskId: 'task-1', claim}, 150)).toBe('waiting_for_lease')
+    expect(classifyInterrupted({taskId: 'task-1', claim}, 200)).toBe('retryable')
+    expect(classifyInterrupted({taskId: 'task-1', effectStarted: true}, 300))
+      .toBe('reconciliation_required')
+    expect(classifyInterrupted({taskId: 'task-1', receiptVerified: true}, 300))
+      .toBe('receipt_ready_for_finalize')
+    expect(classifyInterrupted({taskId: 'task-1', terminal: 'succeeded'}, 300))
+      .toBe('completed')
+  })
+  it('does not infer a successful external effect from unverified receipts', () => {
+    expect(reconcileToolReceipt('send-123', [{
+      idempotencyKey: 'send-123', receiptId: 'receipt-1',
+      verified: false, outcome: 'success',
+    }])).toBe('reconciliation_required')
+    expect(reconcileToolReceipt('send-123', [])).toBe('reconciliation_required')
+  })
+  it('reconciles verified receipts and quarantines contradictory outcomes', () => {
+    const success = {
+      idempotencyKey: 'send-123', receiptId: 'receipt-1',
+      verified: true, outcome: 'success' as const,
+    }
+    expect(reconcileToolReceipt('send-123', [success])).toBe('confirmed_success')
+    expect(reconcileToolReceipt('send-123', [{
+      ...success, outcome: 'failure',
+    }])).toBe('confirmed_failure')
+    expect(reconcileToolReceipt('send-123', [
+      success, {...success, receiptId: 'receipt-2', outcome: 'failure'},
+    ])).toBe('reconciliation_required')
+  })
+  it('uses bounded transient retry and blocks unknown side-effect retries', () => {
+    expect(decideRetry(1, 4, 'transient').delayMs).toBe(1000)
+    expect(decideRetry(3, 4, 'transient').delayMs).toBe(4000)
+    expect(decideRetry(4, 4, 'transient').reason).toBe('attempts_exhausted')
+    expect(decideRetry(1, 4, 'permanent').retry).toBe(false)
+    expect(decideRetry(1, 4, 'unknown_external_effect').reason).toBe('reconcile_first')
+    expect(decideRetry(8, 100, 'transient', 1000, 5000).delayMs).toBe(5000)
+  })
+})
