@@ -239,6 +239,35 @@ export class SqliteCheckpointStore implements CheckpointPersistenceAdapter {
     const receipt = this.raw.prepare(
       'SELECT * FROM harness_tool_receipts WHERE task_id = ?',
     ).get(taskId) as ReceiptRow | undefined
+    const intent = this.raw.prepare(
+      "SELECT * FROM harness_checkpoint_events WHERE task_id = ? AND kind = 'intent'",
+    ).get(taskId) as EventRow | undefined
+    // This adapter persists receipt + terminal task status in one transaction.
+    // A standalone receipt, mismatched claim/intent, or missing durable events
+    // must never be interpreted as verified completion after a crash.
+    const receiptEvent = receipt ? this.raw.prepare(
+      "SELECT * FROM harness_checkpoint_events WHERE task_id = ? AND kind = 'receipt' AND receipt_id = ?",
+    ).get(taskId, receipt.receipt_id) as EventRow | undefined : undefined
+    const terminalEvent = receipt ? this.raw.prepare(
+      "SELECT * FROM harness_checkpoint_events WHERE task_id = ? AND kind = ? AND idempotency_key = ?",
+    ).get(taskId, receipt.outcome === 'success' ? 'succeeded' : 'failed',
+      receipt.idempotency_key) as EventRow | undefined : undefined
+    const receiptInconsistent = receipt !== undefined && (
+      !intent || !row || row.effect_started !== 1 ||
+      receipt.verified !== 1 || !validId(receipt.receipt_id) ||
+      receipt.idempotency_key !== intent.idempotency_key ||
+      receipt.claim_token !== row.token ||
+      !receiptEvent || receiptEvent.idempotency_key !== receipt.idempotency_key ||
+      !terminalEvent ||
+      (task.status !== 'done' && task.status !== 'failed') ||
+      (task.status === 'done' && receipt.outcome !== 'success') ||
+      (task.status === 'failed' && receipt.outcome !== 'failure')
+    )
+    const missingReceipt = receipt === undefined && (
+      (task.status === 'done' && intent !== undefined) ||
+      (row?.effect_started === 1 &&
+        ['done', 'failed', 'cancelled', 'rejected'].includes(task.status))
+    )
     const snapshot: RecoverySnapshot = {
       taskId, claim: mapClaim(row),
       effectStarted: row?.effect_started === 1,
@@ -249,8 +278,8 @@ export class SqliteCheckpointStore implements CheckpointPersistenceAdapter {
     if (task.status === 'cancelled') snapshot.terminal = 'cancelled'
     return {
       snapshot,
-      state: this.isQuarantined(taskId) ? 'reconciliation_required' :
-        classifyInterrupted(snapshot, now),
+      state: this.isQuarantined(taskId) || receiptInconsistent || missingReceipt
+        ? 'reconciliation_required' : classifyInterrupted(snapshot, now),
     }
   }
 
