@@ -180,5 +180,43 @@ ALTER TABLE tasks ADD COLUMN session_id TEXT;
 ALTER TABLE tasks ADD COLUMN attempt INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE tasks ADD COLUMN verdict TEXT;
 `,
+  },,
+  {
+    version: 5,
+    sql: `
+CREATE TABLE harness_checkpoint_events (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id),
+  kind TEXT NOT NULL CHECK (kind IN ('intent', 'claim', 'effect_started', 'receipt', 'succeeded', 'failed', 'quarantined')),
+  idempotency_key TEXT NOT NULL,
+  occurred_at INTEGER NOT NULL CHECK (occurred_at >= 0),
+  receipt_id TEXT
+);
+CREATE UNIQUE INDEX idx_harness_intent_key
+  ON harness_checkpoint_events(idempotency_key) WHERE kind = 'intent';
+CREATE INDEX idx_harness_events_task ON harness_checkpoint_events(task_id);
+CREATE TABLE harness_execution_claims (
+  task_id TEXT PRIMARY KEY REFERENCES tasks(id),
+  worker_id TEXT NOT NULL,
+  token TEXT NOT NULL UNIQUE,
+  claimed_at INTEGER NOT NULL CHECK (claimed_at >= 0),
+  expires_at INTEGER NOT NULL CHECK (expires_at > claimed_at),
+  effect_started INTEGER NOT NULL CHECK (effect_started IN (0, 1))
+);
+CREATE TABLE harness_tool_receipts (
+  receipt_id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id),
+  idempotency_key TEXT NOT NULL,
+  verified INTEGER NOT NULL CHECK (verified = 1),
+  outcome TEXT NOT NULL CHECK (outcome IN ('success', 'failure')),
+  claim_token TEXT NOT NULL
+);
+CREATE TABLE harness_checkpoint_quarantine (
+  task_id TEXT PRIMARY KEY REFERENCES tasks(id),
+  reason TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+`,
   },
+
 ]
