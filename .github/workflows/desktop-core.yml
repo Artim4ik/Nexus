@@ -1,0 +1,47 @@
+name: NEXUS Desktop Core Regression Suite
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'packages/shared/**'
+      - 'packages/luau-analyzer/**'
+      - '.github/workflows/desktop-core.yml'
+permissions:
+  contents: read
+
+jobs:
+  test-desktop-core:
+    name: Desktop non-Harness tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.15.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies without side effects
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build native SQLite binding for actual database tests
+        run: pnpm --filter @nexus/desktop rebuild better-sqlite3
+      - name: Install FFmpeg for actual frame/render integration tests
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
+      - name: Run Desktop non-Harness regression tests
+        # GUI/live/authenticated E2E has its own prerequisites and is NOT
+        # silently treated as tested here. Demo export deliberately writes to
+        # the user's Videos folder, so never launch it on a CI runner.
+        # Harness tests run in harness-v2.yml; do not double-count them.
+        run: >-
+          pnpm --filter @nexus/desktop exec vitest run
+          --exclude 'tests/harness-*.test.ts'
+          --exclude 'tests/harness-*.test.tsx'
+          --exclude 'tests/*.e2e.test.ts'
+          --exclude 'tests/export-demo.test.ts'
+      - name: Desktop typecheck
+        run: pnpm --filter @nexus/desktop typecheck
