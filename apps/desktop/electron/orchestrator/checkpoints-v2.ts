@@ -109,7 +109,7 @@ export function claimExecution(
   }
   // A malformed persisted lease must not be interpreted as an expired, safe
   // claim. An unknown prior effect requires reconciliation before redispatch.
-  if (existing && !validExecutionClaim(existing)) return {status: 'reconciliation_required'}
+  if (existing !== undefined && !validExecutionClaim(existing)) return {status: 'reconciliation_required'}
   if (existing && existing.taskId !== taskId) throw new Error('Claim task mismatch')
   if (existing && existing.expiresAt > now) return {status: 'busy'}
   if (existing?.effectStarted) return {status: 'reconciliation_required'}
