@@ -67,7 +67,8 @@ export function validateHarnessPlan(input:unknown,job:ChatHarnessJob):ChatHarnes
 export function stageHarnessPlan(job:ChatHarnessJob,plan:ChatHarnessPlan):ChatHarnessJob {
   if(job.workers.some(w=>w.role==='worker' && Boolean(w.report)))
     throw Error('Do not change worker assignments after reports exist; start a new job')
-  return {...job,pendingPlan:plan,finalAccepted:false}
+  return {...job,pendingPlan:plan,approvedPlan:undefined,finalAccepted:false,
+    workers:job.workers.map(w=>w.role==='worker'?{...w,assignment:undefined}:w),status:'waiting_for_plan'}
 }
 export function approveHarnessPlan(job:ChatHarnessJob):ChatHarnessJob {
   if(!job.pendingPlan)throw Error('No coordinator plan to approve')
@@ -157,7 +158,7 @@ export function withWorkerReport(job: ChatHarnessJob, roleId: string, report: Wo
 }
 export function verifyWorker(job: ChatHarnessJob, roleId: string): ChatHarnessJob {
   const target = job.workers.find(w => w.id === roleId)
-  if (!job.approvedPlan || !target || target.role !== 'worker' || target.state !== 'reported' || target.report?.status !== 'completed' ||
+  if (!job.approvedPlan || !target || !target.chatUrl || target.role !== 'worker' || target.state !== 'reported' || target.report?.status !== 'completed' ||
       !target.report.evidence.length) throw Error('Worker requires a completed report with evidence before verification')
   const next = {...job,workers:job.workers.map(w =>
     w.id === roleId ? {...w,state:'verified' as const} : w)}
@@ -166,7 +167,7 @@ export function verifyWorker(job: ChatHarnessJob, roleId: string): ChatHarnessJo
 }
 export function acceptFinal(job: ChatHarnessJob): ChatHarnessJob {
   const others = job.workers.filter(w => w.role === 'worker')
-  if (!job.approvedPlan || !others.every(w => w.state === 'verified') ||
+  if (!job.approvedPlan || !job.workers[0]?.chatUrl || !others.every(w => w.state === 'verified') ||
       job.workers[0]?.state !== 'reported' || job.workers[0].report?.status !== 'completed' ||
       !job.workers[0].report.evidence.length) {
     throw Error('Cannot complete: all worker evidence and final orchestrator report must be reviewed')
