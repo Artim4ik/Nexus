@@ -89,4 +89,44 @@ describe('Harness V2 durable checkpoints and crash recovery', () => {
     expect(decideRetry(1, 4, 'unknown_external_effect').reason).toBe('reconcile_first')
     expect(decideRetry(8, 100, 'transient', 1000, 5000).delayMs).toBe(5000)
   })
+  it('never finalizes a task from truthy but unauthenticated receipt flags', () => {
+    const receipt = {
+      idempotencyKey: 'send-123', receiptId: 'receipt-1',
+      verified: 'true', outcome: 'success',
+    } as unknown as Parameters<typeof reconcileToolReceipt>[1][number]
+    expect(reconcileToolReceipt('send-123', [receipt])).toBe('reconciliation_required')
+    expect(reconcileToolReceipt('send-123', [
+      {...receipt, verified: 1} as unknown as typeof receipt,
+    ])).toBe('reconciliation_required')
+  })
+
+  it('does not crash or trust malformed persisted receipt entries', () => {
+    const good = {
+      idempotencyKey: 'send-123', receiptId: 'receipt-1',
+      verified: true, outcome: 'success' as const,
+    }
+    const invalid = [null, 'bad', {...good, outcome: 'not-an-outcome'}] as unknown as
+      Parameters<typeof reconcileToolReceipt>[1]
+    expect(reconcileToolReceipt('send-123', invalid)).toBe('reconciliation_required')
+    expect(reconcileToolReceipt('send-123', null as unknown as typeof invalid))
+      .toBe('reconciliation_required')
+    expect(reconcileToolReceipt('send-123', [good])).toBe('confirmed_success')
+  })
+
+  it('quarantines malformed recovered terminal and verification states', () => {
+    const bad = [
+      {taskId: 'task-1', receiptVerified: 'true'},
+      {taskId: 'task-1', terminal: 'almost_done'},
+      {taskId: 'task-1', effectStarted: 'false'},
+      {taskId: 'task-1', claim: {...claim, expiresAt: Number.NaN}},
+      {taskId: 'task-1', claim: {...claim, effectStarted: 'false'}},
+    ]
+    for (const snapshot of bad) {
+      expect(classifyInterrupted(snapshot as unknown as Parameters<typeof classifyInterrupted>[0], 150))
+        .toBe('reconciliation_required')
+    }
+    expect(classifyInterrupted({taskId: 'task-1', receiptVerified: false}, 150))
+      .toBe('retryable')
+  })
+
 })
