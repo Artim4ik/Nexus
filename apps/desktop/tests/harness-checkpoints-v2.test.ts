@@ -199,4 +199,34 @@ describe('Harness V2 durable checkpoints and crash recovery', () => {
     }, 150)).toBe('receipt_ready_for_finalize')
   })
 
+  it('quarantines ambiguous corrupt rows even beside a valid verified success', () => {
+    const good = {
+      idempotencyKey: 'send-123', receiptId: 'receipt-1',
+      verified: true, outcome: 'success' as const,
+    }
+    for (const corrupt of [null, undefined, 'broken', {}, {receiptId: 'orphan'}]) {
+      expect(reconcileToolReceipt('send-123', [
+        good, corrupt as unknown as typeof good,
+      ])).toBe('reconciliation_required')
+    }
+    // A complete, well-formed receipt for another effect is not ambiguous.
+    expect(reconcileToolReceipt('send-123', [
+      good, {...good, idempotencyKey: 'other-key', receiptId: 'receipt-2'},
+    ])).toBe('confirmed_success')
+  })
+
+  it('quarantines conflicting duplicate provider receipt IDs but permits exact replays', () => {
+    const good = {
+      idempotencyKey: 'send-123', receiptId: 'receipt-1',
+      verified: true, outcome: 'success' as const,
+    }
+    expect(reconcileToolReceipt('send-123', [good, {...good}])).toBe('confirmed_success')
+    expect(reconcileToolReceipt('send-123', [
+      good, {...good, verified: false},
+    ])).toBe('reconciliation_required')
+    expect(reconcileToolReceipt('send-123', [
+      good, {...good, outcome: 'failure'},
+    ])).toBe('reconciliation_required')
+  })
+
 })
