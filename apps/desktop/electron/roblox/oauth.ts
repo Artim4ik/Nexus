@@ -28,6 +28,11 @@ export const ROBLOX_SCOPES = [
 
 export const DEFAULT_ROBLOX_CLIENT_ID = process.env.NEXUS_ROBLOX_CLIENT_ID || '1426425950119854746'
 
+/** Public Roblox OAuth app IDs are numeric; never accept an arbitrary URL or shell input. */
+export function validRobloxClientId(clientId: string): boolean {
+  return /^[0-9]{10,40}$/.test(clientId)
+}
+
 /** A static OAuth callback page: never insert untrusted query or token data. */
 export function robloxOAuthResultHtml(success: boolean): string {
   const title = success ? 'Roblox authorization complete' : 'Roblox authorization failed'
@@ -71,6 +76,17 @@ export class RobloxOAuthManager {
     this.storageDir = config.storageDir
     this.redirectPort = config.redirectPort || 54321
     this.loadTokens()
+  }
+
+  public setClientId(clientId: string): void {
+    if (!validRobloxClientId(clientId)) throw new Error('Invalid Roblox OAuth Client ID')
+    if (this.server) throw new Error('Finish or cancel the current Roblox login before changing Client ID')
+    if (this.clientId === clientId) return
+    // Authorization codes and access tokens are bound to the registered app.
+    this.clientId = clientId
+    this.tokens = null
+    this.userInfo = null
+    this.saveTokens()
   }
 
   private tokenFilePath(): string {

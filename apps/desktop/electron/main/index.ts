@@ -34,7 +34,7 @@ import { ingestLocal, localFunnel, localEventCounts, getGlossary, setGlossaryEnt
 import { scanSkills, toggleSkill, readSkillBody, writeSkillBody, createSkill, type SkillItem } from './skills-manager.js'
 import { FlokzyClient, saveFlokzyApiKeyToEnv } from '../flokzy/client.js'
 import { syncFlokzyToSecondBrain } from '../flokzy/sync.js'
-import { RobloxOAuthManager } from '../roblox/oauth.js'
+import { DEFAULT_ROBLOX_CLIENT_ID, RobloxOAuthManager } from '../roblox/oauth.js'
 import { RobloxOpenCloudClient } from '../roblox/open-cloud.js'
 import { AnomalyDetector } from '../roblox/anomaly-detector.js'
 import { startHostHub, stopHostHub, getHostHubStatus, checkHubConnectivity } from './host-hub.js'
@@ -71,7 +71,11 @@ const anomalyDetector = new AnomalyDetector()
 function getRobloxOAuth(): RobloxOAuthManager {
   if (!robloxOAuth) {
     const storageDir = app.getPath('userData')
-    robloxOAuth = new RobloxOAuthManager({ storageDir })
+    const saved = dbBundle.raw.prepare('SELECT value FROM settings WHERE key = ?')
+      .get('analytics.oauthClientId') as { value: string } | undefined
+    robloxOAuth = new RobloxOAuthManager({
+      storageDir, clientId: saved?.value?.trim() || DEFAULT_ROBLOX_CLIENT_ID,
+    })
   }
   return robloxOAuth
 }
@@ -1220,7 +1224,14 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('roblox:auth:login', async () => {
-    return getRobloxOAuth().startBrowserAuth()
+    // The registered public OAuth client ID is optional, set in Analytics.
+    // Never accept a redirect URL or a secret from renderer; the redirect is
+    // fixed to our loopback callback, and tokens remain in local storage.
+    const stored = dbBundle.raw.prepare('SELECT value FROM settings WHERE key = ?')
+      .get('analytics.oauthClientId') as { value: string } | undefined
+    const manager = getRobloxOAuth()
+    manager.setClientId(stored?.value?.trim() || DEFAULT_ROBLOX_CLIENT_ID)
+    return manager.startBrowserAuth()
   })
 
   ipcMain.handle('roblox:auth:logout', async () => {

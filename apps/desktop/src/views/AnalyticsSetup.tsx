@@ -24,6 +24,9 @@ export function AnalyticsSetupPanel({ onAuthChange }: { onAuthChange?: () => voi
   const [notLoggedIn, setNotLoggedIn] = useState(false)
   const [robloxAuth, setRobloxAuth] = useState<RobloxAuthStatus | null>(null)
   const [loggingIn, setLoggingIn] = useState(false)
+  const [oauthClientId, setOauthClientId] = useState('')
+  const [oauthClientError, setOauthClientError] = useState('')
+  const [oauthSaved, setOauthSaved] = useState(false)
 
   const reloadAuth = async () => {
     try {
@@ -54,18 +57,35 @@ export function AnalyticsSetupPanel({ onAuthChange }: { onAuthChange?: () => voi
       setOpenCloudKey(savedKey)
       setOpenCloudSaved(Boolean(savedKey))
       await reloadAuth()
+      setOauthClientId((await window.nexus.settings.get('analytics.oauthClientId')) ?? '')
       setLoading(false)
     })()
   }, [])
 
+  const saveOauthClientId = async () => {
+    const id = oauthClientId.trim()
+    if (id && !/^[0-9]{10,40}$/.test(id)) {
+      setOauthClientError('Roblox OAuth Client ID must be 10–40 digits.')
+      return
+    }
+    try {
+      await window.nexus.settings.set('analytics.oauthClientId', id)
+      setOauthClientError('')
+      setOauthSaved(true)
+    } catch (error) {
+      setOauthClientError(error instanceof Error ? error.message : String(error))
+    }
+  }
+
   const handleRobloxLogin = async () => {
     setLoggingIn(true)
+    setOauthClientError('')
     try {
       await window.nexus.roblox.login()
       await reloadAuth()
       onAuthChange?.()
     } catch (err: unknown) {
-      alert(`Roblox Login Failed: ${err instanceof Error ? err.message : String(err)}`)
+      setOauthClientError(`Roblox login failed: ${err instanceof Error ? err.message : String(err)}`)
     } finally {
       setLoggingIn(false)
     }
@@ -153,6 +173,28 @@ export function AnalyticsSetupPanel({ onAuthChange }: { onAuthChange?: () => voi
             Connect your Roblox Creator account to ingest official metrics: retention curves (D1/D7/D30), DAU/MAU stickiness,
             monetization conversion, Discover funnels, and RAQI error logs. Scopes: <code className="text-accent text-[11px]">universe.analytics:read</code> and alerts.
           </p>
+
+          <div className="flex flex-col gap-2 bg-bg/60 rounded-lg border border-line p-3">
+            <label className="text-[12px] font-medium text-text" htmlFor="roblox-oauth-client-id">
+              Registered Roblox OAuth Client ID (optional)
+            </label>
+            <div className="flex gap-2">
+              <Input id="roblox-oauth-client-id" value={oauthClientId}
+                onChange={event => { setOauthClientId(event.target.value); setOauthSaved(false) }}
+                placeholder="Your registered numeric OAuth Client ID"
+                className="font-mono flex-1" />
+              <Button onClick={() => void saveOauthClientId()}>Save Client ID</Button>
+            </div>
+            <p className="text-[11px] text-dim">
+              In Roblox Creator Dashboard, register an OAuth app with read-only
+              universe.analytics:read and the exact redirect:
+              <code className="block break-all">http://127.0.0.1:54321/oauth/roblox/callback</code>
+              Use the registered Client ID here. This is a public identifier, not a password or client secret.
+              A missing or mismatched app registration cannot be fixed by logging in again.
+            </p>
+            {oauthSaved && <span className="text-[11px] text-ok">Saved. The next Roblox login will use this Client ID.</span>}
+            {oauthClientError && <p role="alert" className="text-[12px] text-bad">{oauthClientError}</p>}
+          </div>
 
           {robloxAuth?.authenticated && robloxAuth.user ? (
             <div className="flex items-center justify-between bg-bg/80 p-3 rounded-lg border border-line/60">
