@@ -8,7 +8,7 @@
  */
 import { z } from 'zod'
 
-export const AgentKind = z.enum(['claude-code', 'codex', 'acp', 'custom-cli'])
+export const AgentKind = z.enum(['claude-code', 'codex', 'opencode', 'acp', 'custom-cli'])
 export type AgentKind = z.infer<typeof AgentKind>
 
 export const AgentCapability = z.enum([
