@@ -11,10 +11,13 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 const exe = resolve('release/win-unpacked/NEXUS.exe')
+const archive = resolve('release/win-unpacked/resources/app.asar')
 const entry = resolve('release/win-unpacked/resources/app.asar/out/main/nexus-mcp.js')
 if (process.platform !== 'win32') throw Error('Packaged MCP smoke must run on Windows')
-for (const path of [exe, entry]) {
-  if (!existsSync(path)) throw Error('Packaged NEXUS MCP binary is missing: ' + path)
+// Node's fs cannot see individual virtual asar entries. Only verify the actual
+// archive exists; the Electron child resolves its internal path at runtime.
+for (const path of [exe, archive]) {
+  if (!existsSync(path)) throw Error('Packaged NEXUS MCP runtime missing: ' + path)
 }
 const temp = mkdtempSync(join(tmpdir(), 'nexus-packaged-mcp-'))
 const client = new Client({ name: 'nexus-packaged-smoke', version: '1.0.0' })
