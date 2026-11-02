@@ -5,7 +5,7 @@
  * MCP server so the app itself (and every agent run) talks to the same tools.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { hostname } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import type { Server } from 'node:http'
@@ -127,7 +127,16 @@ export class KnowledgeService {
     return {
       command: process.execPath,
       args: [this.mcpEntry],
-      env: { ELECTRON_RUN_AS_NODE: '1', NEXUS_KNOWLEDGE_DB: this.dbPath, NEXUS_WORKSPACE_ID: workspaceId },
+      // The out-of-process MCP server needs the *same* local profile for
+      // Studio/task tools and Roblox Analytics; previously it silently fell
+      // back to a different DB and Roblox OAuth storage directory.
+      env: {
+        ELECTRON_RUN_AS_NODE: '1',
+        NEXUS_KNOWLEDGE_DB: this.dbPath,
+        NEXUS_WORKSPACE_ID: workspaceId,
+        NEXUS_DB_PATH: join(dirname(this.dbPath), 'nexus.sqlite'),
+        NEXUS_STORAGE_DIR: dirname(this.dbPath),
+      },
     }
   }
 
