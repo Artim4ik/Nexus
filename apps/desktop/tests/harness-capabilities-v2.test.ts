@@ -66,6 +66,16 @@ describe('Harness V2 least-privilege capability policy', () => {
     expect(check({...request, origin: 'agent_text'}).reason).toBe('untrusted_request')
     expect(check({...request, action: 'external', origin: 'agent_text'}).allowed).toBe(false)
   })
+  it('does not turn non-filesystem tools into arbitrary file access', () => {
+    const render: CapabilityGrant = {
+      id: 'render-only', agentId: 'worker-c', toolId: 'blender',
+      projectId: 'blender', actions: ['render'], roots: [],
+    }
+    expect(check({
+      toolId: 'blender', projectId: 'blender', action: 'render',
+      targetPath: 'C:/Windows/System32/config', origin: 'gateway',
+    }, [render]).reason).toBe('path_denied')
+  })
   it('requires a host-verifiable approval for an external message', () => {
     const external: CapabilityGrant = {
       id: 'grant-send', agentId: 'worker-c', toolId: 'telegram',
