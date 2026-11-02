@@ -241,12 +241,20 @@ export class RobloxOAuthManager {
             'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'",
           }
           const pending = this.pendingAuth
-          if (!pending || error || !code || state !== pending.state) {
+          // An unsolicited request (including one from a hostile web page
+          // targeting localhost) must not cancel the legitimate PKCE login.
+          // Only callbacks carrying our unguessable state may finish it.
+          if (!pending || state !== pending.state) {
             res.writeHead(400, callbackHeaders)
             res.end(robloxOAuthResultHtml(false))
-            pending?.reject(new Error(error
+            return
+          }
+          if (error || !code) {
+            res.writeHead(400, callbackHeaders)
+            res.end(robloxOAuthResultHtml(false))
+            pending.reject(new Error(error
               ? `Roblox authorization denied: ${error.slice(0, 80)}`
-              : 'Invalid OAuth state or missing code'))
+              : 'Missing OAuth authorization code'))
             this.cleanupServer()
             return
           }
