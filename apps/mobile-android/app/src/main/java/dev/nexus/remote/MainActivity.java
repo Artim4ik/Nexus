@@ -23,7 +23,6 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.net.URI;
-import java.util.Locale;
 
 /**
  * HTTPS-only, Tailscale-only thin client for the existing React dashboard.
@@ -42,30 +41,11 @@ public final class MainActivity extends Activity {
     }
 
     private boolean isAllowed(String value) {
-        try {
-            URI url = new URI(value);
-            String host = url.getHost();
-            return "https".equalsIgnoreCase(url.getScheme())
-                && host != null
-                && host.toLowerCase(Locale.ROOT).endsWith(".ts.net")
-                && host.length() > ".ts.net".length()
-                && url.getRawUserInfo() == null
-                && url.getRawQuery() == null
-                && url.getRawFragment() == null
-                && (url.getPort() == -1 || url.getPort() == 443);
-        } catch (Exception error) {
-            return false;
-        }
+        return RemoteUrlPolicy.isAllowed(value);
     }
 
     private String normalize(String input) {
-        String text = input.trim();
-        if (!text.startsWith("https://")) return "";
-        if (!isAllowed(text)) return "";
-        try {
-            URI parsed = new URI(text);
-            return "https://" + parsed.getHost().toLowerCase(Locale.ROOT) + "/";
-        } catch (Exception error) { return ""; }
+        return RemoteUrlPolicy.normalize(input);
     }
 
     private void showStatus(String text, boolean problem) {
