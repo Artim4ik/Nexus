@@ -95,7 +95,7 @@ const PLANNER_SCRIPT = [
   "out({ type: 'started', ts: 1 })",
   "const plan = { tasks: [",
   "  { title: '[Research] plan item', role: 'research', prompt: 'investigate P1', dependsOn: [], acceptanceCriteria: ['cites files'], needsApproval: false },",
-  "  { title: '[QA] plan item', role: 'qa', prompt: 'validate P1', dependsOn: [0], acceptanceCriteria: [], needsApproval: false } ] }",
+  "  { title: '[QA] plan item', role: 'qa', prompt: 'validate P1', dependsOn: [0], acceptanceCriteria: ['reproduce P1 and report pass/fail'], needsApproval: false } ] }",
   "out({ type: 'finished', ok: true, exitCode: 0, resultText: 'here\\n\\n```json\\n' + JSON.stringify(plan) + '\\n```', ts: 2 })",
   '',
 ].join('\n')
