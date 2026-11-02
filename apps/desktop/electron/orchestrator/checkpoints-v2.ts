@@ -19,6 +19,10 @@ export interface CheckpointEvent {
   receiptId?: string
 }
 
+const CHECKPOINT_KINDS: readonly CheckpointEventKind[] = [
+  'intent', 'claim', 'effect_started', 'receipt', 'succeeded', 'failed', 'quarantined',
+]
+
 export interface AppendDecision {
   status: 'appended' | 'duplicate' | 'conflict'
   events: readonly CheckpointEvent[]
@@ -34,7 +38,8 @@ export function appendCheckpointEvent(
   events: readonly CheckpointEvent[],
   next: CheckpointEvent,
 ): AppendDecision {
-  if (!validId(next.id) || !validId(next.taskId) ||
+  if (!next || !CHECKPOINT_KINDS.includes(next.kind) ||
+      !validId(next.id) || !validId(next.taskId) ||
       !validId(next.idempotencyKey) || !Number.isSafeInteger(next.occurredAt) ||
       next.occurredAt < 0) {
     throw new Error('Invalid checkpoint event identity or timestamp')
@@ -73,6 +78,15 @@ export interface ExecutionClaim {
   effectStarted: boolean
 }
 
+/** Treat persisted lease envelopes as untrusted until all fields are checked. */
+function validExecutionClaim(claim: ExecutionClaim): boolean {
+  return Boolean(claim) && typeof claim === 'object' && !Array.isArray(claim) &&
+    validId(claim.taskId) && validId(claim.workerId) && validId(claim.token) &&
+    Number.isSafeInteger(claim.claimedAt) && claim.claimedAt >= 0 &&
+    Number.isSafeInteger(claim.expiresAt) && claim.expiresAt > claim.claimedAt &&
+    typeof claim.effectStarted === 'boolean'
+}
+
 export interface ClaimDecision {
   status: 'acquired' | 'busy' | 'reconciliation_required'
   claim?: ExecutionClaim
@@ -93,6 +107,9 @@ export function claimExecution(
       !Number.isSafeInteger(now + ttlMs)) {
     throw new Error('Invalid claim parameters')
   }
+  // A malformed persisted lease must not be interpreted as an expired, safe
+  // claim. An unknown prior effect requires reconciliation before redispatch.
+  if (existing && !validExecutionClaim(existing)) return {status: 'reconciliation_required'}
   if (existing && existing.taskId !== taskId) throw new Error('Claim task mismatch')
   if (existing && existing.expiresAt > now) return {status: 'busy'}
   if (existing?.effectStarted) return {status: 'reconciliation_required'}
@@ -135,13 +152,9 @@ export function classifyInterrupted(
   }
   if (snapshot.claim !== undefined) {
     const claim = snapshot.claim
-    if (!claim || typeof claim !== 'object' || Array.isArray(claim) ||
-        !validId(claim.taskId) || claim.taskId !== snapshot.taskId ||
-        !validId(claim.workerId) || !validId(claim.token) ||
-        !Number.isSafeInteger(claim.claimedAt) || claim.claimedAt < 0 ||
-        !Number.isSafeInteger(claim.expiresAt) ||
-        claim.expiresAt <= claim.claimedAt ||
-        typeof claim.effectStarted !== 'boolean') return 'reconciliation_required'
+    if (!validExecutionClaim(claim) || claim.taskId !== snapshot.taskId) {
+      return 'reconciliation_required'
+    }
   }
   if (snapshot.terminal !== undefined) {
     return snapshot.terminal === 'succeeded' || snapshot.terminal === 'failed' ||
