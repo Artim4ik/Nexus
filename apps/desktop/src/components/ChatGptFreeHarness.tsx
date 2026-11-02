@@ -89,6 +89,11 @@ export function ChatGptFreeHarnessPanel({projects}:{projects:Project[]}) {
     await window.nexus.chatgpt.openNew()
     setNote('Role prompt copied; paste and send it in the ChatGPT chat, then attach its /c/... URL. Opening a tab is not a running worker.')
   })
+  const openBatch=(batch:'coordinator'|'workers'|'all')=>void action(async()=>{
+    if(!job)return
+    const res=await window.nexus.chatgpt.harness.openDraftBatch(job.id,batch)
+    setNote(`PowerShell requested ${res.opened} ChatGPT tabs. Drafts may be prefilled but no message submission, conversation ID, or worker execution was verified. Review drafts, press Send yourself, then attach each real conversation URL.`)
+  })
   const bind=(id:string)=>void action(async()=>{
     if(!job)return
     replace(await window.nexus.chatgpt.harness.bind(job.id,id,links[id]||''))
@@ -152,6 +157,12 @@ export function ChatGptFreeHarnessPanel({projects}:{projects:Project[]}) {
           <strong>Want actual automatic workers instead of manual ChatGPT chats?</strong>
           <p className="text-dim">Create a separate executable task plan from this saved goal. Only installed, signed-in Claude Code/Codex CLI workers can execute; normal ChatGPT Free chats are not started or messaged automatically.</p>
           <Button disabled={busy} onClick={()=>runWithCli(job)}>Plan & run this goal with CLI agents</Button>
+        </div>
+        <div className="rounded-lg border border-line p-3 flex flex-col gap-2">
+          <strong>Open ChatGPT tabs through local Windows PowerShell</strong>
+          <p className="text-dim">NEXUS opens existing linked chats or prefilled role drafts. The prompt may appear in browser history. Do not include credentials. Opening tabs does not send prompts or start autonomous ChatGPT Free agents.</p>
+          <Button disabled={busy} onClick={()=>openBatch('coordinator')}>Open coordinator draft in PowerShell</Button>
+          <Button disabled={busy||!job.approvedPlan} onClick={()=>openBatch('all')}>Open coordinator + all approved workers in PowerShell</Button>
         </div>
         <Button disabled={busy} onClick={refresh}>Refresh actual GitHub worker reports</Button>
         {!job.approvedPlan&&<p className="text-dim">
