@@ -101,9 +101,14 @@ export function AnalyticsSetupPanel({ onAuthChange }: { onAuthChange?: () => voi
   }
 
   const handleRobloxLogout = async () => {
-    await window.nexus.roblox.logout()
-    await reloadAuth()
-    onAuthChange?.()
+    setOauthClientError('')
+    try {
+      await window.nexus.roblox.logout()
+      await reloadAuth()
+      onAuthChange?.()
+    } catch (error) {
+      setOauthClientError(`Roblox disconnect failed; encrypted credentials may still be saved: ${error instanceof Error ? error.message : String(error)}`)
+    }
   }
 
   const handleSaveGameId = async (id: string) => {
