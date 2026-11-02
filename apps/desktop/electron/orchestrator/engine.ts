@@ -497,7 +497,7 @@ export class Orchestrator extends EventEmitter {
       // capacity. Dispatch independently runnable projects fairly; a shared
       // mutable resource may be held by only one running task at a time.
       const scheduled: SchedulableTask[] = all.map((task, sequence) => {
-        const explicitLocks = [...task.description.matchAll(/\\[nexus-lock:([a-zA-Z0-9:_.\\/-]{1,120})\\]/g)]
+        const explicitLocks = [...task.description.matchAll(/\[nexus-lock:([a-zA-Z0-9:_.\/-]{1,120})\]/g)]
           .map((match) => match[1]!)
         const mainCheckoutLock =
           task.role === 'implementation' && task.description.includes(NO_ISOLATE_MARKER)
