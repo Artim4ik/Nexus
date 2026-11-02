@@ -180,20 +180,30 @@ export class KnowledgeService {
   /** Internal MCP client: proves the server starts, discovers tools, reconnects with backoff. */
   async connectMcp(attempt = 0): Promise<McpHealth> {
     if (this.stopped) return this.health
-    await this.client?.close().catch(() => undefined)
+    const previous = this.client
+    this.client = null
+    await previous?.close().catch(() => undefined)
+    if (this.retryTimer) clearTimeout(this.retryTimer)
     const launch = this.mcpLaunch()
     this.health = { state: 'connecting', tools: [], error: null, launch }
     try {
       if (!existsSync(this.mcpEntry)) throw new Error(`MCP entry not built: ${this.mcpEntry}`)
       const client = new Client({ name: 'nexus-desktop', version: '0.1.0' })
       const transport = new StdioClientTransport({ ...launch, env: { ...process.env, ...launch.env } as Record<string, string>, stderr: 'pipe' })
-      // A piped stderr stream MUST be drained. Otherwise chatty native
-      // dependencies can block on a full pipe and silently hang initialize.
-      // Capture a bounded diagnostic for early child-process failures.
+      // A piped stderr MUST be drained. SDK versions differ on whether
+      // transport.stderr becomes readable before or during connect().
       let diagnostic = ''
-      transport.stderr?.on('data', (chunk: Buffer | string) => {
-        diagnostic = (diagnostic + String(chunk)).slice(-4096)
-      })
+      let drained: unknown = null
+      const drainStderr = () => {
+        const stream = transport.stderr
+        if (stream && stream !== drained) {
+          drained = stream
+          stream.on('data', (chunk: Buffer | string) => {
+            diagnostic = (diagnostic + String(chunk)).slice(-4096)
+          })
+        }
+      }
+      drainStderr()
       transport.onclose = () => {
         if (this.stopped || this.client !== client) return
         this.client = null
@@ -203,7 +213,10 @@ export class KnowledgeService {
         this.scheduleReconnect(0)
       }
       try {
-        await client.connect(transport, { timeout: 15_000 })
+        const connecting = client.connect(transport, { timeout: 15_000 })
+        drainStderr()
+        await connecting
+        drainStderr()
         const tools = (await client.listTools()).tools.map((t) => t.name)
         this.client = client
         this.health = { state: 'ready', tools, error: null, launch }
