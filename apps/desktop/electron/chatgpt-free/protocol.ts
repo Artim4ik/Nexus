@@ -56,8 +56,8 @@ export function validateHarnessPlan(input:unknown,job:ChatHarnessJob):ChatHarnes
     if(typeof a.worker_id!=='string'||!workers.some(w=>w.id===a.worker_id)||
       typeof a.title!=='string'||!a.title.trim()||a.title.length>160||
       typeof a.instructions!=='string'||!a.instructions.trim()||a.instructions.length>3500||
-      !Array.isArray(a.acceptance)||a.acceptance.length>12||
-      !a.acceptance.every(v=>typeof v==='string'&&v.length<=250))throw Error('Invalid plan worker assignment')
+      !Array.isArray(a.acceptance)||a.acceptance.length<1||a.acceptance.length>12||
+      !a.acceptance.every(v=>typeof v==='string'&&v.trim().length>0&&v.length<=250))throw Error('Invalid plan worker assignment')
     return {worker_id:a.worker_id,title:a.title,instructions:a.instructions,acceptance:a.acceptance as string[]}
   })
   if(new Set(assignments.map(a=>a.worker_id)).size!==workers.length)
@@ -150,7 +150,12 @@ export function withRoleChat(job: ChatHarnessJob, roleId: string, url: string): 
   return next
 }
 export function withWorkerReport(job: ChatHarnessJob, roleId: string, report: WorkerReport): ChatHarnessJob {
-  if (!job.workers.some(w => w.id === roleId)) throw Error('Unknown worker')
+  const target = job.workers.find(w => w.id === roleId)
+  if (!target) throw Error('Unknown worker')
+  // Worker results cannot pre-empt or deadlock the coordinator's human-approved plan.
+  if (target.role === 'worker' && !job.approvedPlan) {
+    throw Error('Worker report requires an approved coordinator plan')
+  }
   const next = {...job,finalAccepted:false,workers:job.workers.map(w => w.id === roleId
     ? {...w,report,state:report.status === 'blocked' ? 'blocked' as const : 'reported' as const} : w)}
   next.status = deriveHarnessState(next)

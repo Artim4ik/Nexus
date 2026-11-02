@@ -27,7 +27,7 @@ describe('ChatGPT Free coordinator work plan security',()=>{
    expect(buildChatRolePrompt(job,'orchestrator')).toContain('nexus-harness/plans/job-12345678.json')
  })
  it('rejects reassigning an already reporting worker',()=>{
-   let job=make()
+   let job=approveHarnessPlan(stageHarnessPlan(make(),validateHarnessPlan(input,make())))
    job=withWorkerReport(job,'worker-01',{
      version:1,job_id:job.id,worker_id:'worker-01',status:'completed',summary:'Done with proof',
      evidence:['https://github.com/Artim4ik/Nexus/pull/12'],

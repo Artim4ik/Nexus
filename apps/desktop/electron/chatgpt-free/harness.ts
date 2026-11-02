@@ -91,6 +91,8 @@ export class ChatGptFreeHarness {
     }
     for(const worker of job.workers){
       if(!worker.chatUrl)continue
+      // A premature worker report must not prevent plan staging or approval.
+      if(worker.role==='worker' && !job.approvedPlan)continue
       const raw=await this.relay.report(id,worker.id)
       if(raw===null)continue
       const report=validateWorkerReport(raw,job,worker.id)
