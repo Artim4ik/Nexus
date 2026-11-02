@@ -191,4 +191,50 @@ describe('Harness V2 durable SQLite checkpoint store (native SQLite)', () => {
     await s2.commitVerifiedReceipt('task-1', 'token-1', receipt)
     expect(s2.readRecovery('task-1', 999).state).toBe('completed')
   })
+  it('fails closed when a persisted receipt no longer matches the claim or intent', async () => {
+    const database = db()
+    task(database)
+    const s = store(database)
+    await s.appendIntentAndClaim(intent, claim)
+    await s.markEffectStarted('task-1', 'token-1')
+    await s.commitVerifiedReceipt('task-1', 'token-1', receipt)
+    expect(s.readRecovery('task-1', 999).state).toBe('completed')
+
+    database.raw.prepare(
+      "UPDATE harness_tool_receipts SET claim_token = 'other-token' WHERE task_id = 'task-1'",
+    ).run()
+    expect(s.readRecovery('task-1', 999).state).toBe('reconciliation_required')
+    database.raw.prepare(
+      "UPDATE harness_tool_receipts SET claim_token = 'token-1', idempotency_key = 'wrong-key' WHERE task_id = 'task-1'",
+    ).run()
+    expect(s.readRecovery('task-1', 999).state).toBe('reconciliation_required')
+    database.raw.prepare(
+      "UPDATE harness_tool_receipts SET idempotency_key = 'external-1', outcome = 'failure' WHERE task_id = 'task-1'",
+    ).run()
+    expect(s.readRecovery('task-1', 999).state).toBe('reconciliation_required')
+  })
+
+  it('does not trust a receipt missing its atomic durable event evidence', async () => {
+    const database = db()
+    task(database)
+    const s = store(database)
+    await s.appendIntentAndClaim(intent, claim)
+    await s.markEffectStarted('task-1', 'token-1')
+    await s.commitVerifiedReceipt('task-1', 'token-1', receipt)
+    database.raw.prepare(
+      "DELETE FROM harness_checkpoint_events WHERE task_id = 'task-1' AND kind = 'receipt'",
+    ).run()
+    expect(s.readRecovery('task-1', 999).state).toBe('reconciliation_required')
+  })
+
+  it('does not mark an effect as completed without a verified persisted receipt', async () => {
+    const database = db()
+    task(database)
+    const s = store(database)
+    await s.appendIntentAndClaim(intent, claim)
+    await s.markEffectStarted('task-1', 'token-1')
+    database.raw.prepare("UPDATE tasks SET status = 'done' WHERE id = 'task-1'").run()
+    expect(s.readRecovery('task-1', 999).state).toBe('reconciliation_required')
+  })
+
 })
