@@ -5,6 +5,7 @@
 export type WorkerState = 'unlinked' | 'linked' | 'reported' | 'blocked' | 'verified'
 export type HarnessState = 'waiting_for_chats' | 'waiting_for_workers' | 'review_workers' | 'ready_for_final_review' | 'complete'
 export interface ChatWorker {
+  assignment?: {title:string;instructions:string;acceptance:string[]}
   id: string
   role: 'orchestrator' | 'worker'
   state: WorkerState
@@ -23,6 +24,8 @@ export interface WorkerReport {
   test_result?: string
 }
 export interface ChatHarnessJob {
+  pendingPlan?: ChatHarnessPlan
+  approvedPlan?: ChatHarnessPlan
   id: string
   title: string
   goal: string
@@ -33,6 +36,49 @@ export interface ChatHarnessJob {
   status: HarnessState
   workers: ChatWorker[]
   finalAccepted: boolean
+}
+
+/** Coordinator's Github-published plan is UNTRUSTED until user reviews and approves. */
+export interface ChatHarnessPlan {
+  version:1
+  job_id:string
+  assignments:Array<{worker_id:string;title:string;instructions:string;acceptance:string[]}>
+}
+export function validateHarnessPlan(input:unknown,job:ChatHarnessJob):ChatHarnessPlan {
+  if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Invalid coordinator plan')
+  const p=input as Record<string,unknown>
+  const workers=job.workers.filter(w=>w.role==='worker')
+  if(p.version!==1||p.job_id!==job.id||!Array.isArray(p.assignments)||p.assignments.length!==workers.length)
+    throw Error('Plan must include exactly one assignment per registered worker')
+  const assignments=(p.assignments as unknown[]).map(item=>{
+    if(!item||typeof item!=='object'||Array.isArray(item))throw Error('Invalid assignment')
+    const a=item as Record<string,unknown>
+    if(typeof a.worker_id!=='string'||!workers.some(w=>w.id===a.worker_id)||
+      typeof a.title!=='string'||!a.title.trim()||a.title.length>160||
+      typeof a.instructions!=='string'||!a.instructions.trim()||a.instructions.length>3500||
+      !Array.isArray(a.acceptance)||a.acceptance.length>12||
+      !a.acceptance.every(v=>typeof v==='string'&&v.length<=250))throw Error('Invalid plan worker assignment')
+    return {worker_id:a.worker_id,title:a.title,instructions:a.instructions,acceptance:a.acceptance as string[]}
+  })
+  if(new Set(assignments.map(a=>a.worker_id)).size!==workers.length)
+    throw Error('Duplicate or missing worker in coordinator plan')
+  return {version:1,job_id:job.id,assignments}
+}
+export function stageHarnessPlan(job:ChatHarnessJob,plan:ChatHarnessPlan):ChatHarnessJob {
+  if(job.workers.some(w=>w.role==='worker' && Boolean(w.report)))
+    throw Error('Do not change worker assignments after reports exist; start a new job')
+  return {...job,pendingPlan:plan,finalAccepted:false}
+}
+export function approveHarnessPlan(job:ChatHarnessJob):ChatHarnessJob {
+  if(!job.pendingPlan)throw Error('No coordinator plan to approve')
+  const plan=validateHarnessPlan(job.pendingPlan,job)
+  if(job.workers.some(w=>w.role==='worker' && Boolean(w.report)))throw Error('Cannot reassign reported workers')
+  const next={...job,approvedPlan:plan,pendingPlan:undefined,workers:job.workers.map(w=>{
+    const a=plan.assignments.find(x=>x.worker_id===w.id)
+    return a?{...w,assignment:{title:a.title,instructions:a.instructions,acceptance:a.acceptance}}:w
+  })}
+  next.status=deriveHarnessState(next)
+  return next
 }
 
 export const RELAY_REPO = 'Artim4ik/blender-chat-bridge'
@@ -132,6 +178,11 @@ export function buildChatRolePrompt(job: ChatHarnessJob, roleId: string): string
     'ChatGPT Free is NOT a background daemon. You only work when a user turn and the required connected tools are available.',
     `Project: ${job.title}`, `Goal: ${job.goal}`, `Workspace: ${job.workspacePath}`,
     `Job ID: ${job.id}; role: ${roleId}`,
+    worker.role==='worker'
+      ? (worker.assignment
+        ? `ASSIGNED WORK ONLY: ${worker.assignment.title}\n${worker.assignment.instructions}\nAcceptance: ${worker.assignment.acceptance.join('; ')}`
+        : 'WAIT: coordinator plan is not yet approved. Do not edit overlapping project files.')
+      : `BEFORE LAUNCHING WORKERS: create a GitHub plan at nexus-harness/plans/${job.id}.json on chat-terminal-queue with JSON ${JSON.stringify({version:1,job_id:job.id,assignments:job.workers.filter(w=>w.role==='worker').map(w=>({worker_id:w.id,title:'Specific task',instructions:'Detailed bounded scope',acceptance:['Measured objective check']}))})}. NEXUS must review/approve this plan before worker roles receive instructions.`,
     'Use the connected GitHub app with access to private Artim4ik/Nexus and Artim4ik/blender-chat-bridge.',
     'Windows protocol: write version=1 structured workspace.* requests to terminal-queue/requests/ID.json on branch chat-terminal-queue of Artim4ik/blender-chat-bridge.',
     'Allowed: workspace.read/list/mkdir/write/patch/test in fixed roots (project/desktop/documents/downloads/pictures/videos).',
