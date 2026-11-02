@@ -96,7 +96,7 @@ function sameOrigin(req: IncomingMessage): boolean {
 
 export class RemoteControlServer {
   private server: Server | null = null
-  private token: string
+  private token = ''
 
   constructor(
     private readonly ops: RemoteOperations,
