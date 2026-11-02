@@ -21,6 +21,7 @@ export function AnalyticsSetupPanel({ onAuthChange }: { onAuthChange?: () => voi
   const [gameId, setGameId] = useState('')
   const [openCloudKey, setOpenCloudKey] = useState('')
   const [openCloudSaved, setOpenCloudSaved] = useState(false)
+  const [openCloudError, setOpenCloudError] = useState('')
   const [notLoggedIn, setNotLoggedIn] = useState(false)
   const [robloxAuth, setRobloxAuth] = useState<RobloxAuthStatus | null>(null)
   const [loggingIn, setLoggingIn] = useState(false)
@@ -32,6 +33,7 @@ export function AnalyticsSetupPanel({ onAuthChange }: { onAuthChange?: () => voi
     try {
       const status = await window.nexus.roblox.getAuthStatus()
       setRobloxAuth(status)
+      setOpenCloudSaved(status.authenticated && status.authMethod === 'api-key')
       if (status.activeUniverseId) {
         setGameId(status.activeUniverseId)
       }
@@ -53,9 +55,8 @@ export function AnalyticsSetupPanel({ onAuthChange }: { onAuthChange?: () => voi
       }
       const savedGameId = (await window.nexus.settings.get('analytics.gameId')) ?? ''
       setGameId(savedGameId)
-      const savedKey = (await window.nexus.settings.get('analytics.openCloudKey')) ?? ''
-      setOpenCloudKey(savedKey)
-      setOpenCloudSaved(Boolean(savedKey))
+      // Never retrieve a previously saved Open Cloud API key through renderer settings.
+      // The encrypted desktop vault is the only credential store.
       await reloadAuth()
       setOauthClientId((await window.nexus.settings.get('analytics.oauthClientId')) ?? '')
       setLoading(false)
@@ -115,13 +116,20 @@ export function AnalyticsSetupPanel({ onAuthChange }: { onAuthChange?: () => voi
   }
 
   const handleSaveApiKey = async () => {
-    await Promise.all([
-      window.nexus.settings.set('analytics.openCloudKey', openCloudKey),
-      window.nexus.roblox.setApiKey(openCloudKey),
-    ])
-    setOpenCloudSaved(true)
-    await reloadAuth()
-    onAuthChange?.()
+    if (!openCloudKey.trim()) {
+      setOpenCloudError('Enter a newly generated Open Cloud API key.')
+      return
+    }
+    setOpenCloudError('')
+    try {
+      await window.nexus.roblox.setApiKey(openCloudKey.trim())
+      setOpenCloudKey('')
+      await reloadAuth()
+      setOpenCloudSaved(true)
+      onAuthChange?.()
+    } catch (error) {
+      setOpenCloudError(error instanceof Error ? error.message : String(error))
+    }
   }
 
   const ingestUrl = hubUrl ?? 'http://127.0.0.1:8787'
@@ -269,8 +277,10 @@ export function AnalyticsSetupPanel({ onAuthChange }: { onAuthChange?: () => voi
               variant="default"
               onClick={() => void handleSaveApiKey()}
             >Save API Key</Button>
-            {openCloudSaved && <Badge tone="ok">saved</Badge>}
+            {openCloudSaved && <Badge tone="ok">saved securely</Badge>}
           </div>
+          <p className="text-[11px] text-dim">Use a fresh, restricted key. NEXUS keeps it in the OS-encrypted desktop vault, not in regular settings or browser URLs.</p>
+          {openCloudError && <p role="alert" className="text-[12px] text-bad">{openCloudError}</p>}
         </div>
 
         {/* 3. In-Game Telemetry Luau Bootstrap */}
