@@ -494,6 +494,9 @@ export class RobloxOAuthManager {
   }
 
   public logout(): void {
+    // Logging out while the browser is open must revoke the pending login
+    // intent too; otherwise a late callback can restore tokens after logout.
+    this.cancelAuth('Roblox login canceled by logout')
     this.tokens = null
     this.userInfo = null
     this.activeUniverseId = null
