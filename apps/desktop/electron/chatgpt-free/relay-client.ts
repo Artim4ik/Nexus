@@ -9,15 +9,24 @@ export type RelayOperation = 'workspace.read'|'workspace.list'|'workspace.mkdir'
 export interface WorkspaceAction {type:RelayOperation;root:string;path:string;purpose:string;content?:string;find?:string;runner?:string}
 export interface RelayReceipt {version:number;id:string;status:string;exit_code?:number;stdout?:string;stderr?:string;error?:string;approval_mode?:string}
 export function buildRelayRequest(action:WorkspaceAction,id:string):Record<string,unknown> {
+  // Validate the path before using string methods on an untrusted IPC payload.
+  if (!action || typeof action.path !== 'string') throw Error('Invalid scoped Relay action')
   const parts=action.path.replaceAll('\\','/').split('/')
   if (!ID_RE.test(id)||!ROOTS.has(action.root)||!['workspace.read','workspace.list','workspace.mkdir','workspace.write','workspace.patch','workspace.test'].includes(action.type)||
-    typeof action.path!=='string'||!action.path||action.path.length>350||/^[A-Za-z]:/.test(action.path)||action.path.startsWith('/')||
+    !action.path||action.path.length>350||/^[A-Za-z]:/.test(action.path)||action.path.startsWith('/')||
     parts.some(x=>!x||x==='.'||x==='..'||['.git','.ssh','.aws','appdata','windows','system32','node_modules','terminal-queue'].includes(x.toLowerCase()))||
     typeof action.purpose!=='string'||action.purpose.length>240||
     (['workspace.write','workspace.patch'].includes(action.type) && (typeof action.content!=='string'||Buffer.byteLength(action.content,'utf8')>6000))||
     (action.type==='workspace.patch'&&(!action.find||action.find.length>6000))||
     (action.type==='workspace.test'&&!['node-syntax','python-syntax','git-diff-check'].includes(action.runner||''))) throw Error('Invalid scoped Relay action')
-  return {version:1,id,...action}
+  // Never spread caller-controlled properties after trusted envelope fields:
+  // a malformed IPC object could otherwise replace the checked id/version.
+  return {
+    version:1,id,type:action.type,root:action.root,path:action.path,purpose:action.purpose,
+    ...(['workspace.write','workspace.patch'].includes(action.type) ? {content:action.content} : {}),
+    ...(action.type==='workspace.patch' ? {find:action.find} : {}),
+    ...(action.type==='workspace.test' ? {runner:action.runner} : {}),
+  }
 }
 export class GitHubRelayClient {
   private async api(args:string[], input?:string):Promise<unknown> {

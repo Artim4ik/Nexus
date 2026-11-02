@@ -25,4 +25,29 @@ describe('Artem GitHub Terminal Relay native request contract',()=>{
    expect(()=>buildRelayRequest({...base,type:'workspace.test',runner:'powershell'},id)).toThrow()
    expect(buildRelayRequest({...base,type:'workspace.test',runner:'python-syntax'},id).runner).toBe('python-syntax')
  })
+ it('keeps trusted relay id/version even when an IPC payload contains spoofed metadata',()=>{
+   const payload={
+     type:'workspace.read' as const,root:'project',path:'scenes/test.py',purpose:'Inspect',
+     id:'attacker-controlled',version:999,approval_mode:'auto_safe',extra:'unauthorized',
+   }
+   const request=buildRelayRequest(payload,id)
+   expect(request).toEqual({
+     version:1,id,type:'workspace.read',root:'project',path:'scenes/test.py',purpose:'Inspect',
+   })
+   expect(JSON.parse(JSON.stringify(request))).not.toHaveProperty('approval_mode')
+ })
+ it('serializes only fields belonging to each permitted operation',()=>{
+   const base={root:'project',path:'scenes/test.py',purpose:'Verify'}
+   expect(buildRelayRequest({...base,type:'workspace.test',runner:'node-syntax',
+     content:'malicious-extra',find:'ignored'},id)).toEqual({
+     version:1,id,...base,type:'workspace.test',runner:'node-syntax',
+   })
+   expect(buildRelayRequest({...base,type:'workspace.patch',content:'replacement',find:'original',
+     runner:'node-syntax'},id)).toEqual({
+     version:1,id,...base,type:'workspace.patch',content:'replacement',find:'original',
+   })
+   expect(()=>buildRelayRequest({...base,type:'workspace.read',path:null} as unknown as Parameters<typeof buildRelayRequest>[0],id))
+     .toThrow('Invalid scoped Relay action')
+ })
+
 })
