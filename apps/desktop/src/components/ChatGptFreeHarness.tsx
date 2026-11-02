@@ -64,6 +64,7 @@ export function ChatGptFreeHarnessPanel({projects}:{projects:Project[]}) {
   })
   const copyRole=(id:string)=>void action(async()=>{
     if(!job)return
+    if(id!=='orchestrator'&&!job.approvedPlan)throw Error('First run the coordinator chat, refresh its GitHub plan and review/approve assignments')
     const prompt=await window.nexus.chatgpt.harness.prompt(job.id,id)
     await navigator.clipboard.writeText(prompt)
     await window.nexus.chatgpt.openNew()
@@ -129,9 +130,33 @@ export function ChatGptFreeHarnessPanel({projects}:{projects:Project[]}) {
           <div>Confirmed workers: {job.workers.filter(w=>w.role==='worker'&&w.state==='verified').length} / {job.workers.length-1}</div>
         </div>
         <Button disabled={busy} onClick={refresh}>Refresh actual GitHub worker reports</Button>
+        {!job.approvedPlan&&<p className="text-dim">
+          First open the coordinator chat and send its prompt. The coordinator writes
+          nexus-harness/plans/{job.id}.json on private GitHub. Refresh, review and approve
+          the task split below before starting worker chats.
+        </p>}
+        {job.pendingPlan&&<div className="border border-line rounded-lg p-3 flex flex-col gap-2">
+          <strong>Coordinator plan — review before granting scopes</strong>
+          {job.pendingPlan.assignments.map(a=><div key={a.worker_id} className="bg-panel2 p-2 rounded-md">
+            <strong>{a.worker_id}: {a.title}</strong>
+            <p className="whitespace-pre-wrap">{a.instructions}</p>
+            <p>Acceptance: {a.acceptance.join('; ')}</p>
+          </div>)}
+          <Button disabled={busy} onClick={()=>void action(async()=>{
+            replace(await window.nexus.chatgpt.harness.approvePlan(job.id))
+            setNote('Worker assignments accepted. Now send scoped prompts into worker chats manually.')
+          })}>Approve coordinator plan and worker scopes</Button>
+        </div>}
+        {job.approvedPlan&&!job.pendingPlan&&<Badge tone="ok">Coordinator plan reviewed and approved</Badge>}
         {job.workers.map(w=><div key={w.id} className="border border-line rounded-lg p-3 flex flex-col gap-2">
           <div className="flex items-center justify-between"><strong>{w.id}</strong><Badge tone={w.state==='verified'?'ok':w.state==='blocked'?'bad':'dim'}>{w.state}</Badge></div>
-          <Button disabled={busy} onClick={()=>copyRole(w.id)}>Copy role prompt + open new chat</Button>
+          {w.assignment&&<div className="bg-panel2 rounded-md p-2">
+            <strong>{w.assignment.title}</strong>
+            <p className="whitespace-pre-wrap">{w.assignment.instructions}</p>
+          </div>}
+          <Button disabled={busy||(w.role==='worker'&&!job.approvedPlan)} onClick={()=>copyRole(w.id)}>
+            Copy role prompt + open new chat
+          </Button>
           {w.chatUrl&&<Button onClick={()=>void action(()=>window.nexus.chatgpt.harness.openChat(w.chatUrl!))}>Open linked existing chat</Button>}
           <Field label="Use existing chat URL or attach newly opened conversation">
             <Input value={links[w.id]??w.chatUrl??''} onChange={e=>setLinks(old=>({...old,[w.id]:e.target.value}))}
