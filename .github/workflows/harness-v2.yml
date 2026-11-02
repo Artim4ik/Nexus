@@ -1,7 +1,7 @@
 name: NEXUS Harness V2 checks
 on:
   push:
-    branches: [feature/harness-v2-research-orchestration]
+    branches: [main, feature/harness-v2-research-orchestration]
   pull_request:
     paths:
       - 'apps/desktop/electron/orchestrator/**'
