@@ -7,6 +7,7 @@ import { EventEmitter } from 'node:events'
 import type { AgentAdapter, AgentRunHandle } from './types.js'
 import { ClaudeCodeAdapter } from './claude-code.js'
 import { CodexAdapter } from './codex.js'
+import { OpenCodeAdapter } from './opencode.js'
 import { ScriptAdapter } from './script-adapter.js'
 import type { AgentDiscoverInfo, AgentEvent, AgentTaskSpec } from '@nexus/shared'
 
@@ -26,6 +27,7 @@ export class AgentRegistry extends EventEmitter {
     super()
     this.register(new ClaudeCodeAdapter())
     this.register(new CodexAdapter())
+    this.register(new OpenCodeAdapter())
     if (process.env['NEXUS_FAKE_AGENT']) {
       this.register(new ScriptAdapter('claude-code', 'Claude Code (fake script)', process.env['NEXUS_FAKE_AGENT']))
       this.register(new ScriptAdapter('codex', 'Codex (fake script)', process.env['NEXUS_FAKE_AGENT']))
