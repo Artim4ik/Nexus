@@ -45,7 +45,8 @@ export function safeChatUrl(value: string): string {
       !/^\/(?:c\/[a-zA-Z0-9_-]{8,120}|g\/[a-zA-Z0-9_-]{4,120}\/c\/[a-zA-Z0-9_-]{8,120})\/?$/.test(u.pathname)) {
     throw new Error('Use a real ChatGPT conversation URL (https://chatgpt.com/c/...) without query strings')
   }
-  return u.origin + u.pathname
+  // A trailing slash does not create a distinct consumer conversation identity.
+  return u.origin + u.pathname.replace(/\\/$/, '')
 }
 export function validateWorkerReport(input: unknown, job: ChatHarnessJob, roleId: string): WorkerReport {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('Invalid worker report')
