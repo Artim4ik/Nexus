@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readdirSync, rmSync, symlinkSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ChatGptFreeHarness, escapesProjectRoot } from '../electron/chatgpt-free/harness'
-import { createHarnessJob, withRoleChat, withWorkerReport } from '../electron/chatgpt-free/protocol'
+import { createHarnessJob, withRoleChat, withWorkerReport, validateHarnessPlan, stageHarnessPlan, approveHarnessPlan } from '../electron/chatgpt-free/protocol'
 
 describe('ChatGPT Free harness identity and filesystem boundaries', () => {
   it('recognizes one Windows backslash as a parent-directory escape', () => {
@@ -35,6 +35,11 @@ describe('ChatGPT Free harness identity and filesystem boundaries', () => {
   it('does not transfer a completed report or verification to a different chat URL', () => {
     let job = createHarnessJob('job-12345678', 'Test', 'Review evidence', '/project', '/project', 1)
     job = withRoleChat(job, 'worker-01', 'https://chatgpt.com/c/12345678')
+    job = approveHarnessPlan(stageHarnessPlan(job, validateHarnessPlan({
+      version: 1, job_id: job.id, assignments: [
+        {worker_id: 'worker-01', title: 'Evidence', instructions: 'Review scoped work', acceptance: ['Actual tests']},
+      ],
+    }, job)))
     job = withWorkerReport(job, 'worker-01', {
       version: 1, job_id: job.id, worker_id: 'worker-01', status: 'completed',
       summary: 'Reviewed work', evidence: ['https://github.com/Artim4ik/Nexus/pull/37'],
