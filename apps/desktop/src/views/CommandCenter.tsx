@@ -23,6 +23,9 @@ function toHarnessStatus(status: TaskRecord['status']): HarnessWorkerStatus {
 }
 
 export function CommandCenterView() {
+  // ChatGPT Free coordinates browser conversations via the private GitHub
+  // relay. It MUST remain separate from the executable Claude/Codex CLI list.
+  const [masterMode, setMasterMode] = useState<'cli' | 'chatgpt-free'>('cli')
   const [agents, setAgents] = useState<AgentDiscoverInfo[]>([])
   const [agentPreferences, setAgentPreferences] = useState<Record<SubagentRole, string>>({
     orchestrator: '', research: '', implementation: '', qa: '',
@@ -59,6 +62,9 @@ export function CommandCenterView() {
   }
   useEffect(() => {
     reload()
+    void window.nexus.settings.get('harness.masterMode')
+      .then(value => { if (value === 'chatgpt-free' || value === 'cli') setMasterMode(value) })
+      .catch(() => undefined)
     void Promise.all(AGENT_ROLES.map(async role => ({
       role, value: (await window.nexus.settings.get(`agent.${role}`)) ?? '',
     }))).then(rows => {
@@ -67,6 +73,13 @@ export function CommandCenterView() {
     const off = window.nexusEvents.onTaskChanged(() => reload())
     return off
   }, [])
+
+  const chooseMasterMode = (mode: 'cli' | 'chatgpt-free') => {
+    setMasterMode(mode)
+    void window.nexus.settings.set('harness.masterMode', mode).catch(err => {
+      setAgentPreferenceError(err instanceof Error ? err.message : String(err))
+    })
+  }
 
   const saveAgentPreference = async (selectedRole: SubagentRole, kind: string) => {
     setAgentPreferenceError('')
@@ -172,6 +185,24 @@ export function CommandCenterView() {
     <>
     <div className="split-view">
       <div className="flex flex-col gap-4">
+        <Panel title="Choose Master Orchestrator">
+          <div className="flex flex-col gap-2">
+            <Field label="Who coordinates this project?">
+              <Select aria-label="Master Orchestrator provider" value={masterMode}
+                onChange={event => chooseMasterMode(event.target.value as 'cli' | 'chatgpt-free')}>
+                <option value="cli">Claude Code / Codex — executable CLI orchestration</option>
+                <option value="chatgpt-free">ChatGPT Free — GitHub Relay coordinator + chat workers</option>
+              </Select>
+            </Field>
+            <p className="text-[12px] text-dim">
+              {masterMode === 'chatgpt-free'
+                ? 'Create or attach ChatGPT conversations and review their GitHub reports. Browser chats require a real user turn; they are not autonomous CLI processes.'
+                : 'Run local authenticated CLI agents for unattended execution and test results.'}
+            </p>
+          </div>
+        </Panel>
+        {masterMode === 'chatgpt-free' && <ChatGptFreeHarnessPanel projects={projects} />}
+        {masterMode === 'cli' && <>
         <Panel title="NEXUS Harness — Master Orchestrator">
           <div className="flex flex-col gap-3">
             <Field label="Orchestrator CLI — real installed agent">
@@ -259,7 +290,7 @@ export function CommandCenterView() {
           </div>
         </Panel>
 
-        <ChatGptFreeHarnessPanel projects={projects} />
+        </>}
 
         <Panel title="Connected agents">
           <div className="flex flex-col gap-3 mb-3">
