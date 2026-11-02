@@ -112,6 +112,9 @@ export class RobloxOAuthManager {
   private loadTokens(): void {
     const file = this.tokenFilePath()
     if (!existsSync(file)) return
+    // If the OS vault is temporarily unavailable, keep the encrypted file
+    // untouched. Never reinterpret ciphertext as plaintext or delete it.
+    if (this.secureStorage && !this.secureStorage.isEncryptionAvailable()) return
     try {
       const raw = readFileSync(file)
       const jsonStr = this.secureStorage?.isEncryptionAvailable()
@@ -128,11 +131,7 @@ export class RobloxOAuthManager {
       this.activeUniverseId = parsed.universeId ?? null
       this.manualApiKey = parsed.apiKey ?? null
     } catch {
-      // Do not delete an unreadable encrypted token file from a Node-mode MCP
-      // worker without Electron safeStorage. The main app may still decrypt it.
-      if (this.secureStorage) {
-        try { unlinkSync(file) } catch { /* ignore */ }
-      }
+      // Keep unreadable ciphertext for recovery rather than deleting secrets.
       this.tokens = null
     }
   }
@@ -145,6 +144,9 @@ export class RobloxOAuthManager {
       universeId: this.activeUniverseId,
       apiKey: this.manualApiKey,
     })
+    if (this.secureStorage && !this.secureStorage.isEncryptionAvailable()) {
+      throw new Error('OS encrypted credential storage is unavailable; no Roblox API key or tokens were saved')
+    }
     if (!this.secureStorage && process.env.ELECTRON_RUN_AS_NODE === '1') {
       throw new Error('Roblox OAuth token changes require the NEXUS desktop process')
     }
@@ -441,8 +443,10 @@ export class RobloxOAuthManager {
 
   /** Sets a manual Open Cloud API Key (fallback mode). */
   public setManualApiKey(key: string | null): void {
+    const previous = this.manualApiKey
     this.manualApiKey = key && key.trim() ? key.trim() : null
-    this.saveTokens()
+    try { this.saveTokens() }
+    catch (error) { this.manualApiKey = previous; throw error }
   }
 
   public getManualApiKey(): string | null {
