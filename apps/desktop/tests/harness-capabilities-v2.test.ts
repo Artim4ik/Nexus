@@ -115,6 +115,31 @@ describe('Harness V2 least-privilege capability policy', () => {
     expect(intersectSubagentGrants([grant], 'subagent-1', requested, 100)).toEqual([])
     expect(intersectSubagentGrants([grant], 'subagent-1', requested, 1000)).toEqual([])
   })
+  it('fails closed on malformed persisted grants and tool metadata', () => {
+    const badActions = {...grant, actions: null} as unknown as CapabilityGrant
+    const badRoots = {...grant, roots: null} as unknown as CapabilityGrant
+    const nullGrant = null as unknown as CapabilityGrant
+    expect(check(request, [badActions]).reason).toBe('grant_missing')
+    expect(check(request, [badRoots]).reason).toBe('grant_missing')
+    expect(check(request, [nullGrant]).reason).toBe('grant_missing')
+    const badManifest: CapabilityManifest = {
+      ...manifest,
+      tools: [{...manifest.tools[0]!, actions: null} as unknown as CapabilityManifest['tools'][number]],
+    }
+    expect(decideCapability(badManifest, [grant], request, {now: 100}).allowed).toBe(false)
+  })
+  it('rejects malformed subagent requests and invalid delegated expiration', () => {
+    const wanted = {
+      id: 'child', toolId: 'workspace', projectId: 'nexus',
+      actions: ['read'] as const, roots: ['C:/Projects/Nexus/apps/desktop/src'],
+    }
+    const malformed = {...wanted, actions: null} as unknown as Omit<CapabilityGrant, 'agentId'>
+    const badExpiry = {...wanted, expiresAt: Number.NaN}
+    expect(intersectSubagentGrants([grant], 'subagent-1', [malformed], 100)).toEqual([])
+    expect(intersectSubagentGrants([grant], 'subagent-1', [badExpiry], 100)).toEqual([])
+    const invalidParent = {...grant, roots: null} as unknown as CapabilityGrant
+    expect(intersectSubagentGrants([invalidParent], 'subagent-1', [wanted], 100)).toEqual([])
+  })
   it('does not allow an inherited grant to escape the child manifest', () => {
     const childManifest: CapabilityManifest = {
       agentId: 'subagent-1', role: 'reviewer',
