@@ -28,6 +28,19 @@ FFmpeg note: NEXUS auto-detects the best available ffmpeg build on the machine
 encoders, burned captions vs `.srt` sidecar when the build lacks libass. Override
 anytime with the `NEXUS_FFMPEG`/`NEXUS_FFPROBE` env vars or Settings → tooling.
 
+## Desktop update channel (private repo)
+
+The GitHub repository is private. CI produces unsigned Windows installers under GitHub Actions;
+it does **not** publish a public GitHub Release. Electron's default GitHub update provider
+cannot access `/releases.atom` anonymously and returns HTTP 404, so this development build
+**does not check that private feed automatically**.
+
+To enable update checks in a deployment where a real accessible GitHub Releases channel and
+`latest.yml` are already configured, explicitly set `NEXUS_ENABLE_RELEASE_UPDATES=1`
+in the installed app's environment. Do not bundle a GitHub PAT or session cookie in the
+installer. Until a proper signed release/update channel is configured, download a verified
+Windows build from the repository's Actions artifacts and reinstall manually.
+
 ## First run inside NEXUS
 
 1. **Projects** → add your Roblox source folder → *Index* (Visual Brain graph).

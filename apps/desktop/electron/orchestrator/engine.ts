@@ -21,7 +21,7 @@ import { randomUUID } from 'node:crypto'
 import { eq, desc, asc, and } from 'drizzle-orm'
 import type { DbBundle } from '../db/index.js'
 import type { AgentRegistry } from '../agents/registry.js'
-import { validateTaskGraph, extractQaVerdict, extractTaskPlan } from '@nexus/shared'
+import { validateTaskGraph, extractQaVerdict, extractTaskPlan, validatePlanDependencies } from '@nexus/shared'
 import type { AgentEvent, QaVerdict, TaskRecord, TaskStatus, SubagentRole } from '@nexus/shared'
 import { buildTaskPrompt, ROLE_SPECS, buildHandoffSection } from './prompts.js'
 import {
@@ -33,6 +33,8 @@ import {
   worktreePath,
 } from './worktree.js'
 import { DEFAULT_POLICIES, isTransientError, type OrchestratorPolicies } from './policies.js'
+import { resolveRoleAgent } from './role-agent-selection.js'
+import { selectDispatchBatch, type SchedulableTask } from './scheduler-v2.js'
 import { tasks, taskEvents, agentLogs, settings } from '../db/schema.js'
 import { execCapture } from '../agents/types.js'
 
@@ -80,10 +82,14 @@ function rowToRecord(row: TaskRow): TaskRecord {
 
 export class Orchestrator extends EventEmitter {
   private scheduling = false
+  /** A completion during a dispatch tick must trigger another pass afterward. */
+  private rerunScheduling = false
   /** Global stop: no new dispatches until resume() (running tasks were cancelled). */
   private stopped = false
   private policies: OrchestratorPolicies
   private deps: OrchestratorDeps
+  /** Fairness cursor; restored as best effort on each new NEXUS process. */
+  private lastScheduledProject?: string
 
   private boundAgentEventHandler?: (payload: { taskId: string; kind: string; ev: AgentEvent }) => void
 
@@ -452,13 +458,10 @@ export class Orchestrator extends EventEmitter {
     const roleKey = `agent.${role}`
     const rows = await this.db.select().from(settings)
     const pref = rows.find((r) => r.key === roleKey)?.value
-    if (pref) return pref
     const discovered = await this.deps.registry.discoverCached()
-    const installed = discovered.filter((d) => d.installed)
-    if (installed.length === 0) throw new Error('no installed agent CLI found (see Integrations)')
-    // Prefer claude-code for interactive-ish roles, codex otherwise
-    const preferred = role === 'research' || role === 'orchestrator' ? installed.find((d) => d.kind === 'claude-code') : undefined
-    return (preferred ?? installed[0]!).kind
+    // Preferences must resolve to a REAL installed and authenticated CLI.
+    // A stale preference must never silently dispatch to an unrelated provider.
+    return resolveRoleAgent(role, pref, discovered)
   }
 
   /* ---------------- scheduler ---------------- */
@@ -468,7 +471,10 @@ export class Orchestrator extends EventEmitter {
    * honor approval gates, launch eligible tasks within the concurrency limit.
    */
   async tick(): Promise<void> {
-    if (this.scheduling) return
+    if (this.scheduling) {
+      this.rerunScheduling = true
+      return
+    }
     this.scheduling = true
     try {
       const all = await this.listTasks()
@@ -490,19 +496,43 @@ export class Orchestrator extends EventEmitter {
         }
       }
       if (this.stopped) return
-      // Launch: fresh pending tasks without gates + tasks approved to 'ready',
-      // bounded by the concurrency limit
-      const running = all.filter((t) => t.status === 'running').length
-      const slots = Math.max(0, this.policies.maxConcurrent - running)
-      const eligible = all.filter(
-        (t) => depsMet(t) && ((t.status === 'pending' && !t.needsApproval) || t.status === 'ready'),
-      )
-      for (const task of eligible.slice(0, slots)) {
+      // Schedule many logical workers without exceeding actual provider/machine
+      // capacity. Dispatch independently runnable projects fairly; a shared
+      // mutable resource may be held by only one running task at a time.
+      const scheduled: SchedulableTask[] = all.map((task, sequence) => {
+        const explicitLocks = [...task.description.matchAll(/\[nexus-lock:([a-zA-Z0-9:_.\/-]{1,120})\]/g)]
+          .map((match) => match[1]!)
+        const mainCheckoutLock =
+          task.role === 'implementation' && task.description.includes(NO_ISOLATE_MARKER)
+            ? ['git:main:' + (task.cwd ?? 'unknown')]
+            : []
+        return {
+          id: task.id,
+          status: task.status === 'pending' && task.needsApproval ? 'awaiting_approval' : task.status,
+          dependsOn: task.dependsOn,
+          projectId: task.workspaceProjectId,
+          provider: task.agentKind,
+          resourceKeys: [...new Set([...explicitLocks, ...mainCheckoutLock])],
+          sequence,
+        }
+      })
+      const decision = selectDispatchBatch(scheduled, {
+        maxConcurrent: this.policies.maxConcurrent,
+        lastProjectId: this.lastScheduledProject,
+        stopped: this.stopped,
+      })
+      this.lastScheduledProject = decision.lastProjectId
+      for (const id of decision.selectedIds) {
+        const task = byId.get(id)!
         await this.patchTask(task.id, { status: 'ready' })
         await this.launch(task)
       }
     } finally {
       this.scheduling = false
+      if (this.rerunScheduling) {
+        this.rerunScheduling = false
+        queueMicrotask(() => void this.tick())
+      }
     }
   }
 
@@ -616,6 +646,9 @@ export class Orchestrator extends EventEmitter {
       handoff,
       acceptanceCriteria: task.acceptanceCriteria,
     })
+    // Register BEFORE run(): an adapter may finish before its start promise
+    // resolves. A late listener would leave the task permanently 'running'.
+    const detachFinish = this.awaitFinish(task.id)
     try {
       await registry.run(agentKind, task.id, {
         prompt,
@@ -626,9 +659,9 @@ export class Orchestrator extends EventEmitter {
         sandbox: role.sandbox,
         resumeSessionId: task.sessionId,
       })
-      // completion handled via agent-event finished (see constructor forward)
-      this.awaitFinish(task.id)
+      // Completion is handled by the already-installed 'finished' listener.
     } catch (e) {
+      detachFinish()
       await this.patchTask(task.id, { status: 'failed', errorText: String(e), finishedAt: new Date().toISOString() })
       await this.tick()
     }
@@ -666,7 +699,7 @@ export class Orchestrator extends EventEmitter {
     return parts.join('\n\n')
   }
 
-  private awaitFinish(taskId: string): void {
+  private awaitFinish(taskId: string): () => void {
     const handler = async (payload: { taskId: string; ev: AgentEvent }) => {
       if (payload.taskId !== taskId || payload.ev.type !== 'finished') return
       this.deps.registry.off('agent-event', handler)
@@ -713,6 +746,7 @@ export class Orchestrator extends EventEmitter {
       await this.tick() // dependents may now be eligible
     }
     this.deps.registry.on('agent-event', handler)
+    return () => this.deps.registry.off('agent-event', handler)
   }
 
   /**
@@ -899,6 +933,11 @@ export class Orchestrator extends EventEmitter {
     if (!plan || plan.tasks.length === 0) {
       throw new Error(`orchestrator produced no valid plan JSON. Output was: ${raw.slice(0, 500)}`)
     }
+    // Validate the WHOLE plan before the first database write. A malformed
+    // dependency on the last worker must not leave earlier workers orphaned.
+    const planError = validatePlanDependencies(plan)
+    if (planError) throw new Error(`orchestrator plan rejected: ${planError}`)
+
     const created: TaskRecord[] = []
     const ids: string[] = []
     for (let i = 0; i < plan.tasks.length; i++) {

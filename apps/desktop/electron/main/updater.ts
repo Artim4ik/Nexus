@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { autoUpdater, type UpdateInfo, type ProgressInfo } from 'electron-updater'
-import type { UpdateStatus, UpdaterApi } from '../../shared/ipc.js'
+import type { UpdateStatus } from '../../shared/ipc.js'
+import { canCheckForReleaseUpdates, RELEASE_CHANNEL_UNCONFIGURED, updaterErrorMessage } from './updater-policy.js'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -49,7 +50,7 @@ export function initAutoUpdater(window: BrowserWindow): void {
   autoUpdater.on('error', (err: Error) => {
     emitStatus({
       state: 'error',
-      error: err.message || 'Unknown update error',
+      error: updaterErrorMessage(err),
     })
   })
 
@@ -86,7 +87,7 @@ export function initAutoUpdater(window: BrowserWindow): void {
   })
 
   // Check for updates shortly after app launches if packaged
-  if (app?.isPackaged) {
+  if (canCheckForReleaseUpdates(Boolean(app?.isPackaged), process.env['NEXUS_ENABLE_RELEASE_UPDATES'])) {
     setTimeout(() => {
       void checkForUpdates()
     }, 5000)
@@ -94,11 +95,11 @@ export function initAutoUpdater(window: BrowserWindow): void {
 }
 
 export async function checkForUpdates(): Promise<UpdateStatus> {
-  if (!app?.isPackaged) {
+  if (!canCheckForReleaseUpdates(Boolean(app?.isPackaged), process.env['NEXUS_ENABLE_RELEASE_UPDATES'])) {
     emitStatus({
       state: 'not-available',
       version: app?.getVersion ? app.getVersion() : '0.1.0',
-      error: 'Auto-update is only active in packaged production builds',
+      error: RELEASE_CHANNEL_UNCONFIGURED,
     })
     return currentStatus
   }
@@ -106,10 +107,10 @@ export async function checkForUpdates(): Promise<UpdateStatus> {
   try {
     emitStatus({ state: 'checking', error: undefined })
     await autoUpdater.checkForUpdates()
-  } catch (err: any) {
+  } catch (err: unknown) {
     emitStatus({
       state: 'error',
-      error: err?.message ?? String(err),
+      error: updaterErrorMessage(err),
     })
   }
 
@@ -117,12 +118,15 @@ export async function checkForUpdates(): Promise<UpdateStatus> {
 }
 
 export async function downloadUpdate(): Promise<{ ok: boolean; error?: string }> {
+  if (!canCheckForReleaseUpdates(Boolean(app?.isPackaged), process.env['NEXUS_ENABLE_RELEASE_UPDATES'])) {
+    return { ok: false, error: RELEASE_CHANNEL_UNCONFIGURED }
+  }
   try {
     emitStatus({ state: 'downloading', progressPercent: 0 })
     await autoUpdater.downloadUpdate()
     return { ok: true }
-  } catch (err: any) {
-    const error = err?.message ?? String(err)
+  } catch (err: unknown) {
+    const error = updaterErrorMessage(err)
     emitStatus({ state: 'error', error })
     return { ok: false, error }
   }

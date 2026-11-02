@@ -1,0 +1,75 @@
+import { execFile, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
+import { randomUUID } from 'node:crypto'
+import { ID_RE, RELAY_BRANCH, RELAY_REPO } from './protocol.js'
+
+const exec = promisify(execFile)
+const ROOTS = new Set(['project','desktop','documents','downloads','pictures','videos'])
+export type RelayOperation = 'workspace.read'|'workspace.list'|'workspace.mkdir'|'workspace.write'|'workspace.patch'|'workspace.test'
+export interface WorkspaceAction {type:RelayOperation;root:string;path:string;purpose:string;content?:string;find?:string;runner?:string}
+export interface RelayReceipt {version:number;id:string;status:string;exit_code?:number;stdout?:string;stderr?:string;error?:string;approval_mode?:string}
+export function buildRelayRequest(action:WorkspaceAction,id:string):Record<string,unknown> {
+  const parts=action.path.replaceAll('\\','/').split('/')
+  if (!ID_RE.test(id)||!ROOTS.has(action.root)||!['workspace.read','workspace.list','workspace.mkdir','workspace.write','workspace.patch','workspace.test'].includes(action.type)||
+    typeof action.path!=='string'||!action.path||action.path.length>350||/^[A-Za-z]:/.test(action.path)||action.path.startsWith('/')||
+    parts.some(x=>!x||x==='.'||x==='..'||['.git','.ssh','.aws','appdata','windows','system32','node_modules','terminal-queue'].includes(x.toLowerCase()))||
+    typeof action.purpose!=='string'||action.purpose.length>240||
+    (['workspace.write','workspace.patch'].includes(action.type) && (typeof action.content!=='string'||Buffer.byteLength(action.content,'utf8')>6000))||
+    (action.type==='workspace.patch'&&(!action.find||action.find.length>6000))||
+    (action.type==='workspace.test'&&!['node-syntax','python-syntax','git-diff-check'].includes(action.runner||''))) throw Error('Invalid scoped Relay action')
+  return {version:1,id,...action}
+}
+export class GitHubRelayClient {
+  private async api(args:string[], input?:string):Promise<unknown> {
+    if(input===undefined) {
+      const r=await exec('gh',['api',...args],{timeout:20000,windowsHide:true,maxBuffer:250000})
+      return JSON.parse(r.stdout)
+    }
+    return await new Promise((resolve,reject)=>{
+      const p=spawn('gh',['api',...args],{windowsHide:true,stdio:['pipe','pipe','pipe']})
+      let stdout='',stderr=''
+      const timer=setTimeout(()=>p.kill(),20000)
+      p.stdout.on('data',b=>{stdout+=String(b);if(stdout.length>250000)p.kill()})
+      p.stderr.on('data',b=>{stderr+=String(b);if(stderr.length>10000)p.kill()})
+      p.once('error',err=>{clearTimeout(timer);reject(err)})
+      p.once('close',code=>{clearTimeout(timer);code===0?resolve(JSON.parse(stdout)):reject(new Error('gh api failed: '+stderr.slice(0,450)))})
+      p.stdin.end(input)
+    })
+  }
+  private path(p:string,read=false):string {
+    if(!/^[A-Za-z0-9_./-]+$/.test(p)||p.includes('..'))throw Error('Invalid relay path')
+    return '/repos/'+RELAY_REPO+'/contents/'+p+(read?'?ref='+RELAY_BRANCH:'')
+  }
+  async readJson(path:string):Promise<unknown|null> {
+    let file:unknown
+    try{file=await this.api([this.path(path,true)])}
+    catch(e){if(/404|Not Found/i.test(String(e)))return null;throw Error('Cannot read private Relay: check gh auth/login and network')}
+    const x=file as {encoding?:string;content?:string}
+    if(x?.encoding!=='base64'||typeof x.content!=='string'||x.content.length>150000)throw Error('Invalid Relay file')
+    return JSON.parse(Buffer.from(x.content.replace(/\s/g,''),'base64').toString('utf8'))
+  }
+  async enqueue(action:WorkspaceAction):Promise<{id:string}> {
+    const id='nexus-'+randomUUID()
+    const request=buildRelayRequest(action,id)
+    await this.api(['--method','PUT',this.path('terminal-queue/requests/'+id+'.json'),'--input','-'],
+      JSON.stringify({message:'NEXUS Relay request '+id,branch:RELAY_BRANCH,
+        content:Buffer.from(JSON.stringify(request)).toString('base64')}))
+    return {id}
+  }
+  async receipt(id:string):Promise<RelayReceipt|null> {
+    if(!ID_RE.test(id))throw Error('Invalid request ID')
+    const r=await this.readJson('terminal-queue/results/'+id+'.json')
+    if(r===null)return null
+    const value=r as RelayReceipt
+    if(!value||value.id!==id||typeof value.status!=='string')throw Error('Invalid or mismatched receipt')
+    return value
+  }
+  async plan(jobId:string):Promise<unknown|null> {
+    if(!ID_RE.test(jobId))throw Error('Invalid job ID')
+    return this.readJson('nexus-harness/plans/'+jobId+'.json')
+  }
+  async report(jobId:string,roleId:string):Promise<unknown|null> {
+    if(!ID_RE.test(jobId)||!/^(orchestrator|worker-[0-9]{2})$/.test(roleId))throw Error('Invalid report identity')
+    return this.readJson('nexus-harness/reports/'+jobId+'/'+roleId+'.json')
+  }
+}

@@ -108,6 +108,52 @@ export type TaskPlanSpec = z.infer<typeof TaskPlanSpec>
 export const TaskPlan = z.object({ tasks: z.array(TaskPlanSpec).min(1) })
 export type TaskPlan = z.infer<typeof TaskPlan>
 
+/**
+ * Validate the ENTIRE zero-based planned DAG BEFORE the orchestrator persists
+ * any tasks. Prevents a malformed late dependency from leaving a partially
+ * created job graph behind.
+ *
+ * No arbitrary task-count cap: each plan may contain as many logical workers
+ * as required. Runtime concurrency is separately governed by local resources.
+ */
+export function validatePlanDependencies(plan: TaskPlan): string | null {
+  for (let i = 0; i < plan.tasks.length; i++) {
+    const task = plan.tasks[i]!
+    const seen = new Set<number>()
+    for (const dep of task.dependsOn) {
+      if (dep < 0 || dep >= i) {
+        return `plan task ${i} has invalid dependsOn index ${dep} (must reference an earlier task)`
+      }
+      if (seen.has(dep)) return `plan task ${i} repeats dependency ${dep}`
+      seen.add(dep)
+    }
+    if (task.acceptanceCriteria.length === 0) {
+      return `plan task ${i} has no measurable acceptance criteria`
+    }
+  }
+  return null
+}
+
+/**
+ * Parallel waves of indices ordered by dependencies. A wave has no dependency
+ * on another task in that same wave, so the runtime can fan out safely when
+ * project/worktree locks permit it.
+ */
+export function planExecutionWaves(plan: TaskPlan): number[][] {
+  const problem = validatePlanDependencies(plan)
+  if (problem) throw new Error(problem)
+  const depth: number[] = []
+  const waves: number[][] = []
+  for (let i = 0; i < plan.tasks.length; i++) {
+    const deps = plan.tasks[i]!.dependsOn
+    const level = deps.reduce((max, d) => Math.max(max, depth[d]! + 1), 0)
+    depth.push(level)
+    if (!waves[level]) waves[level] = []
+    waves[level]!.push(i)
+  }
+  return waves
+}
+
 /** Extract a TaskPlan from the orchestrator agent's free-form output. */
 export function extractTaskPlan(text: string): TaskPlan | null {
   for (const raw of jsonCandidates(text).reverse()) {

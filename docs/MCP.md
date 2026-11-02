@@ -36,6 +36,27 @@ Every tool: zod input validation, workspace scoping, structured output (`structu
 - Each orchestrated run is attached with the CLI's documented mechanism: Claude Code `--mcp-config <file>` + `--allowedTools mcp__nexus`; Codex `-c mcp_servers.nexus.*`. When Graphify graphs exist, Graphify's own MCP server is attached too (`graphify-N`).
 - External clients: Connected Folders → **Register NEXUS** runs `claude mcp add --scope user nexus …` / `codex mcp add nexus …`, so the CLIs edit their own config files and unrelated servers are preserved. **Remove** runs their `mcp remove`.
 
+## Fixing Connection closed (-32000) and Roblox Studio
+
+**These are separate MCP connections:**
+
+- **NEXUS MCP server** runs NEXUS's own `out/main/nexus-mcp.js` child process via packaged `NEXUS.exe` and indexes connected folders. A red `-32000 Connection closed` here does **not** prove Roblox Studio MCP failed.
+- **Roblox Studio MCP** is the native `%LOCALAPPDATA%\\Roblox\\mcp.bat` server started using `cmd.exe /c cd /d "%LOCALAPPDATA%\\Roblox" && .\\mcp.bat`. It has its own tool list and Studio instance IDs; no Rojo or ZCode.
+- **Roblox Analytics OAuth** is a separate account authorization flow. Its registered public Client ID and token storage live in NEXUS's user-data profile, now also passed to its separate MCP subprocess. NEXUS cannot bypass registration or grant Roblox scopes.
+
+If NEXUS MCP shows `Connection closed`, click **Test connection** and use the new error classification. Missing bundled modules, native SQLite ABI mismatch and database permissions have distinct messages. The Windows packaging workflow also launches the **actual** unpacked NEXUS.exe and demands an MCP `initialize` + `tools/list` round trip before uploading the installer. This is a CI test, not proof of the user's installed program.
+
+If Studio is disconnected:
+1. Open an actual place in the latest Roblox Studio.
+2. Assistant → … → **Manage MCP Servers** → turn on **Enable Studio as MCP server**.
+3. Confirm `%LOCALAPPDATA%\\Roblox\\mcp.bat` exists; if absent update Studio. If a named port 13469 is already occupied, close the conflicting process and restart Studio (no permission bypass).
+4. In NEXUS, choose **Connect Studio (native bridge)**. The NEXUS MCP subprocess lazily starts its **own** native Studio bridge upon a Studio tool call, independently of the desktop UI's connection. It must have access to this Windows user's Studio process.
+5. Compare the actual `list_roblox_studios` output if multiple instances are open; a live bridge with no active place is not proof the game is connected.
+
+Older Studio builds may generate a broken `mcp.bat` when the Windows profile path contains spaces. NEXUS quotes the working directory, but cannot silently rewrite Roblox's official launcher. Update Roblox Studio if the launcher itself is malformed.
+
+Never claim that the Studio UI is connected solely because NEXUS's internal MCP health is green, or that `tools/list` proves a live Studio game exists.
+
 ## Verified
 
 - Real stdio subprocess + SDK client: search, read, secret/traversal refusal, unavailable reporting, persistence across conversations, workspace isolation (`tests/knowledge-mcp.test.ts`).

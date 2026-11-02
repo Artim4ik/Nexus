@@ -3,7 +3,8 @@
  *
  * Two transports:
  *  - stdio (DEFAULT): spawns the REAL Roblox Studio bridge via
- *    `%LOCALAPPDATA%\Roblox\mcp.bat` (cmd.exe /c, JSON-RPC over stdio).
+ *    `cmd.exe /c cd /d "%LOCALAPPDATA%\\Roblox" && .\\mcp.bat`
+ *    (Roblox Studio Assistant Settings -> MCP Servers, JSON-RPC over stdio).
  *  - legacy Streamable HTTP (any http://… argument), kept for custom bridges.
  *
  * Tool names drift between Studio versions, so operations resolve against
@@ -16,12 +17,43 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { StudioConnection, EditOp } from '@nexus/shared'
 import { join } from 'node:path'
+import { existsSync } from 'node:fs'
 
 export const DEFAULT_STUDIO_MCP_URL = 'http://127.0.0.1:43111/mcp'
+
+/** Never display untrusted MCP child stderr (which can contain environment secrets). */
+export function describeStudioMcpFailure(error: unknown, stderr = ''): string {
+  const detail = String(error instanceof Error ? error.message : error) + '\n' + stderr
+  if (/not recognized as an internal or external command|The system cannot find the path specified|cannot find the file specified/i.test(detail)) {
+    return 'Roblox Studio MCP launcher failed. Verify %LOCALAPPDATA%\\Roblox\\mcp.bat; update Studio if missing or malformed.'
+  }
+  if (/EADDRINUSE|13469|address already in use/i.test(detail)) {
+    return 'Roblox Studio MCP port 13469 is occupied. Close the conflicting application and restart Studio.'
+  }
+  if (/No Roblox Studio instances are connected|no studio instances/i.test(detail)) {
+    return 'Roblox Studio MCP bridge is reachable, but no Studio place is connected. Open a place and enable MCP in Assistant settings.'
+  }
+  return 'Roblox Studio MCP did not complete its stdio handshake. Check Studio Assistant → MCP Servers, mcp.bat, and restart Studio.'
+}
+
 
 /** Path of the real Studio MCP bridge (verified on this machine). */
 export function studioMcpBatPath(): string {
   return join(process.env['LOCALAPPDATA'] ?? '', 'Roblox', 'mcp.bat')
+}
+
+/**
+ * Matches the Windows MCP command shown in Studio -> Assistant Settings ->
+ * MCP Servers. The Roblox directory is quoted because Windows user profiles
+ * may contain spaces. Only fixed command literals are passed to cmd.exe;
+ * no task text, project path or user-provided command is interpolated.
+ */
+export function studioMcpWindowsStdioOptions() {
+  return {
+    command: 'cmd.exe',
+    args: ['/c', 'cd /d "%LOCALAPPDATA%\\Roblox" && .\\mcp.bat'],
+    stderr: 'pipe' as const,
+  }
 }
 
 /** Operation → candidate Studio tool names, most preferred first.
@@ -242,16 +274,37 @@ export class StudioMcpClient {
     } else {
       this.url = null
       this.transportKind = 'stdio'
-      transport = new StdioClientTransport({
-        command: 'cmd.exe',
-        args: ['/c', studioMcpBatPath()],
-        stderr: 'pipe',
-      })
+      if (process.platform === 'win32' && !existsSync(studioMcpBatPath())) {
+        this.lastError = 'Roblox Studio MCP bridge is missing. Update Roblox Studio, open a place, and enable Assistant → MCP Servers → Enable Studio as MCP server.'
+        throw new Error(this.lastError)
+      }
+      transport = new StdioClientTransport(studioMcpWindowsStdioOptions())
     }
 
     const client = new Client({ name: 'nexus-desktop', version: '0.1.0' })
+    let diagnostics = ''
+    let drained: unknown = null
+    const drainStderr = () => {
+      if (transport instanceof StdioClientTransport && transport.stderr && transport.stderr !== drained) {
+        drained = transport.stderr
+        transport.stderr.on('data', (chunk: Buffer | string) => {
+          diagnostics = (diagnostics + String(chunk)).slice(-4096)
+        })
+      }
+    }
+    drainStderr()
+    transport.onclose = () => {
+      if (this.client !== client) return
+      this.client = null
+      this.tools = []
+      this.studioId = undefined
+      this.lastError = describeStudioMcpFailure('Studio MCP connection closed', diagnostics)
+    }
     try {
-      await client.connect(transport, { timeout: 25_000 })
+      const connecting = client.connect(transport, { timeout: 25_000 })
+      drainStderr()
+      await connecting
+      drainStderr()
       const list = await client.listTools()
       this.tools = (list.tools ?? []).map((t) => t.name)
       this.studioScoped = new Set((list.tools ?? []).filter((t) => 'studio_id' in ((t.inputSchema as { properties?: object }).properties ?? {})).map((t) => t.name))
@@ -260,19 +313,15 @@ export class StudioMcpClient {
       console.log(`[studio-mcp] transport=${this.transportKind} tools(${this.tools.length}): ${this.tools.join(', ')}`)
       await this.discoverStudioId()
     } catch (e) {
-      this.lastError = String(e)
+      this.lastError = this.transportKind === 'stdio'
+        ? describeStudioMcpFailure(e, diagnostics)
+        : 'Could not connect to Roblox Studio HTTP MCP. Check the configured endpoint and server.'
       try {
         await client.close()
       } catch {
         /* already failed */
       }
-      const hint =
-        this.transportKind === 'stdio'
-          ? `Cannot connect to the Roblox Studio MCP bridge (stdio: ${studioMcpBatPath()}). ` +
-            'Ensure the bridge exists and Roblox Studio is running. Details: '
-          : `Cannot connect to Roblox Studio MCP at ${target}. ` +
-            'Ensure Roblox Studio is running with the MCP server enabled. Details: '
-      throw new Error(hint + this.lastError)
+      throw new Error(this.lastError)
     }
     return this.connection
   }

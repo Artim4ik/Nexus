@@ -4,10 +4,10 @@
  * video pipeline, UI generator, hub client. Exposes everything over a
  * typed contextBridge IPC surface.
  */
-import { app, BrowserWindow, ipcMain, dialog, shell, Notification } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Notification } from 'electron'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, randomBytes } from 'node:crypto'
 import { openDatabase, type DbBundle } from '../db/index.js'
 import { AgentRegistry } from '../agents/registry.js'
 import { Orchestrator } from '../orchestrator/engine.js'
@@ -27,17 +27,21 @@ import { generateAssCaptions, estimateWordTimings } from '../video/transcription
 import { detectBeats, snapClipsToBeatGrid } from '../video/music-sync.js'
 import { applyTemplate, revertRevision } from '../video/templates.js'
 import { HubClient } from './hub-client.js'
+import { RemoteControlServer } from './remote-control.js'
 import { KnowledgeService } from './knowledge-service.js'
 import { SyncService, type HubSyncApi } from '../sync/sync-service.js'
 import { ingestLocal, localFunnel, localEventCounts, getGlossary, setGlossaryEntry, buildFocusPrompt } from './local-liveops.js'
 import { scanSkills, toggleSkill, readSkillBody, writeSkillBody, createSkill, type SkillItem } from './skills-manager.js'
 import { FlokzyClient, saveFlokzyApiKeyToEnv } from '../flokzy/client.js'
 import { syncFlokzyToSecondBrain } from '../flokzy/sync.js'
-import { RobloxOAuthManager } from '../roblox/oauth.js'
+import { DEFAULT_ROBLOX_CLIENT_ID, RobloxOAuthManager } from '../roblox/oauth.js'
 import { RobloxOpenCloudClient } from '../roblox/open-cloud.js'
 import { AnomalyDetector } from '../roblox/anomaly-detector.js'
 import { startHostHub, stopHostHub, getHostHubStatus, checkHubConnectivity } from './host-hub.js'
 import { initAutoUpdater } from './updater.js'
+import { ChatGptFreeHarness } from '../chatgpt-free/harness.js'
+import { GitHubRelayClient, type WorkspaceAction } from '../chatgpt-free/relay-client.js'
+import { buildChatRolePrompt, safeChatUrl } from '../chatgpt-free/protocol.js'
 import type { NexusApi, FlokzyStatus } from '../../shared/ipc.js'
 import type { AgentEvent, EditPlan, EditOp, UiElementTree, VideoProject, CodeGraph, TaskRecord, SubagentRole, MetricQueryRequest } from '@nexus/shared'
 import { analyzeProject } from '@nexus/luau-analyzer'
@@ -53,6 +57,16 @@ let hubClient = new HubClient()
 let flokzyClient = new FlokzyClient()
 let sync: SyncService | null = null
 let mainWindow: BrowserWindow | null = null
+let chatGptFreeHarness: ChatGptFreeHarness | null = null
+const chatRelay = new GitHubRelayClient()
+function chatHarness(): ChatGptFreeHarness {
+  if (!chatGptFreeHarness) {
+    chatGptFreeHarness = new ChatGptFreeHarness(join(app.getPath('userData'), 'chatgpt-free-jobs.json'), chatRelay)
+  }
+  return chatGptFreeHarness
+}
+let remoteControl: RemoteControlServer | null = null
+const REMOTE_PORT = 47931
 
 function getFlokzyClient(): FlokzyClient {
   if (!flokzyClient.isConfigured()) {
@@ -68,7 +82,13 @@ const anomalyDetector = new AnomalyDetector()
 function getRobloxOAuth(): RobloxOAuthManager {
   if (!robloxOAuth) {
     const storageDir = app.getPath('userData')
-    robloxOAuth = new RobloxOAuthManager({ storageDir })
+    const saved = dbBundle.raw.prepare('SELECT value FROM settings WHERE key = ?')
+      .get('analytics.oauthClientId') as { value: string } | undefined
+    robloxOAuth = new RobloxOAuthManager({
+      storageDir, clientId: saved?.value?.trim() || DEFAULT_ROBLOX_CLIENT_ID,
+      secureStorage: safeStorage,
+      openExternal: (url) => shell.openExternal(url),
+    })
   }
   return robloxOAuth
 }
@@ -147,6 +167,73 @@ async function publishPatchIfAny(task: TaskRecord): Promise<void> {
     mutationId: createHash('sha256').update(task.diff).digest('hex').slice(0, 32),
   }).catch(() => undefined)
   // review-requested event rides the patch flow on the hub (patch.ready)
+}
+
+/* ---------------- opt-in remote access (localhost + private Tailscale Serve) ---------------- */
+
+function remoteSetting(key: string): string | null {
+  const record = dbBundle.raw.prepare('SELECT value FROM settings WHERE key = ?')
+    .get(key) as { value: string } | undefined
+  return record?.value ?? null
+}
+function setRemoteSetting(key: string, value: string): void {
+  dbBundle.raw.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+  ).run(key, value)
+}
+function remoteStatus(): { enabled: boolean; url: string; token: string | null; tunnelCommand: string } {
+  return {
+    enabled: remoteControl !== null,
+    url: `http://127.0.0.1:${REMOTE_PORT}/`,
+    token: remoteControl ? remoteSetting('remote.control.token') : null,
+    tunnelCommand: `tailscale serve --bg --https=443 http://127.0.0.1:${REMOTE_PORT}`,
+  }
+}
+async function enableRemote(): Promise<ReturnType<typeof remoteStatus>> {
+  if (remoteControl) return remoteStatus()
+  const token = remoteSetting('remote.control.token') || randomBytes(32).toString('base64url')
+  const control = new RemoteControlServer({
+    tasks: () => orchestrator.listTasks(),
+    projects: async () => (await dbBundle.db.select().from(schema.projects)).map(p => ({id:p.id,name:p.name})),
+    isStopped: () => orchestrator.isStopped(),
+    stopAll: () => orchestrator.stopAll(),
+    resume: () => orchestrator.resume(),
+    tick: () => orchestrator.tick(),
+    approve: id => orchestrator.approve(id),
+    reject: id => orchestrator.reject(id),
+    cancel: id => orchestrator.cancel(id),
+    retry: id => orchestrator.retry(id),
+    plan: async (request, projectId) => {
+      // A remote device never supplies an arbitrary Windows workspace path.
+      const [project] = await dbBundle.db.select().from(schema.projects)
+        .where(eq(schema.projects.id, projectId))
+      if (!project) throw new Error('Unknown local project')
+      return orchestrator.planFromRequest({
+        request, projectId, projectRoot: project.rootPath,
+      })
+    },
+  }, token, join(__dirname, '../renderer'))
+  await control.start(REMOTE_PORT)
+  remoteControl = control
+  setRemoteSetting('remote.control.token', token)
+  setRemoteSetting('remote.control.enabled', '1')
+  return remoteStatus()
+}
+async function disableRemote(): Promise<ReturnType<typeof remoteStatus>> {
+  setRemoteSetting('remote.control.enabled', '0')
+  const running = remoteControl
+  remoteControl = null
+  await running?.stop()
+  // Revokes previous mobile sessions if the service is re-enabled.
+  setRemoteSetting('remote.control.token', '')
+  return remoteStatus()
+}
+function rotateRemoteToken(): ReturnType<typeof remoteStatus> {
+  if (!remoteControl) throw new Error('Remote access is disabled')
+  const token = randomBytes(32).toString('base64url')
+  remoteControl.setToken(token)
+  setRemoteSetting('remote.control.token', token)
+  return remoteStatus()
 }
 
 /* ---------------- IPC wiring ---------------- */
@@ -237,6 +324,49 @@ function registerIpc(): void {
     return dbBundle.db.select().from(schema.docs).where(cond).all()
   })
 
+  /* ----- ChatGPT manual advisory session ----- */
+  // The URL is constant; callers cannot supply arbitrary schemes or locations.
+  // This opens a browser; it does NOT create a ChatGPT conversation or CLI worker.
+  ipcMain.handle('chatgpt:openNew', () => shell.openExternal('https://chatgpt.com/'))
+
+  /* ----- Native ChatGPT Free coordination + private GitHub Windows Relay -----
+   * Consumer ChatGPT chats are user-activated, not headless agent processes.
+   * No browser cookies, saved passwords, paid API keys, or automatic prompt sending.
+   */
+  ipcMain.handle('chatgpt:harness:list', () => chatHarness().list())
+  ipcMain.handle('chatgpt:harness:create', async (_e, input: {
+    title:string; goal:string; projectId:string; workerCount:number; createFolder:boolean
+  }) => {
+    const [project] = await dbBundle.db.select().from(schema.projects).where(eq(schema.projects.id, input.projectId))
+    if (!project) throw new Error('Select a registered NEXUS project first')
+    return chatHarness().create({
+      title:input.title,goal:input.goal,workerCount:input.workerCount,
+      projectRoot:project.rootPath,createFolder:input.createFolder,
+    })
+  })
+  ipcMain.handle('chatgpt:harness:bind', (_e, jobId:string, roleId:string, url:string) =>
+    chatHarness().bind(jobId,roleId,url))
+  ipcMain.handle('chatgpt:harness:refresh', (_e, jobId:string) => chatHarness().refresh(jobId))
+  ipcMain.handle('chatgpt:harness:approvePlan', (_e, jobId:string) => chatHarness().approvePlan(jobId))
+  ipcMain.handle('chatgpt:harness:verify', (_e, jobId:string, roleId:string) =>
+    chatHarness().verify(jobId,roleId))
+  ipcMain.handle('chatgpt:harness:finish', (_e, jobId:string) => chatHarness().finish(jobId))
+  ipcMain.handle('chatgpt:harness:prompt', (_e, jobId:string, roleId:string) =>
+    buildChatRolePrompt(chatHarness().get(jobId),roleId))
+  ipcMain.handle('chatgpt:harness:openChat', (_e, url:string) =>
+    shell.openExternal(safeChatUrl(url)))
+  // Official codex:// Desktop handler (when installed) may PREFILL a new draft.
+  // It neither sends the message nor returns a consumer conversation id.
+  ipcMain.handle('chatgpt:harness:openDesktopDraft', async (_e, jobId:string, roleId:string) => {
+    const job=chatHarness().get(jobId)
+    if(roleId!=='orchestrator'&&!job.approvedPlan) throw Error('Approve the coordinator plan first')
+    const prompt=buildChatRolePrompt(job,roleId)
+    if(prompt.length>3500) throw Error('Prompt too long for Desktop deep-link; use copy/paste instead')
+    await shell.openExternal('codex://new?prompt='+encodeURIComponent(prompt))
+  })
+  ipcMain.handle('chatgpt:relay:send', (_e, request:WorkspaceAction) => chatRelay.enqueue(request))
+  ipcMain.handle('chatgpt:relay:receipt', (_e, id:string) => chatRelay.receipt(id))
+
   /* ----- agents ----- */
   ipcMain.handle('agents:discover', () => registry.discover())
   ipcMain.handle('agents:run', async (_e, kind: string, spec) => {
@@ -270,6 +400,12 @@ function registerIpc(): void {
   ipcMain.handle('tasks:continue', (_e, query: string, instruction?: string) =>
     orchestrator.continueInvestigation(query, instruction),
   )
+
+  /* ----- remote control ----- */
+  ipcMain.handle('remote:status', () => remoteStatus())
+  ipcMain.handle('remote:enable', () => enableRemote())
+  ipcMain.handle('remote:disable', () => disableRemote())
+  ipcMain.handle('remote:rotate', () => rotateRemoteToken())
 
   /* ----- hub ----- */
   ipcMain.handle('hub:getState', () => hubClient.getState())
@@ -1139,7 +1275,14 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('roblox:auth:login', async () => {
-    return getRobloxOAuth().startBrowserAuth()
+    // The registered public OAuth client ID is optional, set in Analytics.
+    // Never accept a redirect URL or a secret from renderer; the redirect is
+    // fixed to our loopback callback, and tokens remain in local storage.
+    const stored = dbBundle.raw.prepare('SELECT value FROM settings WHERE key = ?')
+      .get('analytics.oauthClientId') as { value: string } | undefined
+    const manager = getRobloxOAuth()
+    manager.setClientId(stored?.value?.trim() || DEFAULT_ROBLOX_CLIENT_ID)
+    return manager.startBrowserAuth()
   })
 
   ipcMain.handle('roblox:auth:logout', async () => {
@@ -1350,6 +1493,11 @@ app.whenReady().then(async () => {
   })
 
   registerIpc()
+  if (remoteSetting('remote.control.enabled') === '1') {
+    await enableRemote().catch((error: unknown) => {
+      console.warn('Remote control could not start:', String(error))
+    })
+  }
   await resolveVideoBinaries().catch(() => undefined)
   createWindow()
 
@@ -1369,4 +1517,4 @@ app.on('before-quit', (e) => {
   quitting = true
   void knowledge.stop().finally(() => app.quit())
 })
-app.on('quit', () => dbBundle?.close())
+app.on('quit', () => { void remoteControl?.stop(); dbBundle?.close() })

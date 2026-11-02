@@ -40,6 +40,26 @@ const api: NexusApi = {
     search: (q, projectId) => ipcRenderer.invoke('docs:search', q, projectId),
   },
 
+  chatgpt: {
+    openNew: () => ipcRenderer.invoke('chatgpt:openNew'),
+    harness: {
+      list: () => ipcRenderer.invoke('chatgpt:harness:list'),
+      create: input => ipcRenderer.invoke('chatgpt:harness:create', input),
+      bind: (jobId,roleId,url) => ipcRenderer.invoke('chatgpt:harness:bind', jobId,roleId,url),
+      refresh: jobId => ipcRenderer.invoke('chatgpt:harness:refresh', jobId),
+      approvePlan: jobId => ipcRenderer.invoke('chatgpt:harness:approvePlan',jobId),
+      verify: (jobId,roleId) => ipcRenderer.invoke('chatgpt:harness:verify',jobId,roleId),
+      finish: jobId => ipcRenderer.invoke('chatgpt:harness:finish',jobId),
+      prompt: (jobId,roleId) => ipcRenderer.invoke('chatgpt:harness:prompt',jobId,roleId),
+      openChat: url => ipcRenderer.invoke('chatgpt:harness:openChat',url),
+      openDesktopDraft: (jobId,roleId) => ipcRenderer.invoke('chatgpt:harness:openDesktopDraft',jobId,roleId),
+    },
+    relay: {
+      send: action => ipcRenderer.invoke('chatgpt:relay:send',action),
+      receipt: id => ipcRenderer.invoke('chatgpt:relay:receipt',id),
+    },
+  },
+
   agents: {
     discover: () => ipcRenderer.invoke('agents:discover'),
     run: (kind, spec) => ipcRenderer.invoke('agents:run', kind, spec),
@@ -64,6 +84,13 @@ const api: NexusApi = {
     plan: (input) => ipcRenderer.invoke('tasks:plan', input),
     search: (query, limit) => ipcRenderer.invoke('tasks:search', query, limit),
     continue: (query, instruction) => ipcRenderer.invoke('tasks:continue', query, instruction),
+  },
+
+  remote: {
+    status: () => ipcRenderer.invoke('remote:status'),
+    enable: () => ipcRenderer.invoke('remote:enable'),
+    disable: () => ipcRenderer.invoke('remote:disable'),
+    rotate: () => ipcRenderer.invoke('remote:rotate'),
   },
 
   hub: {

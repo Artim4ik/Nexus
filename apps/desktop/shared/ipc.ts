@@ -37,6 +37,8 @@ import type {
   RaqiErrorLog,
 } from '@nexus/shared'
 import type { KnowledgeApi } from './knowledge-ipc.js'
+import type { ChatHarnessJob } from '../electron/chatgpt-free/protocol.js'
+import type { WorkspaceAction, RelayReceipt } from '../electron/chatgpt-free/relay-client.js'
 
 export interface UpdateStatus {
   state: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error'
@@ -170,6 +172,13 @@ export interface FlokzyApi {
 }
 
 /* ---------- The full API surface exposed over the preload bridge ---------- */
+export interface RemoteControlStatus {
+  enabled: boolean
+  url: string
+  token: string | null
+  tunnelCommand: string
+}
+
 export interface NexusApi {
   /* app */
   appVersion(): Promise<string>
@@ -201,6 +210,27 @@ export interface NexusApi {
     save(id: string, patch: Partial<Pick<DocRow, 'title' | 'body'>>): Promise<DocRow>
     remove(id: string): Promise<void>
     search(query: string, projectId: string | null): Promise<DocRow[]>
+  }
+
+  /* ChatGPT browser advisory handoff (manual: never a CLI worker) */
+  chatgpt: {
+    openNew(): Promise<void>
+    harness: {
+      list(): Promise<ChatHarnessJob[]>
+      create(input: { title:string; goal:string; projectId:string; workerCount:number; createFolder:boolean }): Promise<ChatHarnessJob>
+      bind(jobId:string,roleId:string,url:string): Promise<ChatHarnessJob>
+      refresh(jobId:string): Promise<ChatHarnessJob>
+      approvePlan(jobId:string): Promise<ChatHarnessJob>
+      verify(jobId:string,roleId:string): Promise<ChatHarnessJob>
+      finish(jobId:string): Promise<ChatHarnessJob>
+      prompt(jobId:string,roleId:string): Promise<string>
+      openChat(url:string): Promise<void>
+      openDesktopDraft(jobId:string,roleId:string): Promise<void>
+    }
+    relay: {
+      send(action:WorkspaceAction): Promise<{id:string}>
+      receipt(id:string): Promise<RelayReceipt|null>
+    }
   }
 
   /* agents */
@@ -236,6 +266,14 @@ export interface NexusApi {
     plan(input: { request: string; projectRoot: string; projectId?: string }): Promise<{ tasks: TaskRecord[]; raw: string }>
     search(query: string, limit?: number): Promise<TaskRecord[]>
     continue(query: string, instruction?: string): Promise<{ task: TaskRecord; resumedFromId: string; priorSessionId: string | null }>
+  }
+
+  /* opt-in remote controller */
+  remote: {
+    status(): Promise<RemoteControlStatus>
+    enable(): Promise<RemoteControlStatus>
+    disable(): Promise<RemoteControlStatus>
+    rotate(): Promise<RemoteControlStatus>
   }
 
   /* hub */
