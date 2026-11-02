@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Panel, Badge, Button, Select, Input, Field, Empty, Spinner } from '../components/ui'
 import type { AgentDiscoverInfo, SubagentRole, TaskRecord } from '@nexus/shared'
 import { HarnessObservability, type HarnessWorkerStatus } from '../components/HarnessObservability'
+import { ChatGptFreeHarnessPanel } from '../components/ChatGptFreeHarness'
 import { buildChatGptAdvisoryBrief } from '../lib/chatgpt-handoff'
 
 const AGENT_ROLES: SubagentRole[] = ['orchestrator', 'research', 'implementation', 'qa']
@@ -149,6 +150,7 @@ export function CommandCenterView() {
     reload()
   }
 
+
   const openManualChatGpt = async () => {
     if (!chatGptDraft.trim()) return
     setChatGptBusy(true)
@@ -256,6 +258,8 @@ export function CommandCenterView() {
             {chatGptNote && <p role="status" className="text-[12px] text-dim">{chatGptNote}</p>}
           </div>
         </Panel>
+
+        <ChatGptFreeHarnessPanel projects={projects} />
 
         <Panel title="Connected agents">
           <div className="flex flex-col gap-3 mb-3">
