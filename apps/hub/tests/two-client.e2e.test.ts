@@ -95,7 +95,9 @@ describe('two-client multiplayer E2E (real hub + embedded postgres)', () => {
   }, 300_000)
 
   afterAll(async () => {
-    await h.stop()
+    // If PostgreSQL fails during beforeAll, do not mask the original
+    // initialization error with a second TypeError from teardown.
+    if (h) await h.stop()
   }, 120_000)
 
   it('1. both users see the same workspace with both members', async () => {
