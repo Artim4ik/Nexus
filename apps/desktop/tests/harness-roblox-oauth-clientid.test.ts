@@ -33,7 +33,7 @@ describe('Roblox analytics OAuth registered client selection', () => {
     const dir = mkdtempSync(join(tmpdir(), 'nexus-oauth-client-'))
     try {
       const oauth = new RobloxOAuthManager({storageDir: dir, clientId: '1426425950119854746'})
-      expect(() => oauth.setClientId('not-a-client')).toThrow('Invalid Roblox OAuth Client ID')
+      expect(() => oauth.setClientId('not-a-client')).toThrow('Register a Roblox OAuth app')
       oauth.setManualApiKey('test-api-key')
       oauth.setActiveUniverseId('123456789')
       oauth.setClientId('816547628409595165403873012')
