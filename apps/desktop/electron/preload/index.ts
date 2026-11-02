@@ -53,6 +53,7 @@ const api: NexusApi = {
       prompt: (jobId,roleId) => ipcRenderer.invoke('chatgpt:harness:prompt',jobId,roleId),
       openChat: url => ipcRenderer.invoke('chatgpt:harness:openChat',url),
       openDesktopDraft: (jobId,roleId) => ipcRenderer.invoke('chatgpt:harness:openDesktopDraft',jobId,roleId),
+      openDraftBatch: (jobId,batch) => ipcRenderer.invoke('chatgpt:harness:openDraftBatch',jobId,batch),
     },
     relay: {
       send: action => ipcRenderer.invoke('chatgpt:relay:send',action),
