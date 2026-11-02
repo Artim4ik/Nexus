@@ -33,6 +33,7 @@ import {
   worktreePath,
 } from './worktree.js'
 import { DEFAULT_POLICIES, isTransientError, type OrchestratorPolicies } from './policies.js'
+import { resolveRoleAgent } from './role-agent-selection.js'
 import { selectDispatchBatch, type SchedulableTask } from './scheduler-v2.js'
 import { tasks, taskEvents, agentLogs, settings } from '../db/schema.js'
 import { execCapture } from '../agents/types.js'
@@ -457,13 +458,10 @@ export class Orchestrator extends EventEmitter {
     const roleKey = `agent.${role}`
     const rows = await this.db.select().from(settings)
     const pref = rows.find((r) => r.key === roleKey)?.value
-    if (pref) return pref
     const discovered = await this.deps.registry.discoverCached()
-    const installed = discovered.filter((d) => d.installed)
-    if (installed.length === 0) throw new Error('no installed agent CLI found (see Integrations)')
-    // Prefer claude-code for interactive-ish roles, codex otherwise
-    const preferred = role === 'research' || role === 'orchestrator' ? installed.find((d) => d.kind === 'claude-code') : undefined
-    return (preferred ?? installed[0]!).kind
+    // Preferences must resolve to a REAL installed and authenticated CLI.
+    // A stale preference must never silently dispatch to an unrelated provider.
+    return resolveRoleAgent(role, pref, discovered)
   }
 
   /* ---------------- scheduler ---------------- */

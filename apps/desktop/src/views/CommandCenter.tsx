@@ -3,6 +3,8 @@ import { Panel, Badge, Button, Select, Input, Field, Empty, Spinner } from '../c
 import type { AgentDiscoverInfo, SubagentRole, TaskRecord } from '@nexus/shared'
 import { HarnessObservability, type HarnessWorkerStatus } from '../components/HarnessObservability'
 
+const AGENT_ROLES: SubagentRole[] = ['orchestrator', 'research', 'implementation', 'qa']
+
 const ROLE_OPTIONS: Array<{ role: SubagentRole; label: string }> = [
   { role: 'research', label: 'Research & Architecture (read-only)' },
   { role: 'implementation', label: 'Implementation (writes in worktree)' },
@@ -20,6 +22,11 @@ function toHarnessStatus(status: TaskRecord['status']): HarnessWorkerStatus {
 
 export function CommandCenterView() {
   const [agents, setAgents] = useState<AgentDiscoverInfo[]>([])
+  const [agentPreferences, setAgentPreferences] = useState<Record<SubagentRole, string>>({
+    orchestrator: '', research: '', implementation: '', qa: '',
+  })
+  const [agentPreferenceError, setAgentPreferenceError] = useState('')
+  const [savingPreference, setSavingPreference] = useState(false)
   const [tasks, setTasks] = useState<TaskRecord[]>([])
   const [projects, setProjects] = useState<Array<{ id: string; name: string; rootPath: string }>>([])
   const [title, setTitle] = useState('')
@@ -47,9 +54,31 @@ export function CommandCenterView() {
   }
   useEffect(() => {
     reload()
+    void Promise.all(AGENT_ROLES.map(async role => ({
+      role, value: (await window.nexus.settings.get(`agent.${role}`)) ?? '',
+    }))).then(rows => {
+      setAgentPreferences(Object.fromEntries(rows.map(row => [row.role, row.value])) as Record<SubagentRole, string>)
+    }).catch(err => setAgentPreferenceError(String(err)))
     const off = window.nexusEvents.onTaskChanged(() => reload())
     return off
   }, [])
+
+  const saveAgentPreference = async (selectedRole: SubagentRole, kind: string) => {
+    setAgentPreferenceError('')
+    if (kind && !agents.some(a => a.kind === kind && a.installed && a.authenticated !== false)) {
+      setAgentPreferenceError('Choose an installed and authenticated CLI agent.')
+      return
+    }
+    setSavingPreference(true)
+    try {
+      await window.nexus.settings.set(`agent.${selectedRole}`, kind)
+      setAgentPreferences(prev => ({ ...prev, [selectedRole]: kind }))
+    } catch (err) {
+      setAgentPreferenceError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSavingPreference(false)
+    }
+  }
 
   useEffect(() => {
     if (!openTask) return
@@ -122,6 +151,19 @@ export function CommandCenterView() {
       <div className="flex flex-col gap-4">
         <Panel title="NEXUS Harness — Master Orchestrator">
           <div className="flex flex-col gap-3">
+            <Field label="Orchestrator CLI — real installed agent">
+              <Select aria-label="Orchestrator CLI" value={agentPreferences.orchestrator}
+                disabled={savingPreference} onChange={event => void saveAgentPreference('orchestrator', event.target.value)}>
+                <option value="">Auto (installed and authenticated CLI)</option>
+                {agents.map(agent => (
+                  <option key={agent.kind} value={agent.kind}
+                    disabled={!agent.installed || agent.authenticated === false}>
+                    {agent.label}{!agent.installed ? ' — not installed' : agent.authenticated === false ? ' — not signed in' : ''}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {agentPreferenceError && <p role="alert" className="text-[12px] text-bad">{agentPreferenceError}</p>}
             <Field label="Your goal (orchestrator builds a dependency graph and delegates independent work)">
               <textarea
                 rows={3}
@@ -177,6 +219,24 @@ export function CommandCenterView() {
         </Panel>
 
         <Panel title="Connected agents">
+          <div className="flex flex-col gap-3 mb-3">
+            <p className="text-[12px] text-dim">Choose real CLI providers for the subagents. ChatGPT browser tabs do not count as running workers.</p>
+            {ROLE_OPTIONS.map(item => (
+              <Field key={item.role} label={item.label}>
+                <Select aria-label={`${item.role} CLI`} value={agentPreferences[item.role]}
+                  disabled={savingPreference}
+                  onChange={event => void saveAgentPreference(item.role, event.target.value)}>
+                  <option value="">Auto</option>
+                  {agents.map(agent => (
+                    <option key={agent.kind} value={agent.kind}
+                      disabled={!agent.installed || agent.authenticated === false}>
+                      {agent.label}{!agent.installed ? ' — not installed' : agent.authenticated === false ? ' — not signed in' : ''}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ))}
+          </div>
           <ul className="flex flex-col gap-2">
             {agents.map((a) => (
               <li key={a.kind} className="flex items-center justify-between bg-panel2 rounded-lg px-3 py-2 text-[13px]">
