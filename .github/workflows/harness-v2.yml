@@ -4,6 +4,8 @@ on:
     branches: [main, feature/harness-v2-research-orchestration]
   pull_request:
     paths:
+      - 'apps/hub/**'
+      - 'packages/luau-analyzer/**'
       - 'apps/desktop/electron/orchestrator/**'
       - 'apps/desktop/electron/chatgpt-free/**'
       - 'apps/desktop/electron/agents/**'
@@ -56,3 +58,28 @@ jobs:
         run: pnpm --filter @nexus/desktop exec vitest run tests/harness-
       - name: Desktop types
         run: pnpm --filter @nexus/desktop typecheck
+
+  test-platform-packages:
+    name: Test Hub + Luau Analyzer
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.15.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Luau analyzer unit and project tests
+        run: pnpm --filter @nexus/luau-analyzer test
+      - name: Luau analyzer typecheck
+        run: pnpm --filter @nexus/luau-analyzer typecheck
+      - name: Hub database, REST, collaboration and authorization integration tests
+        run: pnpm --filter @nexus/hub test
+      - name: Hub typecheck
+        run: pnpm --filter @nexus/hub typecheck
