@@ -904,7 +904,18 @@ export class Orchestrator extends EventEmitter {
   }): Promise<{ tasks: TaskRecord[]; raw: string }> {
     const agentKind = await this.pickAgent('orchestrator')
     const id = randomUUID()
-    const prompt = ['Request from the user:', input.request, '', 'Plan the task DAG now. Output only the json block.'].join('\n')
+    // planFromRequest dispatches directly through the registry, unlike normal
+    // tasks which pass through buildTaskPrompt(). Without this contract the CLI
+    // sees only the user request and can return a plausible but invalid
+    // {goal, constraints, ...} object instead of the required {tasks: [...]} DAG.
+    const prompt = [
+      ROLE_SPECS.orchestrator.systemPrompt,
+      '',
+      '--- USER REQUEST ---',
+      input.request,
+      '',
+      'Plan the task DAG now. Return only the required fenced JSON task plan.',
+    ].join('\n')
     const finished = new Promise<AgentEvent>((resolve) => {
       const handler = (payload: { taskId: string; ev: AgentEvent }) => {
         if (payload.taskId === id && payload.ev.type === 'finished') {
