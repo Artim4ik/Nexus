@@ -93,9 +93,10 @@ function scopeMatches(roots: readonly string[], target: string): boolean {
 function validId(id: string): boolean { return typeof id === 'string' && ID.test(id) }
 function validAction(action: CapabilityAction): boolean { return ACTIONS.includes(action) }
 function validGrant(grant: CapabilityGrant, agentId: string, now: number): boolean {
-  return validId(grant.id) && grant.agentId === agentId &&
+  return Boolean(grant) && validId(grant.id) && grant.agentId === agentId &&
     validId(grant.toolId) && validId(grant.projectId) &&
-    grant.actions.every(validAction) &&
+    Array.isArray(grant.actions) && grant.actions.every(validAction) &&
+    Array.isArray(grant.roots) && grant.roots.every(root => typeof root === 'string') &&
     (grant.expiresAt === undefined ||
       (Number.isSafeInteger(grant.expiresAt) && grant.expiresAt > now))
 }
@@ -122,11 +123,12 @@ export function decideCapability(
       !Number.isSafeInteger(context.now) || context.now < 0) return make()
   if (request.origin !== 'gateway') { reason = 'untrusted_request'; return make() }
   const tool = manifest.tools.find(t => t.id === request.toolId)
-  if (!tool) { reason = 'unknown_tool'; return make() }
+  if (!tool || !Array.isArray(tool.actions) || !Array.isArray(tool.projectIds) ||
+      !Array.isArray(tool.roots)) { reason = 'unknown_tool'; return make() }
   if (!tool.actions.includes(request.action)) { reason = 'tool_action_denied'; return make() }
   if (!tool.projectIds.includes(request.projectId)) { reason = 'project_denied'; return make() }
-  const candidates = grants.filter(g => g.toolId === request.toolId &&
-    g.projectId === request.projectId && validGrant(g, manifest.agentId, context.now))
+  const candidates = grants.filter(g => validGrant(g, manifest.agentId, context.now) &&
+    g.toolId === request.toolId && g.projectId === request.projectId)
   if (candidates.length === 0) { reason = 'grant_missing'; return make() }
   if (!candidates.some(g => g.actions.includes(request.action))) {
     reason = 'grant_action_denied'; return make()
@@ -176,10 +178,15 @@ export function intersectSubagentGrants(
   }
   const result: CapabilityGrant[] = []
   for (const wanted of requested) {
-    if (!validId(wanted.id) || !validId(wanted.toolId) || !validId(wanted.projectId)) continue
+    if (!wanted || !validId(wanted.id) || !validId(wanted.toolId) || !validId(wanted.projectId) ||
+        !Array.isArray(wanted.actions) || !Array.isArray(wanted.roots) ||
+        (wanted.expiresAt !== undefined &&
+          (!Number.isSafeInteger(wanted.expiresAt) || wanted.expiresAt <= now))) continue
     for (const existing of parent) {
-      if (existing.toolId !== wanted.toolId || existing.projectId !== wanted.projectId ||
-          existing.expiresAt !== undefined && existing.expiresAt <= now) continue
+      if (!existing || existing.toolId !== wanted.toolId || existing.projectId !== wanted.projectId ||
+          !Array.isArray(existing.actions) || !Array.isArray(existing.roots) ||
+          (existing.expiresAt !== undefined &&
+            (!Number.isSafeInteger(existing.expiresAt) || existing.expiresAt <= now))) continue
       const actions = wanted.actions.filter(a => validAction(a) && existing.actions.includes(a))
       if (actions.length === 0) continue
       const roots: string[] = []
