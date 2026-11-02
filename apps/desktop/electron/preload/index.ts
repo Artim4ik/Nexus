@@ -40,6 +40,10 @@ const api: NexusApi = {
     search: (q, projectId) => ipcRenderer.invoke('docs:search', q, projectId),
   },
 
+  chatgpt: {
+    openNew: () => ipcRenderer.invoke('chatgpt:openNew'),
+  },
+
   agents: {
     discover: () => ipcRenderer.invoke('agents:discover'),
     run: (kind, spec) => ipcRenderer.invoke('agents:run', kind, spec),
