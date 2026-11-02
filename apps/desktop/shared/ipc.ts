@@ -225,6 +225,7 @@ export interface NexusApi {
       finish(jobId:string): Promise<ChatHarnessJob>
       prompt(jobId:string,roleId:string): Promise<string>
       openChat(url:string): Promise<void>
+      openDesktopDraft(jobId:string,roleId:string): Promise<void>
     }
     relay: {
       send(action:WorkspaceAction): Promise<{id:string}>
