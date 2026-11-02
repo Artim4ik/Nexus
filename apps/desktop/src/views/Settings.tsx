@@ -47,7 +47,7 @@ export function SettingsView() {
       if (res.state === 'available') {
         setUpdateStatus(`New version ${res.version} available!`)
       } else if (res.state === 'not-available') {
-        setUpdateStatus(res.error ? `Dev mode: ${res.error}` : 'NEXUS is up to date')
+        setUpdateStatus(res.error ? res.error : 'NEXUS is up to date')
       } else if (res.state === 'error') {
         setUpdateStatus(`Check error: ${res.error}`)
       }
