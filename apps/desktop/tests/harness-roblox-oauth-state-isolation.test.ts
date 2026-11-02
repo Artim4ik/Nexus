@@ -84,9 +84,11 @@ describe('Roblox OAuth real loopback state isolation', () => {
     try {
       const authPromise = oauth.startBrowserAuth()
       const state = new URL(await opened).searchParams.get('state')
+      // Attach the rejection observer before the real HTTP callback fires.
+      const denied = expect(authPromise).rejects.toThrow('Roblox authorization denied: access_denied')
       const response = await fetch(`http://127.0.0.1:${port}/oauth/roblox/callback?error=access_denied&state=${state}`)
       expect(response.status).toBe(400)
-      await expect(authPromise).rejects.toThrow('Roblox authorization denied: access_denied')
+      await denied
     } finally {
       oauth.cancelAuth()
       rmSync(dir, { recursive: true, force: true })
