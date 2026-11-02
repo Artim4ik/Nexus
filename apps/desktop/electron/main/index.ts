@@ -7,7 +7,7 @@
 import { app, BrowserWindow, ipcMain, dialog, shell, Notification } from 'electron'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, randomBytes } from 'node:crypto'
 import { openDatabase, type DbBundle } from '../db/index.js'
 import { AgentRegistry } from '../agents/registry.js'
 import { Orchestrator } from '../orchestrator/engine.js'
@@ -27,6 +27,7 @@ import { generateAssCaptions, estimateWordTimings } from '../video/transcription
 import { detectBeats, snapClipsToBeatGrid } from '../video/music-sync.js'
 import { applyTemplate, revertRevision } from '../video/templates.js'
 import { HubClient } from './hub-client.js'
+import { RemoteControlServer } from './remote-control.js'
 import { KnowledgeService } from './knowledge-service.js'
 import { SyncService, type HubSyncApi } from '../sync/sync-service.js'
 import { ingestLocal, localFunnel, localEventCounts, getGlossary, setGlossaryEntry, buildFocusPrompt } from './local-liveops.js'
@@ -53,6 +54,8 @@ let hubClient = new HubClient()
 let flokzyClient = new FlokzyClient()
 let sync: SyncService | null = null
 let mainWindow: BrowserWindow | null = null
+let remoteControl: RemoteControlServer | null = null
+const REMOTE_PORT = 47931
 
 function getFlokzyClient(): FlokzyClient {
   if (!flokzyClient.isConfigured()) {
@@ -147,6 +150,73 @@ async function publishPatchIfAny(task: TaskRecord): Promise<void> {
     mutationId: createHash('sha256').update(task.diff).digest('hex').slice(0, 32),
   }).catch(() => undefined)
   // review-requested event rides the patch flow on the hub (patch.ready)
+}
+
+/* ---------------- opt-in remote access (localhost + private Tailscale Serve) ---------------- */
+
+function remoteSetting(key: string): string | null {
+  const record = dbBundle.raw.prepare('SELECT value FROM settings WHERE key = ?')
+    .get(key) as { value: string } | undefined
+  return record?.value ?? null
+}
+function setRemoteSetting(key: string, value: string): void {
+  dbBundle.raw.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+  ).run(key, value)
+}
+function remoteStatus(): { enabled: boolean; url: string; token: string | null; tunnelCommand: string } {
+  return {
+    enabled: remoteControl !== null,
+    url: `http://127.0.0.1:${REMOTE_PORT}/`,
+    token: remoteControl ? remoteSetting('remote.control.token') : null,
+    tunnelCommand: `tailscale serve --bg --https=443 http://127.0.0.1:${REMOTE_PORT}`,
+  }
+}
+async function enableRemote(): Promise<ReturnType<typeof remoteStatus>> {
+  if (remoteControl) return remoteStatus()
+  const token = remoteSetting('remote.control.token') || randomBytes(32).toString('base64url')
+  const control = new RemoteControlServer({
+    tasks: () => orchestrator.listTasks(),
+    projects: async () => (await dbBundle.db.select().from(schema.projects)).map(p => ({id:p.id,name:p.name})),
+    isStopped: () => orchestrator.isStopped(),
+    stopAll: () => orchestrator.stopAll(),
+    resume: () => orchestrator.resume(),
+    tick: () => orchestrator.tick(),
+    approve: id => orchestrator.approve(id),
+    reject: id => orchestrator.reject(id),
+    cancel: id => orchestrator.cancel(id),
+    retry: id => orchestrator.retry(id),
+    plan: async (request, projectId) => {
+      // A remote device never supplies an arbitrary Windows workspace path.
+      const [project] = await dbBundle.db.select().from(schema.projects)
+        .where(eq(schema.projects.id, projectId))
+      if (!project) throw new Error('Unknown local project')
+      return orchestrator.planFromRequest({
+        request, projectId, projectRoot: project.rootPath,
+      })
+    },
+  }, token, join(__dirname, '../renderer'))
+  await control.start(REMOTE_PORT)
+  remoteControl = control
+  setRemoteSetting('remote.control.token', token)
+  setRemoteSetting('remote.control.enabled', '1')
+  return remoteStatus()
+}
+async function disableRemote(): Promise<ReturnType<typeof remoteStatus>> {
+  setRemoteSetting('remote.control.enabled', '0')
+  const running = remoteControl
+  remoteControl = null
+  await running?.stop()
+  // Revokes previous mobile sessions if the service is re-enabled.
+  setRemoteSetting('remote.control.token', '')
+  return remoteStatus()
+}
+function rotateRemoteToken(): ReturnType<typeof remoteStatus> {
+  if (!remoteControl) throw new Error('Remote access is disabled')
+  const token = randomBytes(32).toString('base64url')
+  remoteControl.setToken(token)
+  setRemoteSetting('remote.control.token', token)
+  return remoteStatus()
 }
 
 /* ---------------- IPC wiring ---------------- */
@@ -270,6 +340,12 @@ function registerIpc(): void {
   ipcMain.handle('tasks:continue', (_e, query: string, instruction?: string) =>
     orchestrator.continueInvestigation(query, instruction),
   )
+
+  /* ----- remote control ----- */
+  ipcMain.handle('remote:status', () => remoteStatus())
+  ipcMain.handle('remote:enable', () => enableRemote())
+  ipcMain.handle('remote:disable', () => disableRemote())
+  ipcMain.handle('remote:rotate', () => rotateRemoteToken())
 
   /* ----- hub ----- */
   ipcMain.handle('hub:getState', () => hubClient.getState())
@@ -1350,6 +1426,11 @@ app.whenReady().then(async () => {
   })
 
   registerIpc()
+  if (remoteSetting('remote.control.enabled') === '1') {
+    await enableRemote().catch((error: unknown) => {
+      console.warn('Remote control could not start:', String(error))
+    })
+  }
   await resolveVideoBinaries().catch(() => undefined)
   createWindow()
 
@@ -1369,4 +1450,4 @@ app.on('before-quit', (e) => {
   quitting = true
   void knowledge.stop().finally(() => app.quit())
 })
-app.on('quit', () => dbBundle?.close())
+app.on('quit', () => { void remoteControl?.stop(); dbBundle?.close() })
