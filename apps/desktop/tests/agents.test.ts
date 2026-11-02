@@ -129,11 +129,18 @@ describe('real CLI discovery (informational)', () => {
     for (const info of infos) {
       console.log(`[discovery] ${info.label}: installed=${info.installed} version=${info.version ?? '?'} caps=${info.capabilities.join(',')}`)
     }
-    // The build machine has claude + codex; this asserts the real integrations see them.
+    // CI runners are not the user's Windows machine and do not install or
+    // authenticate paid provider CLIs. Discovery must report actual status,
+    // not falsely require them or mark unavailable binaries as installed.
     const claude = infos.find((i) => i.kind === 'claude-code')
     const codex = infos.find((i) => i.kind === 'codex')
-    expect(claude?.installed).toBe(true)
-    expect(codex?.installed).toBe(true)
+    expect(typeof claude?.installed).toBe('boolean')
+    expect(typeof codex?.installed).toBe('boolean')
+    expect(claude?.kind).toBe('claude-code')
+    expect(codex?.kind).toBe('codex')
+    for (const info of [claude, codex]) {
+      if (!info?.installed) expect(info?.authenticated).not.toBe(true)
+    }
   }, 60_000)
 })
 
