@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
  createHarnessJob, withRoleChat, withWorkerReport, verifyWorker, acceptFinal,
- validateWorkerReport, safeChatUrl, buildChatRolePrompt,
+ validateWorkerReport, safeChatUrl, buildChatRolePrompt, stageHarnessPlan, approveHarnessPlan, validateHarnessPlan,
 } from '../electron/chatgpt-free/protocol'
 
 const make=()=>createHarnessJob('job-12345678','Roblox task','Fix and verify game','C:/Users/A/Project',
@@ -24,13 +24,17 @@ describe('ChatGPT Free NEXUS coordinator',()=>{
  it('cannot fake worker completion by opening / linking chats',()=>{
    let job=make()
    for(const w of job.workers)job=withRoleChat(job,w.id,'https://chatgpt.com/c/'+w.id.padEnd(12,'1'))
-   expect(job.status).toBe('waiting_for_workers')
+   expect(job.status).toBe('waiting_for_plan')
    expect(()=>acceptFinal(job)).toThrow()
  })
  it('checks report identity; self-reported success is not verified',()=>{
    let job=make()
    for(const w of job.workers)job=withRoleChat(job,w.id,'https://chatgpt.com/c/'+w.id.padEnd(12,'1'))
    expect(()=>validateWorkerReport({...report('worker-02'),worker_id:'worker-03'},job,'worker-02')).toThrow()
+   job=approveHarnessPlan(stageHarnessPlan(job,validateHarnessPlan({
+     version:1,job_id:job.id,assignments:job.workers.filter(w=>w.role==='worker')
+       .map(w=>({worker_id:w.id,title:w.id,instructions:'Work on an isolated part of the project',acceptance:['real checks']})),
+   },job)))
    for(const w of job.workers.filter(w=>w.role==='worker')){
      job=withWorkerReport(job,w.id,validateWorkerReport(report(w.id),job,w.id))
      expect(job.workers.find(x=>x.id===w.id)?.state).toBe('reported')
