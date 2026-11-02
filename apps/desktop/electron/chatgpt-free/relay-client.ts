@@ -5,8 +5,8 @@ import { ID_RE, RELAY_BRANCH, RELAY_REPO } from './protocol.js'
 
 const exec = promisify(execFile)
 const ROOTS = new Set(['project','desktop','documents','downloads','pictures','videos'])
-const INVALID_WINDOWS_SEGMENT = /[<>:"|?*\\x00-\\x1f]/
-const RESERVED_WINDOWS_DEVICE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\\..*)?$/i
+const INVALID_WINDOWS_SEGMENT = /[<>:"|?*\x00-\x1f]/
+const RESERVED_WINDOWS_DEVICE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i
 export type RelayOperation = 'workspace.read'|'workspace.list'|'workspace.mkdir'|'workspace.write'|'workspace.patch'|'workspace.test'
 export interface WorkspaceAction {type:RelayOperation;root:string;path:string;purpose:string;content?:string;find?:string;runner?:string}
 export interface RelayReceipt {version:number;id:string;status:string;exit_code?:number;stdout?:string;stderr?:string;error?:string;approval_mode?:string}
