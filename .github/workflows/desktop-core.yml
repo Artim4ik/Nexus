@@ -5,6 +5,8 @@ on:
   pull_request:
     paths:
       - 'apps/desktop/**'
+      - 'apps/mobile-android/**'
+      - '.github/workflows/nexus-packages.yml'
       - 'packages/shared/**'
       - 'packages/luau-analyzer/**'
       - '.github/workflows/desktop-core.yml'
