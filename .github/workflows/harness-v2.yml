@@ -36,6 +36,8 @@ jobs:
           cache: pnpm
       - name: Install dependencies without running local install hooks
         run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build native SQLite binding for real database tests
+        run: pnpm --filter @nexus/desktop rebuild better-sqlite3
       - name: Shared DAG tests
         run: pnpm --filter @nexus/shared test
       - name: Shared types
