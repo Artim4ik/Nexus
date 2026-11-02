@@ -180,7 +180,7 @@ ALTER TABLE tasks ADD COLUMN session_id TEXT;
 ALTER TABLE tasks ADD COLUMN attempt INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE tasks ADD COLUMN verdict TEXT;
 `,
-  },,
+  },
   {
     version: 5,
     sql: `
@@ -195,6 +195,8 @@ CREATE TABLE harness_checkpoint_events (
 CREATE UNIQUE INDEX idx_harness_intent_key
   ON harness_checkpoint_events(idempotency_key) WHERE kind = 'intent';
 CREATE INDEX idx_harness_events_task ON harness_checkpoint_events(task_id);
+CREATE UNIQUE INDEX idx_harness_intent_task
+  ON harness_checkpoint_events(task_id) WHERE kind = 'intent';
 CREATE TABLE harness_execution_claims (
   task_id TEXT PRIMARY KEY REFERENCES tasks(id),
   worker_id TEXT NOT NULL,
