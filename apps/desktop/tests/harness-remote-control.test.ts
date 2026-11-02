@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { request as httpRequest } from 'node:http'
 import type { TaskRecord } from '@nexus/shared'
 import { RemoteControlServer, redactRemoteTask, type RemoteOperations } from '../electron/main/remote-control'
 
@@ -101,6 +102,28 @@ describe('remote NEXUS control plane', () => {
     const planned = await r.json() as {tasks: unknown[]}
     expect(planned.tasks[0]).not.toHaveProperty('cwd')
   })
+  it('decodes Cyrillic JSON correctly when UTF-8 code points arrive in separate TCP writes', async () => {
+    const f = await connect()
+    const payload = Buffer.from(JSON.stringify({
+      request: 'Пожалуйста build a safe game tool', projectId: 'p1',
+    }), 'utf8')
+    const boundary = payload.indexOf(Buffer.from('Пожалуйста', 'utf8')) + 1
+    const code = await new Promise<number>((resolve, reject) => {
+      const req = httpRequest(f.url + '/api/plan', {
+        method: 'POST',
+        headers: {authorization: `Bearer ${token}`, 'content-type': 'application/json'},
+      }, res => {
+        res.resume()
+        res.on('end', () => resolve(res.statusCode ?? 0))
+      })
+      req.on('error', reject)
+      req.write(payload.subarray(0, boundary))
+      req.end(payload.subarray(boundary))
+    })
+    expect(code).toBe(200)
+    expect(f.invoked).toContainEqual(['plan', 'p1'])
+  })
+
   it('exposes projects and queue status without leaking provider config', async () => {
     const f = await connect()
     const status = await (await fetch(f.url + '/api/status', {headers: headers()})).json()
