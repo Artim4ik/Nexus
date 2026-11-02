@@ -345,6 +345,7 @@ function registerIpc(): void {
   ipcMain.handle('chatgpt:harness:bind', (_e, jobId:string, roleId:string, url:string) =>
     chatHarness().bind(jobId,roleId,url))
   ipcMain.handle('chatgpt:harness:refresh', (_e, jobId:string) => chatHarness().refresh(jobId))
+  ipcMain.handle('chatgpt:harness:approvePlan', (_e, jobId:string) => chatHarness().approvePlan(jobId))
   ipcMain.handle('chatgpt:harness:verify', (_e, jobId:string, roleId:string) =>
     chatHarness().verify(jobId,roleId))
   ipcMain.handle('chatgpt:harness:finish', (_e, jobId:string) => chatHarness().finish(jobId))
