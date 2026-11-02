@@ -21,7 +21,7 @@ import { randomUUID } from 'node:crypto'
 import { eq, desc, asc, and } from 'drizzle-orm'
 import type { DbBundle } from '../db/index.js'
 import type { AgentRegistry } from '../agents/registry.js'
-import { validateTaskGraph, extractQaVerdict, extractTaskPlan } from '@nexus/shared'
+import { validateTaskGraph, extractQaVerdict, extractTaskPlan, validatePlanDependencies } from '@nexus/shared'
 import type { AgentEvent, QaVerdict, TaskRecord, TaskStatus, SubagentRole } from '@nexus/shared'
 import { buildTaskPrompt, ROLE_SPECS, buildHandoffSection } from './prompts.js'
 import {
@@ -899,6 +899,11 @@ export class Orchestrator extends EventEmitter {
     if (!plan || plan.tasks.length === 0) {
       throw new Error(`orchestrator produced no valid plan JSON. Output was: ${raw.slice(0, 500)}`)
     }
+    // Validate the WHOLE plan before the first database write. A malformed
+    // dependency on the last worker must not leave earlier workers orphaned.
+    const planError = validatePlanDependencies(plan)
+    if (planError) throw new Error(`orchestrator plan rejected: ${planError}`)
+
     const created: TaskRecord[] = []
     const ids: string[] = []
     for (let i = 0; i < plan.tasks.length; i++) {
