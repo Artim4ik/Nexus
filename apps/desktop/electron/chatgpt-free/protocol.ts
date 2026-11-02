@@ -46,7 +46,7 @@ export function safeChatUrl(value: string): string {
     throw new Error('Use a real ChatGPT conversation URL (https://chatgpt.com/c/...) without query strings')
   }
   // A trailing slash does not create a distinct consumer conversation identity.
-  return u.origin + u.pathname.replace(/\\/$/, '')
+  return u.origin + u.pathname.replace(/\/$/, '')
 }
 export function validateWorkerReport(input: unknown, job: ChatHarnessJob, roleId: string): WorkerReport {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('Invalid worker report')
