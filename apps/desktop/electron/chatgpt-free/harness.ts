@@ -81,26 +81,34 @@ export class ChatGptFreeHarness {
     return this.replace(approveHarnessPlan(this.get(id)))
   }
   async refresh(id:string):Promise<ChatHarnessJob> {
-    let job=this.get(id)
     const incoming=await this.relay.plan(id)
+    // Relay reads are asynchronous. Reload after each await: a user may bind
+    // a chat, approve a plan, or verify a worker while the request is pending.
+    // Saving the stale pre-await snapshot would erase that durable action.
+    let job=this.get(id)
     if(incoming!==null){
       const plan=validateHarnessPlan(incoming,job)
       const accepted=job.approvedPlan && JSON.stringify(job.approvedPlan)===JSON.stringify(plan)
       const pending=job.pendingPlan && JSON.stringify(job.pendingPlan)===JSON.stringify(plan)
-      if(!accepted&&!pending)job=stageHarnessPlan(job,plan)
+      if(!accepted&&!pending)job=this.replace(stageHarnessPlan(job,plan))
     }
-    for(const worker of job.workers){
-      if(!worker.chatUrl)continue
-      // A premature worker report must not prevent plan staging or approval.
-      if(worker.role==='worker' && !job.approvedPlan)continue
-      const raw=await this.relay.report(id,worker.id)
+    for(const roleId of job.workers.map(w=>w.id)){
+      let worker=job.workers.find(w=>w.id===roleId)
+      if(!worker?.chatUrl)continue
+      if(worker.role==='worker'&&!job.approvedPlan)continue
+      const raw=await this.relay.report(id,roleId)
+      job=this.get(id)
+      worker=job.workers.find(w=>w.id===roleId)
+      // Authorization and binding may have changed during the Relay request.
+      if(!worker?.chatUrl)continue
+      if(worker.role==='worker'&&!job.approvedPlan)continue
       if(raw===null)continue
-      const report=validateWorkerReport(raw,job,worker.id)
+      const report=validateWorkerReport(raw,job,roleId)
       const same=worker.report && JSON.stringify(worker.report)===JSON.stringify(report)
       if(same)continue
-      job=withWorkerReport(job,worker.id,report)
+      job=this.replace(withWorkerReport(job,roleId,report))
     }
-    return this.replace(job)
+    return this.replace(this.get(id))
   }
   verify(id:string,roleId:string):ChatHarnessJob {
     return this.replace(verifyWorker(this.get(id),roleId))
