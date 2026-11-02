@@ -81,6 +81,8 @@ function rowToRecord(row: TaskRow): TaskRecord {
 
 export class Orchestrator extends EventEmitter {
   private scheduling = false
+  /** A completion during a dispatch tick must trigger another pass afterward. */
+  private rerunScheduling = false
   /** Global stop: no new dispatches until resume() (running tasks were cancelled). */
   private stopped = false
   private policies: OrchestratorPolicies
@@ -471,7 +473,10 @@ export class Orchestrator extends EventEmitter {
    * honor approval gates, launch eligible tasks within the concurrency limit.
    */
   async tick(): Promise<void> {
-    if (this.scheduling) return
+    if (this.scheduling) {
+      this.rerunScheduling = true
+      return
+    }
     this.scheduling = true
     try {
       const all = await this.listTasks()
@@ -526,6 +531,10 @@ export class Orchestrator extends EventEmitter {
       }
     } finally {
       this.scheduling = false
+      if (this.rerunScheduling) {
+        this.rerunScheduling = false
+        queueMicrotask(() => void this.tick())
+      }
     }
   }
 
