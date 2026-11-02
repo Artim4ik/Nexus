@@ -1,11 +1,17 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, isAbsolute } from 'node:path'
+import { safeChatUrl } from './protocol.js'
 import { randomUUID } from 'node:crypto'
 import {
   createHarnessJob, deriveHarnessState, withRoleChat, withWorkerReport, verifyWorker, acceptFinal,
   validateWorkerReport, type ChatHarnessJob,
 } from './protocol.js'
 import { GitHubRelayClient } from './relay-client.js'
+
+/** Detect traversal on both POSIX and Windows; Windows relative() emits a single backslash. */
+export function escapesProjectRoot(relativePath: string): boolean {
+  return relativePath === '..' || relativePath.startsWith('../') || relativePath.startsWith('..\\') || isAbsolute(relativePath)
+}
 
 /** Local durable coordinator. File does not store ChatGPT passwords/cookies. */
 export class ChatGptFreeHarness {
@@ -47,7 +53,7 @@ export class ChatGptFreeHarness {
       if(existsSync(taskBase)){
         const preexisting=realpathSync(taskBase)
         const preRel=relative(root,preexisting)
-        if(preRel==='..'||preRel.startsWith('..\\\\')||preRel.startsWith('../')||isAbsolute(preRel)) {
+        if (escapesProjectRoot(preRel)) {
           throw Error('NEXUS task directory redirects outside the selected project')
         }
       }
@@ -55,7 +61,7 @@ export class ChatGptFreeHarness {
       mkdirSync(workspace,{recursive:true})
       const canonical=realpathSync(workspace)
       const rel=relative(root,canonical)
-      if(rel==='..'||rel.startsWith('..\\')||rel.startsWith('../')||isAbsolute(rel)){
+      if (escapesProjectRoot(rel)) {
         throw Error('Task workspace symlink/junction escapes selected project root')
       }
       workspace=canonical
@@ -66,7 +72,8 @@ export class ChatGptFreeHarness {
   }
   bind(id:string,roleId:string,url:string):ChatHarnessJob {
     const job=this.get(id)
-    if(job.workers.some(w=>w.id!==roleId && w.chatUrl===url.trim()))
+    const canonicalUrl = safeChatUrl(url)
+    if(job.workers.some(w=>w.id!==roleId && w.chatUrl===canonicalUrl))
       throw Error('One ChatGPT conversation cannot impersonate two worker identities')
     return this.replace(withRoleChat(job,roleId,url))
   }
