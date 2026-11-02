@@ -33,6 +33,7 @@ import {
   worktreePath,
 } from './worktree.js'
 import { DEFAULT_POLICIES, isTransientError, type OrchestratorPolicies } from './policies.js'
+import { selectDispatchBatch, type SchedulableTask } from './scheduler-v2.js'
 import { tasks, taskEvents, agentLogs, settings } from '../db/schema.js'
 import { execCapture } from '../agents/types.js'
 
@@ -84,6 +85,8 @@ export class Orchestrator extends EventEmitter {
   private stopped = false
   private policies: OrchestratorPolicies
   private deps: OrchestratorDeps
+  /** Fairness cursor; restored as best effort on each new NEXUS process. */
+  private lastScheduledProject?: string
 
   private boundAgentEventHandler?: (payload: { taskId: string; kind: string; ev: AgentEvent }) => void
 
@@ -490,14 +493,34 @@ export class Orchestrator extends EventEmitter {
         }
       }
       if (this.stopped) return
-      // Launch: fresh pending tasks without gates + tasks approved to 'ready',
-      // bounded by the concurrency limit
-      const running = all.filter((t) => t.status === 'running').length
-      const slots = Math.max(0, this.policies.maxConcurrent - running)
-      const eligible = all.filter(
-        (t) => depsMet(t) && ((t.status === 'pending' && !t.needsApproval) || t.status === 'ready'),
-      )
-      for (const task of eligible.slice(0, slots)) {
+      // Schedule many logical workers without exceeding actual provider/machine
+      // capacity. Dispatch independently runnable projects fairly; a shared
+      // mutable resource may be held by only one running task at a time.
+      const scheduled: SchedulableTask[] = all.map((task, sequence) => {
+        const explicitLocks = [...task.description.matchAll(/\\[nexus-lock:([a-zA-Z0-9:_.\\/-]{1,120})\\]/g)]
+          .map((match) => match[1]!)
+        const mainCheckoutLock =
+          task.role === 'implementation' && task.description.includes(NO_ISOLATE_MARKER)
+            ? ['git:main:' + (task.cwd ?? 'unknown')]
+            : []
+        return {
+          id: task.id,
+          status: task.status === 'pending' && task.needsApproval ? 'awaiting_approval' : task.status,
+          dependsOn: task.dependsOn,
+          projectId: task.workspaceProjectId,
+          provider: task.agentKind,
+          resourceKeys: [...new Set([...explicitLocks, ...mainCheckoutLock])],
+          sequence,
+        }
+      })
+      const decision = selectDispatchBatch(scheduled, {
+        maxConcurrent: this.policies.maxConcurrent,
+        lastProjectId: this.lastScheduledProject,
+        stopped: this.stopped,
+      })
+      this.lastScheduledProject = decision.lastProjectId
+      for (const id of decision.selectedIds) {
+        const task = byId.get(id)!
         await this.patchTask(task.id, { status: 'ready' })
         await this.launch(task)
       }
