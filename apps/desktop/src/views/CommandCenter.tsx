@@ -1,12 +1,22 @@
 import { useEffect, useState } from 'react'
 import { Panel, Badge, Button, Select, Input, Field, Empty, Spinner } from '../components/ui'
 import type { AgentDiscoverInfo, SubagentRole, TaskRecord } from '@nexus/shared'
+import { HarnessObservability, type HarnessWorkerStatus } from '../components/HarnessObservability'
 
 const ROLE_OPTIONS: Array<{ role: SubagentRole; label: string }> = [
   { role: 'research', label: 'Research & Architecture (read-only)' },
   { role: 'implementation', label: 'Implementation (writes in worktree)' },
   { role: 'qa', label: 'QA & Validation (read-only)' },
 ]
+
+function toHarnessStatus(status: TaskRecord['status']): HarnessWorkerStatus {
+  switch (status) {
+    case 'pending': return 'queued'
+    case 'awaiting_approval': return 'blocked'
+    case 'rejected': return 'failed'
+    default: return status
+  }
+}
 
 export function CommandCenterView() {
   const [agents, setAgents] = useState<AgentDiscoverInfo[]>([])
@@ -107,6 +117,7 @@ export function CommandCenterView() {
   }
 
   return (
+    <>
     <div className="split-view">
       <div className="flex flex-col gap-4">
         <Panel title="NEXUS Harness — Master Orchestrator">
@@ -301,6 +312,37 @@ export function CommandCenterView() {
       )}
       </Panel>
     </div>
+    <details className="mt-4 rounded-xl border border-slate-700 p-3">
+      <summary className="cursor-pointer font-semibold">Harness live monitor · {tasks.length} workers</summary>
+      <div className="mt-4">
+        <HarnessObservability
+          workers={tasks.map((task) => ({
+            id: task.id,
+            label: task.title,
+            role: task.role,
+            status: toHarnessStatus(task.status),
+            provider: task.agentKind,
+            dependsOn: task.dependsOn,
+            attempts: task.attempt,
+            evidence: task.verdict ? [{
+              label: 'Structured QA verdict',
+              verdict: task.verdict.verdict,
+            }] : [],
+          }))}
+          logs={openTask ? logs.map((log, index) => ({
+            id: openTask + ':' + index,
+            timestamp: String(log.ts),
+            message: log.text ?? log.tool ?? log.type,
+            workerId: openTask,
+          })) : []}
+          paused={stopped}
+          onPause={() => { void window.nexus.tasks.stopAll().then(() => { setStopped(true); reload() }) }}
+          onResume={() => { void window.nexus.tasks.resume().then(() => { setStopped(false); reload() }) }}
+          onCancelWorker={(id) => { void window.nexus.tasks.cancel(id).then(reload) }}
+        />
+      </div>
+    </details>
+    </>
   )
 }
 
