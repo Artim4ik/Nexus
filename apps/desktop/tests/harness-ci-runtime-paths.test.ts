@@ -7,6 +7,8 @@ const workflow = readFileSync(new URL('../../../.github/workflows/harness-v2.yml
 const pullRequestPaths = workflow.split('pull_request:')[1]?.split('permissions:')[0] ?? ''
 
 const requiredRuntimePaths = [
+  'apps/hub/**',
+  'packages/luau-analyzer/**',
   'apps/desktop/electron/orchestrator/**',
   'apps/desktop/electron/chatgpt-free/**',
   'apps/desktop/electron/agents/**',
@@ -29,4 +31,10 @@ describe('Harness V2 GitHub Actions runtime change gate', () => {
   it.each(requiredRuntimePaths)('executes on runtime-only changes matching %s', (path) => {
     expect(pullRequestPaths).toContain(`- '${path}'`)
   })
+  it('runs Hub and Luau suites on PRs, not just desktop Harness tests', () => {
+    expect(workflow).toContain('test-platform-packages:')
+    expect(workflow).toContain('pnpm --filter @nexus/luau-analyzer test')
+    expect(workflow).toContain('pnpm --filter @nexus/hub test')
+  })
+
 })
