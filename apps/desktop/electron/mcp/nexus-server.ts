@@ -26,7 +26,7 @@ import { AgentRegistry } from '../agents/registry.js'
 import { localFunnel, getGlossary } from '../main/local-liveops.js'
 import { RobloxOpenCloudClient } from '../roblox/open-cloud.js'
 import { AnomalyDetector } from '../roblox/anomaly-detector.js'
-import { RobloxOAuthManager } from '../roblox/oauth.js'
+import { RobloxOAuthManager, validRobloxClientId } from '../roblox/oauth.js'
 import { GENRE_TEMPLATES, getGenrePlan, type GenreType } from '../roblox/genre-templates.js'
 import { runPlaytestSession, verifyTargetPlace } from '../roblox/playtest-agent.js'
 import type { HubSyncApi } from '../sync/sync-service.js'
@@ -109,7 +109,17 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
   const getOpenCloud = (): RobloxOpenCloudClient => {
     if (!cachedOpenCloud) {
       const storageDir = process.env.NEXUS_STORAGE_DIR || (process.env.HOME ? `${process.env.HOME}/.nexus` : '.')
-      const oauth = new RobloxOAuthManager({ storageDir })
+      // Read the registered public OAuth app ID from the same NEXUS profile
+      // as the Analytics UI. Do not silently use a different client identity.
+      let clientId: string | undefined
+      try {
+        const saved = getDb()?.raw.prepare('SELECT value FROM settings WHERE key = ?')
+          .get('analytics.oauthClientId') as { value?: string } | undefined
+        if (saved?.value && validRobloxClientId(saved.value)) clientId = saved.value
+      } catch {
+        // Without the settings database the OAuth manager retains its default.
+      }
+      const oauth = new RobloxOAuthManager({ storageDir, clientId })
       cachedOpenCloud = new RobloxOpenCloudClient({ oauth })
     }
     return cachedOpenCloud
