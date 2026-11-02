@@ -187,15 +187,25 @@ export function reconcileToolReceipt(
   // Fail closed on malformed persisted data. Only the literal boolean true is
   // evidence of host verification; a truthy string must never finalize a task.
   if (!Array.isArray(receipts)) return 'reconciliation_required'
-  const relevant = receipts.filter((receipt) =>
-    receipt !== null && typeof receipt === 'object' && !Array.isArray(receipt) &&
-    receipt.idempotencyKey === idempotencyKey)
-  // Do not silently discard malformed matching receipts: one valid success
-  // beside a corrupt/forged matching entry is ambiguous, not verified success.
-  if (relevant.some((receipt) =>
-    typeof receipt.verified !== 'boolean' || !validId(receipt.receiptId) ||
-    (receipt.outcome !== 'success' && receipt.outcome !== 'failure' &&
-      receipt.outcome !== 'unknown'))) return 'reconciliation_required'
+  // A corrupt row with no usable key cannot safely be classified as
+  // unrelated. Never silently filter it beside a valid success receipt.
+  const relevant: ToolReceipt[] = []
+  const seenReceiptIds = new Map<string, string>()
+  for (const receipt of receipts) {
+    if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) ||
+        !validId(receipt.idempotencyKey) || !validId(receipt.receiptId) ||
+        typeof receipt.verified !== 'boolean' ||
+        (receipt.outcome !== 'success' && receipt.outcome !== 'failure' &&
+          receipt.outcome !== 'unknown')) return 'reconciliation_required'
+    if (receipt.idempotencyKey !== idempotencyKey) continue
+    // The same provider receipt cannot simultaneously carry different
+    // verification or outcome data. Exact replays are harmless.
+    const fingerprint = JSON.stringify([receipt.verified, receipt.outcome])
+    const previous = seenReceiptIds.get(receipt.receiptId)
+    if (previous !== undefined && previous !== fingerprint) return 'reconciliation_required'
+    seenReceiptIds.set(receipt.receiptId, fingerprint)
+    relevant.push(receipt)
+  }
   const matching = relevant.filter((receipt) => receipt.verified === true)
   if (matching.length === 0) return 'reconciliation_required'
   const outcomes = new Set(matching.map((receipt) => receipt.outcome))
