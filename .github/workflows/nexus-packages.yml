@@ -74,6 +74,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.10.2'
+      - name: Run Android remote URL security JVM tests
+        working-directory: apps/mobile-android
+        run: |
+          gradle :app:testDebugUnitTest --no-daemon --stacktrace
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          reports = sorted(Path('app/build/test-results/testDebugUnitTest').glob('TEST-*.xml'))
+          assert reports, 'Android JVM test XML reports missing'
+          total = failures = errors = skipped = 0
+          for report in reports:
+              root = ElementTree.parse(report).getroot()
+              total += int(root.attrib.get('tests', 0))
+              failures += int(root.attrib.get('failures', 0))
+              errors += int(root.attrib.get('errors', 0))
+              skipped += int(root.attrib.get('skipped', 0))
+          passed = total - failures - errors - skipped
+          print(f'Android JVM tests: {passed} passed, {skipped} skipped, {failures} failed, {errors} errors')
+          assert passed > 0 and failures == 0 and errors == 0, 'Android JVM tests did not pass'
+          PY
       - name: Build installable debug APK
         working-directory: apps/mobile-android
         run: gradle :app:assembleDebug --no-daemon --stacktrace
