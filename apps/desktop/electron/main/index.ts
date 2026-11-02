@@ -307,6 +307,11 @@ function registerIpc(): void {
     return dbBundle.db.select().from(schema.docs).where(cond).all()
   })
 
+  /* ----- ChatGPT manual advisory session ----- */
+  // The URL is constant; callers cannot supply arbitrary schemes or locations.
+  // This opens a browser; it does NOT create a ChatGPT conversation or CLI worker.
+  ipcMain.handle('chatgpt:openNew', () => shell.openExternal('https://chatgpt.com/'))
+
   /* ----- agents ----- */
   ipcMain.handle('agents:discover', () => registry.discover())
   ipcMain.handle('agents:run', async (_e, kind: string, spec) => {
