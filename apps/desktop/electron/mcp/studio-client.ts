@@ -283,13 +283,16 @@ export class StudioMcpClient {
 
     const client = new Client({ name: 'nexus-desktop', version: '0.1.0' })
     let diagnostics = ''
-    if (transport instanceof StdioClientTransport) {
-      // Drain child's stderr to avoid stdio deadlocks and to distinguish a
-      // Roblox launcher failure from a server with no open Studio instance.
-      transport.stderr?.on('data', (chunk: Buffer | string) => {
-        diagnostics = (diagnostics + String(chunk)).slice(-4096)
-      })
+    let drained: unknown = null
+    const drainStderr = () => {
+      if (transport instanceof StdioClientTransport && transport.stderr && transport.stderr !== drained) {
+        drained = transport.stderr
+        transport.stderr.on('data', (chunk: Buffer | string) => {
+          diagnostics = (diagnostics + String(chunk)).slice(-4096)
+        })
+      }
     }
+    drainStderr()
     transport.onclose = () => {
       if (this.client !== client) return
       this.client = null
@@ -298,7 +301,10 @@ export class StudioMcpClient {
       this.lastError = describeStudioMcpFailure('Studio MCP connection closed', diagnostics)
     }
     try {
-      await client.connect(transport, { timeout: 25_000 })
+      const connecting = client.connect(transport, { timeout: 25_000 })
+      drainStderr()
+      await connecting
+      drainStderr()
       const list = await client.listTools()
       this.tools = (list.tools ?? []).map((t) => t.name)
       this.studioScoped = new Set((list.tools ?? []).filter((t) => 'studio_id' in ((t.inputSchema as { properties?: object }).properties ?? {})).map((t) => t.name))
