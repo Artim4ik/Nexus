@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { request as httpRequest } from 'node:http'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { TaskRecord } from '@nexus/shared'
 import { RemoteControlServer, redactRemoteTask, type RemoteOperations } from '../electron/main/remote-control'
 
@@ -11,9 +14,13 @@ const sampleTask = {
   resultText: 'Visible result', logIds: ['private-log'],
 } as TaskRecord
 const servers: RemoteControlServer[] = []
-afterEach(async () => { for (const s of servers.splice(0)) await s.stop() })
+const tempDirectories: string[] = []
+afterEach(async () => {
+  for (const s of servers.splice(0)) await s.stop()
+  for (const dir of tempDirectories.splice(0)) rmSync(dir, {recursive: true, force: true})
+})
 
-function fixture() {
+function fixture(staticRoot = '.') {
   const invoked: Array<[string, string?]> = []
   const ops: RemoteOperations = {
     tasks: async () => [sampleTask],
@@ -32,12 +39,12 @@ function fixture() {
       return {tasks: [sampleTask]}
     },
   }
-  const server = new RemoteControlServer(ops, token, '.')
+  const server = new RemoteControlServer(ops, token, staticRoot)
   servers.push(server)
   return {server, invoked}
 }
-async function connect() {
-  const f = fixture()
+async function connect(staticRoot = '.') {
+  const f = fixture(staticRoot)
   const port = await f.server.start(0)
   return {...f, url: `http://127.0.0.1:${port}`}
 }
@@ -72,6 +79,31 @@ describe('remote NEXUS control plane', () => {
     expect(JSON.stringify(body)).not.toContain('secret')
     expect(JSON.stringify(body)).not.toContain('DO NOT SEND')
   })
+  it('serves the built remote UI and scripts but never arbitrary local files', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nexus-remote-ui-'))
+    tempDirectories.push(dir)
+    mkdirSync(join(dir, 'assets'))
+    writeFileSync(join(dir, 'remote.html'), '<div id="remote-root"></div>')
+    writeFileSync(join(dir, 'assets', 'remote.js'), 'console.log("remote")')
+    writeFileSync(join(dir, 'private.txt'), 'DO NOT SERVE')
+
+    const f = await connect(dir)
+    const home = await fetch(f.url + '/')
+    expect(home.status).toBe(200)
+    expect(await home.text()).toContain('remote-root')
+    expect(home.headers.get('content-security-policy')).toContain("default-src 'self'")
+    expect(home.headers.get('cache-control')).toBe('no-store')
+    const script = await fetch(f.url + '/assets/remote.js')
+    expect(script.status).toBe(200)
+    expect(script.headers.get('content-type')).toContain('text/javascript')
+    expect(await script.text()).toContain('remote')
+    const head = await fetch(f.url + '/remote.html', {method: 'HEAD'})
+    expect(head.status).toBe(200)
+    expect(await head.text()).toBe('')
+    expect((await fetch(f.url + '/private.txt')).status).toBe(404)
+    expect((await fetch(f.url + '/assets/no-such-file.js')).status).toBe(404)
+  })
+
   it('blocks cross-origin attempts even when a token is supplied', async () => {
     const f = await connect()
     expect((await post(f.url + '/api/control', {action:'stopAll'},
