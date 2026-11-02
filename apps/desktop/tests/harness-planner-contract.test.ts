@@ -31,7 +31,7 @@ function makePlanner(reply: (prompt: string) => string) {
   const adapter: AgentAdapter = {
     kind: 'planner-fixture',
     discover: async () => ({
-      kind: 'planner-fixture',
+      kind: 'custom-cli',
       label: 'In-memory planner fixture',
       command: 'none',
       installed: true,
