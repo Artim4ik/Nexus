@@ -5,7 +5,7 @@
  * MCP server so the app itself (and every agent run) talks to the same tools.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { hostname } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import type { Server } from 'node:http'
@@ -26,6 +26,7 @@ import { resolveInsideRoot } from '../knowledge/policy.js'
 import { EXTERNAL_CLIENTS, clientStatus, registerClient, unregisterClient, type ExternalClientKind } from './mcp-clients.js'
 import { resolveFlokzyMcpLaunch, type McpLaunch } from '../flokzy/mcp-bridge.js'
 import { resolveFlokzyConfig } from '../flokzy/client.js'
+import { describeNexusMcpFailure } from './mcp-error.js'
 
 export type { McpLaunch } from '../flokzy/mcp-bridge.js'
 
@@ -126,7 +127,16 @@ export class KnowledgeService {
     return {
       command: process.execPath,
       args: [this.mcpEntry],
-      env: { ELECTRON_RUN_AS_NODE: '1', NEXUS_KNOWLEDGE_DB: this.dbPath, NEXUS_WORKSPACE_ID: workspaceId },
+      // The out-of-process MCP server needs the *same* local profile for
+      // Studio/task tools and Roblox Analytics; previously it silently fell
+      // back to a different DB and Roblox OAuth storage directory.
+      env: {
+        ELECTRON_RUN_AS_NODE: '1',
+        NEXUS_KNOWLEDGE_DB: this.dbPath,
+        NEXUS_WORKSPACE_ID: workspaceId,
+        NEXUS_DB_PATH: join(dirname(this.dbPath), 'nexus.sqlite'),
+        NEXUS_STORAGE_DIR: dirname(this.dbPath),
+      },
     }
   }
 
@@ -179,24 +189,52 @@ export class KnowledgeService {
   /** Internal MCP client: proves the server starts, discovers tools, reconnects with backoff. */
   async connectMcp(attempt = 0): Promise<McpHealth> {
     if (this.stopped) return this.health
-    await this.client?.close().catch(() => undefined)
+    const previous = this.client
+    this.client = null
+    await previous?.close().catch(() => undefined)
+    if (this.retryTimer) clearTimeout(this.retryTimer)
     const launch = this.mcpLaunch()
     this.health = { state: 'connecting', tools: [], error: null, launch }
     try {
       if (!existsSync(this.mcpEntry)) throw new Error(`MCP entry not built: ${this.mcpEntry}`)
       const client = new Client({ name: 'nexus-desktop', version: '0.1.0' })
       const transport = new StdioClientTransport({ ...launch, env: { ...process.env, ...launch.env } as Record<string, string>, stderr: 'pipe' })
+      // A piped stderr MUST be drained. SDK versions differ on whether
+      // transport.stderr becomes readable before or during connect().
+      let diagnostic = ''
+      let drained: unknown = null
+      const drainStderr = () => {
+        const stream = transport.stderr
+        if (stream && stream !== drained) {
+          drained = stream
+          stream.on('data', (chunk: Buffer | string) => {
+            diagnostic = (diagnostic + String(chunk)).slice(-4096)
+          })
+        }
+      }
+      drainStderr()
       transport.onclose = () => {
         if (this.stopped || this.client !== client) return
-        this.health = { ...this.health, state: 'error', error: 'MCP server exited' }
+        this.client = null
+        this.health = { ...this.health, state: 'error',
+          error: describeNexusMcpFailure(new Error('MCP server exited'), diagnostic) }
         this.emit('knowledge:mcp', this.health)
         this.scheduleReconnect(0)
       }
-      await client.connect(transport)
-      this.client = client
-      const tools = (await client.listTools()).tools.map((t) => t.name)
-      this.health = { state: 'ready', tools, error: null, launch }
+      try {
+        const connecting = client.connect(transport, { timeout: 15_000 })
+        drainStderr()
+        await connecting
+        drainStderr()
+        const tools = (await client.listTools()).tools.map((t) => t.name)
+        this.client = client
+        this.health = { state: 'ready', tools, error: null, launch }
+      } catch (err) {
+        await client.close().catch(() => undefined)
+        throw new Error(describeNexusMcpFailure(err, diagnostic))
+      }
     } catch (err) {
+      this.client = null
       this.health = { state: 'error', tools: [], error: String(err), launch }
       this.scheduleReconnect(attempt + 1)
     }

@@ -4,7 +4,7 @@
  * video pipeline, UI generator, hub client. Exposes everything over a
  * typed contextBridge IPC surface.
  */
-import { app, BrowserWindow, ipcMain, dialog, shell, Notification } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, safeStorage, Notification } from 'electron'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
 import { randomUUID, randomBytes } from 'node:crypto'
@@ -86,6 +86,8 @@ function getRobloxOAuth(): RobloxOAuthManager {
       .get('analytics.oauthClientId') as { value: string } | undefined
     robloxOAuth = new RobloxOAuthManager({
       storageDir, clientId: saved?.value?.trim() || DEFAULT_ROBLOX_CLIENT_ID,
+      secureStorage: safeStorage,
+      openExternal: (url) => shell.openExternal(url),
     })
   }
   return robloxOAuth
