@@ -23,7 +23,8 @@ These are three different things:
 
 ## 2. User journey in Command Center
 
-- Choose **ChatGPT Free — GitHub Relay Orchestrator** and enter task title/goal.
+- In **Command Center → Choose Master Orchestrator → Who coordinates this project?** select **ChatGPT Free — GitHub Relay coordinator + chat workers**. This is NOT the `Orchestrator CLI` dropdown: the latter only chooses installed Claude Code/Codex executables. NEXUS remembers this mode between launches.
+- The ChatGPT Free panel opens at the top. Enter task title/goal in that panel; the CLI task graph belongs to a separate orchestration mode.
 - Select an existing registered NEXUS project, optionally check **Create separate task folder**; NEXUS creates `<project>/NEXUS-ChatGPT-Tasks/job-UUID`. Otherwise reuse project root. Folder creation is a local NEXUS action, not evidence the relay can reach it.
 - Select 1–20 logical workers. One additional coordinator slot is created.
 - **First activate the coordinator chat**. It writes a bounded work plan to `nexus-harness/plans/<job-id>.json` on branch `chat-terminal-queue` (exact JSON below). NEXUS displays the plan as **UNTRUSTED** and requires explicit review/approval before any worker prompts can be launched. Coordinator plans do not grant filesystem permissions.
