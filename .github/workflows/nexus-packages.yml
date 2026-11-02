@@ -1,0 +1,75 @@
+name: NEXUS Windows and Android packages
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/harness-v2-remote-control-app
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/mobile-android/**'
+      - '.github/workflows/nexus-packages.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-installer:
+    name: Windows EXE installer
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.15.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Type-check desktop and shared
+        run: |
+          pnpm --filter @nexus/shared typecheck
+          pnpm --filter @nexus/desktop typecheck
+      - name: Build Electron and Tailwind remote UI
+        run: pnpm --filter @nexus/desktop build
+      - name: Package unsigned Windows NSIS installer
+        run: pnpm --filter @nexus/desktop exec electron-builder --win nsis --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NEXUS-Windows-EXE
+          path: apps/desktop/release/NEXUS-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  android-apk:
+    name: Android APK (debug signed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK 35
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build installable debug APK
+        working-directory: apps/mobile-android
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NEXUS-Remote-Android-APK
+          path: apps/mobile-android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
