@@ -39,6 +39,33 @@ describe('Harness V2 durable checkpoints and crash recovery', () => {
     expect(() => appendCheckpointEvent([], {...intent, kind: 'receipt'})).toThrow('Receipt')
     expect(() => appendCheckpointEvent([], {...intent, occurredAt: -1})).toThrow('Invalid')
   })
+  it('rejects unknown checkpoint kinds even when persisted JSON bypasses TS types', () => {
+    const malformed = {...intent, kind: 'finished_without_receipt'} as unknown as CheckpointEvent
+    expect(() => appendCheckpointEvent([], malformed)).toThrow('Invalid')
+    expect(() => appendCheckpointEvent([], null as unknown as CheckpointEvent)).toThrow('Invalid')
+  })
+
+  it('quarantines malformed persisted leases before any redispatch', () => {
+    const malformed = [
+      {...claim, expiresAt: Number.NaN},
+      {...claim, claimedAt: -1},
+      {...claim, claimedAt: 250},
+      {...claim, workerId: ''},
+      {...claim, token: null},
+      {...claim, effectStarted: undefined},
+      {...claim, effectStarted: 'false'},
+    ]
+    for (const prior of malformed) {
+      expect(claimExecution('task-1', 'worker-2', 'lease-2', 300, 100,
+        prior as unknown as ExecutionClaim).status).toBe('reconciliation_required')
+    }
+    expect(claimExecution('task-1', 'worker-2', 'lease-2', 300, 100,
+      null as unknown as ExecutionClaim).status).toBe('reconciliation_required')
+    // A valid expired lease with no started effect remains safely reclaimable.
+    expect(claimExecution('task-1', 'worker-2', 'lease-2', 300, 100, claim).status)
+      .toBe('acquired')
+  })
+
   it('enforces an active claim and allows safe reclaim only before effect start', () => {
     expect(claimExecution('task-1', 'worker-2', 'lease-2', 150, 100, claim).status)
       .toBe('busy')
