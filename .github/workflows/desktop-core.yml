@@ -30,9 +30,18 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Build native SQLite binding for actual database tests
         run: pnpm --filter @nexus/desktop rebuild better-sqlite3
+      - name: Install FFmpeg for actual frame/render integration tests
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
       - name: Run Desktop non-Harness regression tests
-        # Harness files run separately in harness-v2.yml; exclude to avoid
-        # double-counting the exact same assertions toward coverage targets.
-        run: pnpm --filter @nexus/desktop exec vitest run --exclude 'tests/harness-*.test.ts' --exclude 'tests/harness-*.test.tsx'
+        # GUI/live/authenticated E2E has its own prerequisites and is NOT
+        # silently treated as tested here. Demo export deliberately writes to
+        # the user's Videos folder, so never launch it on a CI runner.
+        # Harness tests run in harness-v2.yml; do not double-count them.
+        run: >-
+          pnpm --filter @nexus/desktop exec vitest run
+          --exclude 'tests/harness-*.test.ts'
+          --exclude 'tests/harness-*.test.tsx'
+          --exclude 'tests/*.e2e.test.ts'
+          --exclude 'tests/export-demo.test.ts'
       - name: Desktop typecheck
         run: pnpm --filter @nexus/desktop typecheck
