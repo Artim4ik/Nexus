@@ -66,6 +66,13 @@ const api: NexusApi = {
     continue: (query, instruction) => ipcRenderer.invoke('tasks:continue', query, instruction),
   },
 
+  remote: {
+    status: () => ipcRenderer.invoke('remote:status'),
+    enable: () => ipcRenderer.invoke('remote:enable'),
+    disable: () => ipcRenderer.invoke('remote:disable'),
+    rotate: () => ipcRenderer.invoke('remote:rotate'),
+  },
+
   hub: {
     getState: () => ipcRenderer.invoke('hub:getState'),
     configure: (cfg) => ipcRenderer.invoke('hub:configure', cfg),
