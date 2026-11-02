@@ -5,6 +5,8 @@ import { ID_RE, RELAY_BRANCH, RELAY_REPO } from './protocol.js'
 
 const exec = promisify(execFile)
 const ROOTS = new Set(['project','desktop','documents','downloads','pictures','videos'])
+const INVALID_WINDOWS_SEGMENT = /[<>:"|?*\\x00-\\x1f]/
+const RESERVED_WINDOWS_DEVICE = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\\..*)?$/i
 export type RelayOperation = 'workspace.read'|'workspace.list'|'workspace.mkdir'|'workspace.write'|'workspace.patch'|'workspace.test'
 export interface WorkspaceAction {type:RelayOperation;root:string;path:string;purpose:string;content?:string;find?:string;runner?:string}
 export interface RelayReceipt {version:number;id:string;status:string;exit_code?:number;stdout?:string;stderr?:string;error?:string;approval_mode?:string}
@@ -14,8 +16,10 @@ export function buildRelayRequest(action:WorkspaceAction,id:string):Record<strin
   const parts=action.path.replaceAll('\\','/').split('/')
   if (!ID_RE.test(id)||!ROOTS.has(action.root)||!['workspace.read','workspace.list','workspace.mkdir','workspace.write','workspace.patch','workspace.test'].includes(action.type)||
     !action.path||action.path.length>350||/^[A-Za-z]:/.test(action.path)||action.path.startsWith('/')||
-    parts.some(x=>!x||x==='.'||x==='..'||['.git','.ssh','.aws','appdata','windows','system32','node_modules','terminal-queue'].includes(x.toLowerCase()))||
-    typeof action.purpose!=='string'||action.purpose.length>240||
+    parts.some(x=>!x||x==='.'||x==='..'||
+      INVALID_WINDOWS_SEGMENT.test(x)||RESERVED_WINDOWS_DEVICE.test(x)||/[. ]$/.test(x)||
+      ['.git','.ssh','.aws','appdata','windows','system32','node_modules','terminal-queue'].includes(x.toLowerCase()))||
+    typeof action.purpose!=='string'||!action.purpose.trim()||action.purpose.length>240||
     (['workspace.write','workspace.patch'].includes(action.type) && (typeof action.content!=='string'||Buffer.byteLength(action.content,'utf8')>6000))||
     (action.type==='workspace.patch'&&(!action.find||action.find.length>6000))||
     (action.type==='workspace.test'&&!['node-syntax','python-syntax','git-diff-check'].includes(action.runner||''))) throw Error('Invalid scoped Relay action')
