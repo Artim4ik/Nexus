@@ -1,111 +1,103 @@
 /**
- * User-initiated Windows launcher for ChatGPT Free DRAFT links.
+ * User-activated Windows launcher for ChatGPT Free browser tabs.
  *
- * A real GitHub Terminal Relay receipt previously confirmed that Windows
- * Start-Process opened five chatgpt.com/?q=... prompt URLs. That test did
- * NOT verify message submission, conversations IDs or autonomous agents.
- *
- * This narrowly scoped launcher may only open prompt drafts from NEXUS jobs.
- * It never clicks Send, reads cookies, scrapes ChatGPT, or claims execution.
+ * The project's approved Windows Relay opened five prompt URLs in a past run
+ * (exit_code=0); message submission and chat creation were not verified.
+ * This code likewise NEVER claims messages were sent or chats became agents.
  */
 import { spawn } from 'node:child_process'
 import type { ChatHarnessJob } from './protocol.js'
-import { buildChatRolePrompt } from './protocol.js'
+import { buildChatRolePrompt, safeChatUrl } from './protocol.js'
 
-const MAX_DRAFT_URL = 16000
-
-export type DraftBatch = 'coordinator' | 'workers'
+const MAX_LINK_LENGTH = 16000
+export type DraftBatch = 'coordinator' | 'workers' | 'all'
 export interface DraftLink { roleId: string; url: string }
 
-/** Encode *all* PowerShell-significant input, including apostrophes. */
 export function chatGptDraftUrl(prompt: string): string {
   if (!prompt.trim()) throw Error('Empty ChatGPT role prompt')
-  const encoded = encodeURIComponent(prompt).replace(/'/g, '%27')
-  const url = 'https://chatgpt.com/?q=' + encoded
-  if (url.length > MAX_DRAFT_URL) {
-    throw Error('ChatGPT role prompt exceeds safe draft URL length; use manual copy/paste')
+  // URL query text is recorded in browser history. Decline likely credentials.
+  if (/(?:api[\s_-]?key|token|secret|password)\s*[:=]\s*\S{12,}/i.test(prompt) ||
+      /[A-Za-z0-9+\/]{160,}={0,2}/.test(prompt)) {
+    throw Error('Role prompt may include an access credential. Remove secrets before opening a browser draft URL.')
   }
+  const url = 'https://chatgpt.com/?q=' + encodeURIComponent(prompt).replace(/'/g, '%27')
+  if (url.length > MAX_LINK_LENGTH)
+    throw Error('ChatGPT role prompt is too long for a browser draft link. Use manual copy/paste.')
   return url
 }
 
-/**
- * A worker may not receive an unapproved assignment. Already linked chats
- * are not replaced or treated as new identities.
- */
+/** Only open workers after their role scopes are human-approved. */
 export function draftLinksForJob(job: ChatHarnessJob, batch: DraftBatch): DraftLink[] {
-  if (batch !== 'coordinator' && batch !== 'workers') throw Error('Unsupported ChatGPT draft batch')
-  if (batch === 'workers' && !job.approvedPlan) {
-    throw Error('Approve the coordinator plan before opening worker drafts')
-  }
-  const selected = job.workers.filter(worker =>
-    (batch === 'coordinator' ? worker.role === 'orchestrator' : worker.role === 'worker') &&
-    !worker.chatUrl,
-  )
-  if (selected.length > 20) throw Error('Exceeded maximum 20 ChatGPT Free workers')
-  return selected.map(worker => ({
-    roleId: worker.id,
-    url: chatGptDraftUrl(buildChatRolePrompt(job, worker.id)),
+  if (batch !== 'coordinator' && batch !== 'workers' && batch !== 'all')
+    throw Error('Unsupported ChatGPT draft batch')
+  if (batch !== 'coordinator' && !job.approvedPlan)
+    throw Error('Approve the coordinator plan before opening worker tabs')
+  const selected = job.workers.filter(w =>
+    batch === 'all' || (batch === 'coordinator' ? w.role === 'orchestrator' : w.role === 'worker'))
+  if (selected.length > 21) throw Error('Exceeded the maximum 20 worker tabs plus coordinator')
+  return selected.map(w => ({
+    roleId: w.id,
+    url: w.chatUrl ? safeChatUrl(w.chatUrl) : chatGptDraftUrl(buildChatRolePrompt(job, w.id)),
   }))
 }
 
 /**
- * Produce one PowerShell line fed over stdin, not an interpolated shell
- * command-line argument. Every URL comes from the fixed chatgpt.com host
- * and a percent-encoded prompt, never arbitrary user commands.
+ * Static PowerShell script with strongly validated HTTPS URLs. Role prompts
+ * are URI-encoded, never interpolated as commands. The script is sent over
+ * stdin, not via an untrusted command line or GitHub terminal.run.
  */
 export function buildChatGptPowerShellScript(links: readonly DraftLink[]): string {
-  if (!links.length || links.length > 20) throw Error('Expected 1-20 ChatGPT draft URLs')
-  const urls = links.map(({ url }) => {
-    if (!/^https:\/\/chatgpt\.com\/\?q=[A-Za-z0-9_.!~*%()\-]+$/.test(url) ||
-        url.length > MAX_DRAFT_URL) {
-      throw Error('Invalid ChatGPT draft URL')
-    }
+  if (links.length < 1 || links.length > 21) throw Error('Expected 1–21 ChatGPT tabs')
+  const quotes = links.map(({url}) => {
+    const draft = /^https:\/\/chatgpt\.com\/\?q=[A-Za-z0-9_.!~*%()\-]+$/.test(url)
+    const existing = /^https:\/\/chatgpt\.com\/(?:c\/[A-Za-z0-9_-]{8,120}|g\/[A-Za-z0-9_-]{4,120}\/c\/[A-Za-z0-9_-]{8,120})$/.test(url)
+    if ((!draft && !existing) || url.length > MAX_LINK_LENGTH)
+      throw Error('Invalid or unsafe ChatGPT launch URL')
     return "'" + url + "'"
   })
-  return "$ErrorActionPreference='Stop'; $urls=@(" + urls.join(',') +
+  return "$ErrorActionPreference='Stop'; $urls=@(" + quotes.join(',') +
     "); $opened=0; foreach ($url in $urls) { Start-Process -FilePath $url -ErrorAction Stop; $opened++; Start-Sleep -Milliseconds 400 }; Write-Output ('opened:' + $opened)"
 }
 
 export async function openChatGptDraftsInPowerShell(
   links: readonly DraftLink[],
 ): Promise<{ opened: number; roles: string[]; submitted: false }> {
-  if (process.platform !== 'win32') throw Error('PowerShell ChatGPT draft launcher requires Windows')
-  if (!links.length) return { opened: 0, roles: [], submitted: false }
+  if (process.platform !== 'win32')
+    throw Error('PowerShell ChatGPT launcher is supported only on Windows')
+  if (!links.length) return {opened: 0, roles: [], submitted: false}
   const script = buildChatGptPowerShellScript(links)
-  // -Command - reads one bounded, controlled script from stdin. User task text
-  // is URL-encoded and cannot become shell arguments or PowerShell statements.
-  const stdout = await new Promise<string>((resolve, reject) => {
+  const output = await new Promise<string>((resolve, reject) => {
     const child = spawn('powershell.exe',
-      ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '-'],
-      { windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'pipe'] })
-    let out = ''
-    let stderrLength = 0
+      ['-NoLogo','-NoProfile','-NonInteractive','-Command','-'],
+      {windowsHide:true,shell:false,stdio:['pipe','pipe','pipe']})
+    let stdout = ''
+    let stderrBytes = 0
     const timer = setTimeout(() => {
       child.kill()
-      reject(Error('PowerShell ChatGPT launcher timed out'))
+      reject(Error('PowerShell tab launcher timed out'))
     }, 90000)
     child.stdout.on('data', chunk => {
-      out += String(chunk)
-      if (out.length > 2048) child.kill()
+      stdout += String(chunk)
+      if (stdout.length > 2048) child.kill()
     })
-    // Never log stderr: it can contain private prompt URLs.
+    // stderr may reveal private URLs; never forward its text to the renderer.
     child.stderr.on('data', chunk => {
-      stderrLength += String(chunk).length
-      if (stderrLength > 2048) child.kill()
+      stderrBytes += Buffer.byteLength(chunk)
+      if (stderrBytes > 2048) child.kill()
     })
     child.once('error', () => {
       clearTimeout(timer)
-      reject(Error('PowerShell could not start; confirm Windows PowerShell is installed'))
+      reject(Error('Cannot start Windows PowerShell'))
     })
     child.once('close', code => {
       clearTimeout(timer)
-      if (code !== 0) reject(Error('Windows could not open the requested ChatGPT draft links'))
-      else resolve(out)
+      if (code === 0) resolve(stdout)
+      else reject(Error('PowerShell could not open all requested ChatGPT tabs'))
     })
     child.stdin.end(script + '\n')
   })
-  const match = /^opened:(\d+)$/m.exec(stdout)
+  const match = /^opened:(\d+)$/m.exec(output)
   const opened = match ? Number(match[1]) : 0
-  if (opened !== links.length) throw Error('Windows launcher did not confirm all draft openings')
-  return { opened, roles: links.map(link => link.roleId), submitted: false }
+  if (opened !== links.length) throw Error('Could not verify all browser tab opening requests')
+  return {opened, roles:links.map(link=>link.roleId), submitted:false}
 }
