@@ -139,9 +139,14 @@ export function decideCapability(
   }
   for (const grant of candidates) {
     if (!grant.actions.includes(request.action)) continue
-    if (request.targetPath &&
-        (tool.roots.length > 0 && !scopeMatches(tool.roots, request.targetPath) ||
-         grant.roots.length > 0 && !scopeMatches(grant.roots, request.targetPath))) continue
+    // Filesystem targets require two independent path scopes; a tool with no
+    // filesystem capability must not become a path-access bypass.
+    if (request.targetPath && (tool.roots.length === 0 || grant.roots.length === 0)) continue
+    try {
+      if (request.targetPath &&
+          (!scopeMatches(tool.roots, request.targetPath) ||
+           !scopeMatches(grant.roots, request.targetPath))) continue
+    } catch { continue }
     if (tool.roots.length > 0 && grant.roots.length === 0) continue
     grantId = grant.id
     if (request.action === 'external' &&
