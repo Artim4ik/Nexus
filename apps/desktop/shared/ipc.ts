@@ -37,6 +37,8 @@ import type {
   RaqiErrorLog,
 } from '@nexus/shared'
 import type { KnowledgeApi } from './knowledge-ipc.js'
+import type { ChatHarnessJob } from '../electron/chatgpt-free/protocol.js'
+import type { WorkspaceAction, RelayReceipt } from '../electron/chatgpt-free/relay-client.js'
 
 export interface UpdateStatus {
   state: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error'
@@ -213,6 +215,20 @@ export interface NexusApi {
   /* ChatGPT browser advisory handoff (manual: never a CLI worker) */
   chatgpt: {
     openNew(): Promise<void>
+    harness: {
+      list(): Promise<ChatHarnessJob[]>
+      create(input: { title:string; goal:string; projectId:string; workerCount:number; createFolder:boolean }): Promise<ChatHarnessJob>
+      bind(jobId:string,roleId:string,url:string): Promise<ChatHarnessJob>
+      refresh(jobId:string): Promise<ChatHarnessJob>
+      verify(jobId:string,roleId:string): Promise<ChatHarnessJob>
+      finish(jobId:string): Promise<ChatHarnessJob>
+      prompt(jobId:string,roleId:string): Promise<string>
+      openChat(url:string): Promise<void>
+    }
+    relay: {
+      send(action:WorkspaceAction): Promise<{id:string}>
+      receipt(id:string): Promise<RelayReceipt|null>
+    }
   }
 
   /* agents */
