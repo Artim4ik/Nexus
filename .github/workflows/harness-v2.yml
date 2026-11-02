@@ -5,6 +5,16 @@ on:
   pull_request:
     paths:
       - 'apps/desktop/electron/orchestrator/**'
+      - 'apps/desktop/electron/chatgpt-free/**'
+      - 'apps/desktop/electron/agents/**'
+      - 'apps/desktop/electron/roblox/**'
+      - 'apps/desktop/electron/mcp/**'
+      - 'apps/desktop/electron/main/**'
+      - 'apps/desktop/electron/db/**'
+      - 'apps/desktop/shared/**'
+      - 'apps/desktop/src/components/ChatGptFreeHarness.tsx'
+      - 'apps/desktop/src/views/Integrations.tsx'
+      - 'apps/desktop/src/views/AnalyticsSetup.tsx'
       - 'apps/desktop/tests/harness-*.test.ts'
       - 'apps/desktop/tests/harness-*.test.tsx'
       - 'apps/desktop/vitest.config.ts'
