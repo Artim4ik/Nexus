@@ -84,6 +84,19 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     return cachedStudio
   }
 
+  // The MCP stdio server is a separate process from the Electron window:
+  // a Studio connection in the NEXUS UI is NOT shared through process memory.
+  // Lazily establish its own official Roblox Studio stdio bridge on tool use.
+  let studioConnecting: Promise<StudioMcpClient> | null = null
+  const connectedStudio = async (): Promise<StudioMcpClient> => {
+    const studio = getStudio()
+    if (studio.connection.state === 'connected') return studio
+    if (!studioConnecting) {
+      studioConnecting = studio.connect('stdio').then(() => studio).finally(() => { studioConnecting = null })
+    }
+    return studioConnecting
+  }
+
   const getOrch = (): Orchestrator | undefined => {
     if (opts.orchestrator) return opts.orchestrator
     const bundle = getDb()
@@ -691,8 +704,8 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     description: 'Check Roblox Studio MCP connection status, available tools, transport mode, and execution capability.',
     inputSchema: {},
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }, tool('nexus_studio_status', () => {
-    const studio = getStudio()
+  }, tool('nexus_studio_status', async () => {
+    const studio = await connectedStudio()
     return ok({
       connection: studio.connection,
       canExecuteLuau: studio.canExecuteLuau(),
@@ -705,7 +718,7 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     inputSchema: { path: z.string().describe('DataModel instance path.') },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, tool('nexus_studio_inspect', async ({ path }: { path: string }) => {
-    const studio = getStudio()
+    const studio = await connectedStudio()
     const res = await studio.getInstance(path)
     return ok({ path, result: res })
   }))
@@ -719,7 +732,7 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, tool('nexus_studio_execute_luau', async ({ code, datamodelType }: { code: string; datamodelType?: 'Edit' | 'Client' | 'Server' }) => {
-    const studio = getStudio()
+    const studio = await connectedStudio()
     if (!studio.canExecuteLuau()) {
       return fail('The connected Studio bridge does not support execute_luau.')
     }
@@ -747,7 +760,7 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, tool('nexus_studio_apply_patch', async (args: { rationale: string; confirmed?: boolean; ops: any[] }) => {
-    const studio = getStudio()
+    const studio = await connectedStudio()
     const db = getDb()
     if (!db) return fail('Local database is required for safe-edit snapshots.')
     const plan: EditPlan = {
@@ -991,7 +1004,7 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, tool('nexus_verify_studio_place', async (args: { expectedPlaceId?: number }) => {
-    const studio = getStudio()
+    const studio = await connectedStudio()
     if (!studio) return fail('Roblox Studio MCP bridge is not connected.')
     const info = await verifyTargetPlace(studio, args.expectedPlaceId)
     return ok({ placeInfo: info as unknown as Record<string, unknown> })
@@ -1006,7 +1019,7 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   }, tool('nexus_apply_genre_template', async (args: { genre: GenreType; confirmed?: boolean }) => {
-    const studio = getStudio()
+    const studio = await connectedStudio()
     if (!studio) return fail('Roblox Studio MCP bridge is not connected.')
     const db = getDb()
     if (!db) return fail('Database is not initialized.')
@@ -1034,7 +1047,7 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, tool('nexus_run_playtest', async (args: { durationSec?: number }) => {
-    const studio = getStudio()
+    const studio = await connectedStudio()
     if (!studio) return fail('Roblox Studio MCP bridge is not connected.')
     const report = await runPlaytestSession(studio, { durationSec: args.durationSec ?? 5 })
     return ok({
