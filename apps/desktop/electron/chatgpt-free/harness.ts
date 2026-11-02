@@ -42,7 +42,16 @@ export class ChatGptFreeHarness {
     const id='job-'+randomUUID()
     let workspace=root
     if(input.createFolder){
-      workspace=join(root,'NEXUS-ChatGPT-Tasks',id)
+      const taskBase=join(root,'NEXUS-ChatGPT-Tasks')
+      // Reject a pre-existing junction/symlink before mkdir writes anything.
+      if(existsSync(taskBase)){
+        const preexisting=realpathSync(taskBase)
+        const preRel=relative(root,preexisting)
+        if(preRel==='..'||preRel.startsWith('..\\\\')||preRel.startsWith('../')||isAbsolute(preRel)) {
+          throw Error('NEXUS task directory redirects outside the selected project')
+        }
+      }
+      workspace=join(taskBase,id)
       mkdirSync(workspace,{recursive:true})
       const canonical=realpathSync(workspace)
       const rel=relative(root,canonical)
