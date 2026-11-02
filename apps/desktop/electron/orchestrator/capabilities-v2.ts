@@ -79,6 +79,13 @@ export function canonicalCapabilityPath(input: string): string {
   const drive = /^[A-Za-z]:\//.test(normalized)
   const segments = normalized.split('/').filter(Boolean)
   if (segments.some(s => s === '..' || s === '.')) throw new Error('Path traversal denied')
+  // Win32 aliases can bypass lexical path scopes: alternate data streams,
+  // device names and trailing dots/spaces must not be accepted as paths.
+  if (drive && segments.slice(1).some(s =>
+    s.includes(':') || /[. ]$/.test(s) ||
+    /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.test(s))) {
+    throw new Error('Unsafe Windows path segment')
+  }
   const clean = (drive ? segments.map(s => s.toLowerCase()) : segments).join('/')
   return (drive ? '' : '/') + clean
 }
@@ -112,17 +119,20 @@ export function decideCapability(
   const make = (): CapabilityDecision => ({
     allowed: reason === 'allowed', reason,
     audit: {
-      agentId: manifest.agentId, role: manifest.role,
-      toolId: request.toolId, action: request.action, projectId: request.projectId,
+      agentId: manifest?.agentId ?? '', role: manifest?.role ?? 'operator',
+      toolId: request?.toolId ?? '', action: request?.action ?? 'read',
+      projectId: request?.projectId ?? '',
       ...(grantId ? {grantId} : {}),
       decision: reason === 'allowed' ? 'allow' : 'deny', reason,
     },
   })
+  if (!manifest || !request || !context || !Array.isArray(manifest.tools) ||
+      !Array.isArray(grants)) return make()
   if (!validId(manifest.agentId) || !validId(request.toolId) ||
       !validId(request.projectId) || !validAction(request.action) ||
       !Number.isSafeInteger(context.now) || context.now < 0) return make()
   if (request.origin !== 'gateway') { reason = 'untrusted_request'; return make() }
-  const tool = manifest.tools.find(t => t.id === request.toolId)
+  const tool = manifest.tools.find(t => t && t.id === request.toolId)
   if (!tool || !Array.isArray(tool.actions) || !Array.isArray(tool.projectIds) ||
       !Array.isArray(tool.roots)) { reason = 'unknown_tool'; return make() }
   if (!tool.actions.includes(request.action)) { reason = 'tool_action_denied'; return make() }
@@ -152,7 +162,8 @@ export function decideCapability(
     if (tool.roots.length > 0 && grant.roots.length === 0) continue
     grantId = grant.id
     if (request.action === 'external' &&
-        !context.approvedExternalGrantIds?.includes(grant.id)) {
+        !(Array.isArray(context.approvedExternalGrantIds) &&
+          context.approvedExternalGrantIds.includes(grant.id))) {
       reason = 'approval_required'; continue
     }
     reason = 'allowed'
@@ -177,12 +188,13 @@ export function intersectSubagentGrants(
     throw new Error('Invalid child or timestamp')
   }
   const result: CapabilityGrant[] = []
-  for (const wanted of requested) {
+  if (!Array.isArray(parent) || !Array.isArray(requested)) return result
+  for (const wanted of requested as readonly Omit<CapabilityGrant, 'agentId'>[]) {
     if (!wanted || !validId(wanted.id) || !validId(wanted.toolId) || !validId(wanted.projectId) ||
         !Array.isArray(wanted.actions) || !Array.isArray(wanted.roots) ||
         (wanted.expiresAt !== undefined &&
           (!Number.isSafeInteger(wanted.expiresAt) || wanted.expiresAt <= now))) continue
-    for (const existing of parent) {
+    for (const existing of parent as readonly CapabilityGrant[]) {
       if (!existing || existing.toolId !== wanted.toolId || existing.projectId !== wanted.projectId ||
           !Array.isArray(existing.actions) || !Array.isArray(existing.roots) ||
           (existing.expiresAt !== undefined &&
