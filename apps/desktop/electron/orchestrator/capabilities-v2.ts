@@ -189,12 +189,12 @@ export function intersectSubagentGrants(
   }
   const result: CapabilityGrant[] = []
   if (!Array.isArray(parent) || !Array.isArray(requested)) return result
-  for (const wanted of requested) {
+  for (const wanted of requested as readonly Omit<CapabilityGrant, 'agentId'>[]) {
     if (!wanted || !validId(wanted.id) || !validId(wanted.toolId) || !validId(wanted.projectId) ||
         !Array.isArray(wanted.actions) || !Array.isArray(wanted.roots) ||
         (wanted.expiresAt !== undefined &&
           (!Number.isSafeInteger(wanted.expiresAt) || wanted.expiresAt <= now))) continue
-    for (const existing of parent) {
+    for (const existing of parent as readonly CapabilityGrant[]) {
       if (!existing || existing.toolId !== wanted.toolId || existing.projectId !== wanted.projectId ||
           !Array.isArray(existing.actions) || !Array.isArray(existing.roots) ||
           (existing.expiresAt !== undefined &&
