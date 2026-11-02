@@ -40,7 +40,7 @@ async function connect() {
   const port = await f.server.start(0)
   return {...f, url: `http://127.0.0.1:${port}`}
 }
-function headers(extra: Record<string, string> = {}): HeadersInit {
+function headers(extra: Record<string, string> = {}): Record<string, string> {
   return {authorization: `Bearer ${token}`, ...extra}
 }
 function post(url: string, body: unknown, extra: Record<string, string> = {}) {
@@ -65,7 +65,7 @@ describe('remote NEXUS control plane', () => {
     const wrong = await fetch(f.url + '/api/tasks', {headers: {authorization:'Bearer wrong'}})
     expect(wrong.status).toBe(401)
     const ok = await fetch(f.url + '/api/tasks', {headers: headers()})
-    const body = await ok.json()
+    const body = await ok.json() as {tasks: unknown[]}
     expect(ok.status).toBe(200)
     expect(body.tasks).toHaveLength(1)
     expect(JSON.stringify(body)).not.toContain('secret')
@@ -98,7 +98,8 @@ describe('remote NEXUS control plane', () => {
     const r = await post(f.url + '/api/plan', {request:'Please build a site', projectId:'p1'})
     expect(r.status).toBe(200)
     expect(f.invoked).toEqual([['plan', 'p1']])
-    expect((await r.json()).tasks[0]).not.toHaveProperty('cwd')
+    const planned = await r.json() as {tasks: unknown[]}
+    expect(planned.tasks[0]).not.toHaveProperty('cwd')
   })
   it('exposes projects and queue status without leaking provider config', async () => {
     const f = await connect()
