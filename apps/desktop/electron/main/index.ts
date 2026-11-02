@@ -89,6 +89,19 @@ function getRobloxOAuth(): RobloxOAuthManager {
       secureStorage: safeStorage,
       openExternal: (url) => shell.openExternal(url),
     })
+    // One-time migration of earlier NEXUS versions that stored API keys in
+    // generic SQLite settings. Only remove plaintext after encrypted recovery.
+    const legacy = dbBundle.raw.prepare('SELECT value FROM settings WHERE key = ?')
+      .get('analytics.openCloudKey') as { value: string } | undefined
+    if (legacy?.value && safeStorage.isEncryptionAvailable()) {
+      try {
+        if (!robloxOAuth.getManualApiKey()) robloxOAuth.setManualApiKey(legacy.value)
+        dbBundle.raw.prepare('DELETE FROM settings WHERE key = ?').run('analytics.openCloudKey')
+      } catch {
+        // Preserve recoverability; never log the secret or ciphertext.
+        console.warn('[roblox] legacy key migration deferred')
+      }
+    }
   }
   return robloxOAuth
 }
