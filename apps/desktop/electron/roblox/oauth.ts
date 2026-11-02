@@ -182,11 +182,12 @@ export class RobloxOAuthManager {
     const state = randomBytes(16).toString('hex')
     const redirectUri = `http://127.0.0.1:${this.redirectPort}/oauth/roblox/callback`
 
+    // A failed bind (for example EADDRINUSE) must not leave a pending
+    // authorization promise behind. The browser is only opened after listen.
+    await this.startLoopbackServer(redirectUri)
     const promise = new Promise<RobloxOAuthTokens>((resolve, reject) => {
       this.pendingAuth = { verifier, state, resolve, reject }
     })
-
-    await this.startLoopbackServer(redirectUri)
     // Roblox displays invalid-app errors in the browser without redirecting back.
     // Without a deadline the NEXUS login button would stay spinning indefinitely.
     this.authTimeout = setTimeout(() => {
