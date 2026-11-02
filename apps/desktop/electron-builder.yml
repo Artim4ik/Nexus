@@ -47,8 +47,8 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   # macOS Notarization: uses APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, and APPLE_TEAM_ID from environment
-  notarize:
-    teamId: ${APPLE_TEAM_ID}
+  # electron-builder v26 requires boolean here; credentials come from environment.
+  notarize: true
 
 linux:
   icon: build/icons
