@@ -109,14 +109,14 @@ export function CommandCenterView() {
   return (
     <div className="split-view">
       <div className="flex flex-col gap-4">
-        <Panel title="Plan with orchestrator">
+        <Panel title="NEXUS Harness — Master Orchestrator">
           <div className="flex flex-col gap-3">
-            <Field label="Request (decomposed into a task DAG by the orchestrator agent)">
+            <Field label="Your goal (orchestrator builds a dependency graph and delegates independent work)">
               <textarea
                 rows={3}
                 value={planRequest}
                 onChange={(e) => setPlanRequest(e.target.value)}
-                placeholder='e.g. "fix the drop at tutorial step 4"'
+                placeholder='e.g. "Build and test a Windows app with specialized research, coding and QA agents"'
               />
             </Field>
             <label className="flex items-center gap-2 text-[13px] text-dim">
