@@ -11,7 +11,8 @@ describe('NEXUS ChatGPT Free durable session registry',()=>{
    try {
      const file=join(root,'chat-free-jobs.json')
      const responses=new Map<string,unknown>()
-     const relay={plan:async (_job:string)=>null,report:async (_job:string,role:string)=>responses.get(role)??null} as unknown as GitHubRelayClient
+     let coordinatorPlan:unknown=null
+     const relay={plan:async (_job:string)=>coordinatorPlan,report:async (_job:string,role:string)=>responses.get(role)??null} as unknown as GitHubRelayClient
      const store=new ChatGptFreeHarness(file,relay)
      let job=store.create({title:'Fix game',goal:'Verify actual results',projectRoot:root,createFolder:true,workerCount:2})
      expect(existsSync(job.workspacePath)).toBe(true)
@@ -20,7 +21,16 @@ describe('NEXUS ChatGPT Free durable session registry',()=>{
      const reopened=new ChatGptFreeHarness(file,relay)
      expect(reopened.list().map(j=>j.id)).toEqual([job.id])
      for(const w of job.workers)job=reopened.bind(job.id,w.id,'https://chatgpt.com/c/'+w.id.padEnd(12,'a'))
-     expect(job.status).toBe('waiting_for_workers')
+     expect(job.status).toBe('waiting_for_plan')
+     coordinatorPlan={version:1,job_id:job.id,assignments:[
+       {worker_id:'worker-01',title:'Implement',instructions:'Modify module A',acceptance:['Test A passes']},
+       {worker_id:'worker-02',title:'QA',instructions:'Test module A',acceptance:['CI passes']},
+     ]}
+     job=await reopened.refresh(job.id)
+     expect(job.pendingPlan?.assignments).toHaveLength(2)
+     expect(job.workers[1]?.assignment).toBeUndefined()
+     job=reopened.approvePlan(job.id)
+     expect(job.approvedPlan).toBeDefined()
      responses.set('worker-01',{version:1,job_id:job.id,worker_id:'worker-01',status:'completed',summary:'Report one',
        evidence:['https://github.com/Artim4ik/Nexus/pull/1']})
      job=await reopened.refresh(job.id)
