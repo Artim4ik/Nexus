@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Panel, Badge, Button, Select, Input, Field, Empty, Spinner } from '../components/ui'
 import type { AgentDiscoverInfo, SubagentRole, TaskRecord } from '@nexus/shared'
 import { HarnessObservability, type HarnessWorkerStatus } from '../components/HarnessObservability'
-import { buildChatGptAdvisoryBrief } from '../lib/chatgpt-handoff'
+import { ChatGptFreeHarnessPanel } from '../components/ChatGptFreeHarness'
 
 const AGENT_ROLES: SubagentRole[] = ['orchestrator', 'research', 'implementation', 'qa']
 
@@ -46,9 +46,6 @@ export function CommandCenterView() {
   const [planNote, setPlanNote] = useState<string | null>(null)
   const [continueQuery, setContinueQuery] = useState('')
   const [continueBusy, setContinueBusy] = useState(false)
-  const [chatGptDraft, setChatGptDraft] = useState('')
-  const [chatGptNote, setChatGptNote] = useState('')
-  const [chatGptBusy, setChatGptBusy] = useState(false)
 
   const reload = () => {
     void window.nexus.agents.discover().then(setAgents)
@@ -149,22 +146,6 @@ export function CommandCenterView() {
     reload()
   }
 
-  const openManualChatGpt = async () => {
-    if (!chatGptDraft.trim()) return
-    setChatGptBusy(true)
-    setChatGptNote('')
-    try {
-      // Copy only the text the user explicitly reviewed and edited. The user
-      // must paste/send themselves; no ChatGPT cookies or tokens are accessed.
-      await navigator.clipboard.writeText(chatGptDraft)
-      await window.nexus.chatgpt.openNew()
-      setChatGptNote('Draft copied. Paste it into ChatGPT and send manually; this is not an executing NEXUS worker.')
-    } catch (err) {
-      setChatGptNote(`Could not open ChatGPT or copy the text: ${err instanceof Error ? err.message : String(err)}`)
-    } finally {
-      setChatGptBusy(false)
-    }
-  }
 
   return (
     <>
@@ -239,23 +220,7 @@ export function CommandCenterView() {
           </div>
         </Panel>
 
-        <Panel title="ChatGPT advisory handoff (manual)">
-          <div className="flex flex-col gap-3">
-            <p className="text-[12px] text-dim">
-              Prepare a brief from a NEXUS task, review it, then open a new ChatGPT browser tab.
-              ChatGPT does not receive the brief until you paste/send it. Browser chats are
-              not CLI subagents, do not have repository access, and are never counted as running workers.
-            </p>
-            <Field label="Review the text before sharing with ChatGPT">
-              <textarea rows={5} value={chatGptDraft} onChange={event => setChatGptDraft(event.target.value)}
-                placeholder="Choose Prepare ChatGPT brief on a task, or write your own instructions." />
-            </Field>
-            <Button disabled={!chatGptDraft.trim() || chatGptBusy} onClick={() => void openManualChatGpt()}>
-              {chatGptBusy ? <Spinner /> : 'Copy brief and open ChatGPT'}
-            </Button>
-            {chatGptNote && <p role="status" className="text-[12px] text-dim">{chatGptNote}</p>}
-          </div>
-        </Panel>
+        <ChatGptFreeHarnessPanel projects={projects} />
 
         <Panel title="Connected agents">
           <div className="flex flex-col gap-3 mb-3">
@@ -355,13 +320,6 @@ export function CommandCenterView() {
                       </Badge>
                     )}
                     <StatusBadge status={t.status} />
-                    <Button variant="ghost" title="Prepare a manual ChatGPT advisory conversation (not a worker)"
-                      onClick={() => {
-                        setChatGptDraft(buildChatGptAdvisoryBrief(t))
-                        setChatGptNote('Review the generated brief in the left panel before sharing.')
-                      }}>
-                      ChatGPT brief
-                    </Button>
                     {mergeIds.has(t.id) && (
                       <Button variant="ok" onClick={() => void merge(t.id)}>Merge</Button>
                     )}
