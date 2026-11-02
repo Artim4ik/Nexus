@@ -39,6 +39,9 @@ import { RobloxOpenCloudClient } from '../roblox/open-cloud.js'
 import { AnomalyDetector } from '../roblox/anomaly-detector.js'
 import { startHostHub, stopHostHub, getHostHubStatus, checkHubConnectivity } from './host-hub.js'
 import { initAutoUpdater } from './updater.js'
+import { ChatGptFreeHarness } from '../chatgpt-free/harness.js'
+import { GitHubRelayClient, type WorkspaceAction } from '../chatgpt-free/relay-client.js'
+import { buildChatRolePrompt, safeChatUrl } from '../chatgpt-free/protocol.js'
 import type { NexusApi, FlokzyStatus } from '../../shared/ipc.js'
 import type { AgentEvent, EditPlan, EditOp, UiElementTree, VideoProject, CodeGraph, TaskRecord, SubagentRole, MetricQueryRequest } from '@nexus/shared'
 import { analyzeProject } from '@nexus/luau-analyzer'
@@ -54,6 +57,14 @@ let hubClient = new HubClient()
 let flokzyClient = new FlokzyClient()
 let sync: SyncService | null = null
 let mainWindow: BrowserWindow | null = null
+let chatGptFreeHarness: ChatGptFreeHarness | null = null
+const chatRelay = new GitHubRelayClient()
+function chatHarness(): ChatGptFreeHarness {
+  if (!chatGptFreeHarness) {
+    chatGptFreeHarness = new ChatGptFreeHarness(join(app.getPath('userData'), 'chatgpt-free-jobs.json'), chatRelay)
+  }
+  return chatGptFreeHarness
+}
 let remoteControl: RemoteControlServer | null = null
 const REMOTE_PORT = 47931
 
@@ -315,6 +326,34 @@ function registerIpc(): void {
   // The URL is constant; callers cannot supply arbitrary schemes or locations.
   // This opens a browser; it does NOT create a ChatGPT conversation or CLI worker.
   ipcMain.handle('chatgpt:openNew', () => shell.openExternal('https://chatgpt.com/'))
+
+  /* ----- Native ChatGPT Free coordination + private GitHub Windows Relay -----
+   * Consumer ChatGPT chats are user-activated, not headless agent processes.
+   * No browser cookies, saved passwords, paid API keys, or automatic prompt sending.
+   */
+  ipcMain.handle('chatgpt:harness:list', () => chatHarness().list())
+  ipcMain.handle('chatgpt:harness:create', async (_e, input: {
+    title:string; goal:string; projectId:string; workerCount:number; createFolder:boolean
+  }) => {
+    const [project] = await dbBundle.db.select().from(schema.projects).where(eq(schema.projects.id, input.projectId))
+    if (!project) throw new Error('Select a registered NEXUS project first')
+    return chatHarness().create({
+      title:input.title,goal:input.goal,workerCount:input.workerCount,
+      projectRoot:project.rootPath,createFolder:input.createFolder,
+    })
+  })
+  ipcMain.handle('chatgpt:harness:bind', (_e, jobId:string, roleId:string, url:string) =>
+    chatHarness().bind(jobId,roleId,url))
+  ipcMain.handle('chatgpt:harness:refresh', (_e, jobId:string) => chatHarness().refresh(jobId))
+  ipcMain.handle('chatgpt:harness:verify', (_e, jobId:string, roleId:string) =>
+    chatHarness().verify(jobId,roleId))
+  ipcMain.handle('chatgpt:harness:finish', (_e, jobId:string) => chatHarness().finish(jobId))
+  ipcMain.handle('chatgpt:harness:prompt', (_e, jobId:string, roleId:string) =>
+    buildChatRolePrompt(chatHarness().get(jobId),roleId))
+  ipcMain.handle('chatgpt:harness:openChat', (_e, url:string) =>
+    shell.openExternal(safeChatUrl(url)))
+  ipcMain.handle('chatgpt:relay:send', (_e, request:WorkspaceAction) => chatRelay.enqueue(request))
+  ipcMain.handle('chatgpt:relay:receipt', (_e, id:string) => chatRelay.receipt(id))
 
   /* ----- agents ----- */
   ipcMain.handle('agents:discover', () => registry.discover())
