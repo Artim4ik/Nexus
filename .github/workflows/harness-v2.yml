@@ -28,6 +28,9 @@ on:
       - 'packages/shared/tests/harness-v2.test.ts'
       - 'docs/HARNESS_V2_*'
       - '.github/workflows/harness-v2.yml'
+      - '.github/workflows/desktop-core.yml'
+      - '.github/workflows/nexus-packages.yml'
+      - 'scripts/ci-actions.test.mjs'
 
 permissions:
   contents: read
@@ -46,6 +49,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - name: Verify supported GitHub Actions runtime majors
+        run: node --test scripts/ci-actions.test.mjs
       - name: Install dependencies without running local install hooks
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Build native SQLite binding for real database tests
