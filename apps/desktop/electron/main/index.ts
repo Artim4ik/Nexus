@@ -42,6 +42,7 @@ import { initAutoUpdater } from './updater.js'
 import { ChatGptFreeHarness } from '../chatgpt-free/harness.js'
 import { GitHubRelayClient, type WorkspaceAction } from '../chatgpt-free/relay-client.js'
 import { buildChatRolePrompt, safeChatUrl } from '../chatgpt-free/protocol.js'
+import { draftLinksForJob, openChatGptDraftsInPowerShell, type DraftBatch } from '../chatgpt-free/browser-launcher.js'
 import type { NexusApi, FlokzyStatus } from '../../shared/ipc.js'
 import type { AgentEvent, EditPlan, EditOp, UiElementTree, VideoProject, CodeGraph, TaskRecord, SubagentRole, MetricQueryRequest } from '@nexus/shared'
 import { analyzeProject } from '@nexus/luau-analyzer'
@@ -357,6 +358,11 @@ function registerIpc(): void {
     shell.openExternal(safeChatUrl(url)))
   // Official codex:// Desktop handler (when installed) may PREFILL a new draft.
   // It neither sends the message nor returns a consumer conversation id.
+  ipcMain.handle('chatgpt:harness:openDraftBatch', async (_e, jobId:string, batch:DraftBatch) => {
+    const job = chatHarness().get(jobId)
+    const links = draftLinksForJob(job, batch)
+    return openChatGptDraftsInPowerShell(links)
+  })
   ipcMain.handle('chatgpt:harness:openDesktopDraft', async (_e, jobId:string, roleId:string) => {
     const job=chatHarness().get(jobId)
     if(roleId!=='orchestrator'&&!job.approvedPlan) throw Error('Approve the coordinator plan first')

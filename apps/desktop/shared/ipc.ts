@@ -226,6 +226,9 @@ export interface NexusApi {
       prompt(jobId:string,roleId:string): Promise<string>
       openChat(url:string): Promise<void>
       openDesktopDraft(jobId:string,roleId:string): Promise<void>
+      /** Opens ChatGPT prompt draft URLs using a fixed Windows PowerShell launcher.
+       * Does not submit messages, link conversations or run agents. */
+      openDraftBatch(jobId:string,batch:'coordinator'|'workers'|'all'): Promise<{opened:number; roles:string[]; submitted:false}>
     }
     relay: {
       send(action:WorkspaceAction): Promise<{id:string}>

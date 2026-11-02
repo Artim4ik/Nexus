@@ -13,6 +13,7 @@ export function ChatGptFreeHarnessPanel({projects}:{projects:Project[]}) {
   const [projectId,setProjectId] = useState('')
   const [workerCount,setWorkerCount] = useState(3)
   const [createFolder,setCreateFolder] = useState(true)
+  const [autoOpenDrafts,setAutoOpenDrafts] = useState(false)
   const [links,setLinks] = useState<Record<string,string>>({})
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
@@ -30,6 +31,11 @@ export function ChatGptFreeHarnessPanel({projects}:{projects:Project[]}) {
     if(!selectedId && updated.length)setSelectedId(updated[0]!.id)
   }
   useEffect(()=>{void reload().catch(e=>setError(msg(e)))},[])
+  useEffect(()=>{
+    void window.nexus.settings.get('harness.chatgpt.autoOpenDrafts')
+      .then(value=>setAutoOpenDrafts(value==='true'))
+      .catch(e=>setNote('Auto-open preference: '+msg(e)))
+  },[])
   useEffect(()=>{
     if(!selectedId || job?.status==='complete')return
     // Poll only while this panel is mounted. A missing or blocked report never
@@ -79,7 +85,13 @@ export function ChatGptFreeHarnessPanel({projects}:{projects:Project[]}) {
   })
   const create=()=>void action(async()=>{
     const j=await window.nexus.chatgpt.harness.create({title,goal,projectId,workerCount,createFolder})
-    replace(j);setNote('Job saved. ChatGPT chats require a real user turn; link each conversation below.')
+    replace(j)
+    if(autoOpenDrafts){
+      try{
+        const r=await window.nexus.chatgpt.harness.openDraftBatch(j.id,'coordinator')
+        setNote(`Job saved; PowerShell requested ${r.opened} coordinator tab. Send the draft yourself. Actual ChatGPT conversation is not yet linked.`)
+      }catch(e){setNote('Job saved; coordinator auto-open failed: '+msg(e))}
+    }else setNote('Job saved. ChatGPT chats require a real user turn; link each conversation below.')
   })
   const copyRole=(id:string)=>void action(async()=>{
     if(!job)return
@@ -88,6 +100,11 @@ export function ChatGptFreeHarnessPanel({projects}:{projects:Project[]}) {
     await navigator.clipboard.writeText(prompt)
     await window.nexus.chatgpt.openNew()
     setNote('Role prompt copied; paste and send it in the ChatGPT chat, then attach its /c/... URL. Opening a tab is not a running worker.')
+  })
+  const openBatch=(batch:'coordinator'|'workers'|'all')=>void action(async()=>{
+    if(!job)return
+    const res=await window.nexus.chatgpt.harness.openDraftBatch(job.id,batch)
+    setNote(`PowerShell requested ${res.opened} ChatGPT tabs. Drafts may be prefilled but no message submission, conversation ID, or worker execution was verified. Review drafts, press Send yourself, then attach each real conversation URL.`)
   })
   const bind=(id:string)=>void action(async()=>{
     if(!job)return
@@ -130,6 +147,15 @@ export function ChatGptFreeHarnessPanel({projects}:{projects:Project[]}) {
         <input type="checkbox" checked={createFolder} onChange={e=>setCreateFolder(e.target.checked)} />
         Create separate NEXUS-ChatGPT-Tasks/job-ID subfolder (or reuse project root)
       </label>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={autoOpenDrafts} onChange={event=>{
+          const enabled=event.target.checked
+          setAutoOpenDrafts(enabled)
+          void window.nexus.settings.set('harness.chatgpt.autoOpenDrafts',String(enabled))
+            .catch(e=>setError('Auto-open preference: '+msg(e)))
+        }} />
+        Automatically open coordinator draft when the job is created and all approved worker tabs after plan approval (PowerShell only; no message sending)
+      </label>
       <Field label="Number of ChatGPT Free worker chats (1–20)">
         <Input type="number" min={1} max={20} value={workerCount}
           onChange={e=>setWorkerCount(Math.max(1,Math.min(20,Number(e.target.value)||1)))} />
@@ -153,6 +179,12 @@ export function ChatGptFreeHarnessPanel({projects}:{projects:Project[]}) {
           <p className="text-dim">Create a separate executable task plan from this saved goal. Only installed, signed-in Claude Code/Codex CLI workers can execute; normal ChatGPT Free chats are not started or messaged automatically.</p>
           <Button disabled={busy} onClick={()=>runWithCli(job)}>Plan & run this goal with CLI agents</Button>
         </div>
+        <div className="rounded-lg border border-line p-3 flex flex-col gap-2">
+          <strong>Open ChatGPT tabs through local Windows PowerShell</strong>
+          <p className="text-dim">NEXUS opens existing linked chats or prefilled role drafts. The prompt may appear in browser history. Do not include credentials. Opening tabs does not send prompts or start autonomous ChatGPT Free agents.</p>
+          <Button disabled={busy} onClick={()=>openBatch('coordinator')}>Open coordinator draft in PowerShell</Button>
+          <Button disabled={busy||!job.approvedPlan} onClick={()=>openBatch('all')}>Open coordinator + all approved workers in PowerShell</Button>
+        </div>
         <Button disabled={busy} onClick={refresh}>Refresh actual GitHub worker reports</Button>
         {!job.approvedPlan&&<p className="text-dim">
           First open the coordinator chat and send its prompt. The coordinator writes
@@ -168,7 +200,12 @@ export function ChatGptFreeHarnessPanel({projects}:{projects:Project[]}) {
           </div>)}
           <Button disabled={busy} onClick={()=>void action(async()=>{
             replace(await window.nexus.chatgpt.harness.approvePlan(job.id))
-            setNote('Worker assignments accepted. Now send scoped prompts into worker chats manually.')
+            if(autoOpenDrafts){
+              try{
+                const r=await window.nexus.chatgpt.harness.openDraftBatch(job.id,'all')
+                setNote(`Worker plan approved; PowerShell requested ${r.opened} ChatGPT tabs. No prompt submission was verified; review and send each draft.`)
+              }catch(e){setNote('Plan approved; tab auto-open failed: '+msg(e))}
+            }else setNote('Worker assignments accepted. Now send scoped prompts into worker chats manually.')
           })}>Approve coordinator plan and worker scopes</Button>
         </div>}
         {job.approvedPlan&&!job.pendingPlan&&<Badge tone="ok">Coordinator plan reviewed and approved</Badge>}
