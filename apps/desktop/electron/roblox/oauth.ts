@@ -282,9 +282,18 @@ export class RobloxOAuthManager {
             }
             // Only mark browser login successful after token exchange, user
             // verification and local persistence have all completed.
+            // The callback is not authenticated until its encrypted state is
+            // durably stored. Roll back the in-memory session on vault failure.
+            const previousTokens = this.tokens
+            const previousUserInfo = this.userInfo
             this.tokens = tokens
             this.userInfo = user
-            this.saveTokens()
+            try { this.saveTokens() }
+            catch (error) {
+              this.tokens = previousTokens
+              this.userInfo = previousUserInfo
+              throw error
+            }
             res.writeHead(200, callbackHeaders)
             res.end(robloxOAuthResultHtml(true))
             pending.resolve(tokens)
@@ -412,7 +421,13 @@ export class RobloxOAuthManager {
       if (this.tokens === session &&
           (res.status === 401 || (res.status === 400 && oauthError === 'invalid_grant'))) {
         this.tokens = null
-        this.saveTokens()
+        try { this.saveTokens() }
+        catch (error) {
+          // A failed encrypted write must not make the in-memory session
+          // disagree with the still-persisted credentials.
+          this.tokens = session
+          throw error
+        }
       }
       throw new Error(`Failed to refresh Roblox tokens (${res.status}): ${errText}`)
     }
@@ -430,15 +445,22 @@ export class RobloxOAuthManager {
     if (this.tokens !== session) {
       throw new Error('Roblox OAuth session changed while refreshing')
     }
-    this.tokens = {
+    const nextTokens: RobloxOAuthTokens = {
       accessToken: data.access_token,
       refreshToken: data.refresh_token ?? session.refreshToken,
       expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000 - 60_000,
       tokenType: data.token_type ?? 'Bearer',
       scope: data.scope ?? session.scope,
     }
-    this.saveTokens()
-    return this.tokens
+    this.tokens = nextTokens
+    try { this.saveTokens() }
+    catch (error) {
+      // Rotated credentials cannot be treated as committed if OS-backed
+      // persistence failed; preserve the previous local session for recovery.
+      this.tokens = session
+      throw error
+    }
+    return nextTokens
   }
 
   /** Returns a valid access token, auto-refreshing if expired. */
