@@ -7,9 +7,7 @@
  * Scopes:
  * - openid profile
  * - universe.analytics:read
- * - universe.analytics:write
- * - universe.analytics.alert:read
- * - universe.analytics.alert:write
+ * Read-only account identity and universe analytics scopes
  */
 import { createServer, type Server } from 'node:http'
 import { createHash, randomBytes } from 'node:crypto'
@@ -26,12 +24,22 @@ export const ROBLOX_SCOPES = [
   'openid',
   'profile',
   'universe.analytics:read',
-  'universe.analytics:write',
-  'universe.analytics.alert:read',
-  'universe.analytics.alert:write',
 ].join(' ')
 
 export const DEFAULT_ROBLOX_CLIENT_ID = process.env.NEXUS_ROBLOX_CLIENT_ID || '1426425950119854746'
+
+/** A static OAuth callback page: never insert untrusted query or token data. */
+export function robloxOAuthResultHtml(success: boolean): string {
+  const title = success ? 'Roblox authorization complete' : 'Roblox authorization failed'
+  const message = success
+    ? 'NEXUS received and verified your account connection. You can return to NEXUS.'
+    : 'NEXUS could not verify your account. Return to NEXUS to inspect the error and retry.'
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>${title}</title></head><body style="font-family:system-ui,sans-serif;background:#0b0f19;color:#f1f5f9;display:grid;place-items:center;min-height:90vh">
+<main style="max-width:480px;padding:24px;background:#111827;border-radius:12px">
+<h2>${title}</h2><p>${message}</p></main></body></html>`
+}
+
 
 export interface RobloxOAuthConfig {
   clientId?: string
@@ -150,11 +158,8 @@ export class RobloxOAuthManager {
     await shell.openExternal(authUrl)
 
     const tokens = await promise
-    const user = await this.fetchUserInfo(tokens.accessToken)
-    this.tokens = tokens
-    this.userInfo = user
-    this.saveTokens()
-
+    const user = this.userInfo
+    if (!user) throw new Error('Roblox authorization completed without verified user info')
     return { tokens, user }
   }
 
@@ -173,40 +178,38 @@ export class RobloxOAuthManager {
           const state = reqUrl.searchParams.get('state')
           const error = reqUrl.searchParams.get('error')
 
-          if (error) {
-            res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' })
-            res.end(`<html><body><h2>Roblox authorization failed</h2><p>${error}</p></body></html>`)
-            this.pendingAuth?.reject(new Error(`Roblox authorization failed: ${error}`))
+          const callbackHeaders = {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'",
+          }
+          const pending = this.pendingAuth
+          if (!pending || error || !code || state !== pending.state) {
+            res.writeHead(400, callbackHeaders)
+            res.end(robloxOAuthResultHtml(false))
+            pending?.reject(new Error(error
+              ? `Roblox authorization denied: ${error.slice(0, 80)}`
+              : 'Invalid OAuth state or missing code'))
             this.cleanupServer()
             return
           }
-
-          if (!code || state !== this.pendingAuth?.state) {
-            res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' })
-            res.end('<html><body><h2>Invalid state or missing code</h2></body></html>')
-            this.pendingAuth?.reject(new Error('Invalid OAuth state or missing code'))
-            this.cleanupServer()
-            return
-          }
-
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-          res.end(`
-            <html>
-              <head><title>NEXUS - Roblox Authorization Successful</title></head>
-              <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #0b0f19; color: #f1f5f9; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0;">
-                <div style="background: #111827; border: 1px solid #1f2937; border-radius: 12px; padding: 32px; text-align: center; max-width: 400px; box-shadow: 0 10px 25px rgba(0,0,0,0.5);">
-                  <h2 style="color: #6366f1; margin-top: 0;">Connected to Roblox</h2>
-                  <p style="color: #94a3b8; font-size: 14px;">Authorization complete. You can close this window and return to NEXUS.</p>
-                </div>
-              </body>
-            </html>
-          `)
 
           try {
-            const tokens = await this.exchangeCodeForTokens(code, redirectUri, this.pendingAuth.verifier)
-            this.pendingAuth.resolve(tokens)
+            const tokens = await this.exchangeCodeForTokens(code, redirectUri, pending.verifier)
+            const user = await this.fetchUserInfo(tokens.accessToken)
+            // Only mark browser login successful after token exchange, user
+            // verification and local persistence have all completed.
+            this.tokens = tokens
+            this.userInfo = user
+            this.saveTokens()
+            res.writeHead(200, callbackHeaders)
+            res.end(robloxOAuthResultHtml(true))
+            pending.resolve(tokens)
           } catch (err: unknown) {
-            this.pendingAuth.reject(err instanceof Error ? err : new Error(String(err)))
+            res.writeHead(502, callbackHeaders)
+            res.end(robloxOAuthResultHtml(false))
+            pending.reject(err instanceof Error ? err : new Error(String(err)))
           } finally {
             this.cleanupServer()
           }
