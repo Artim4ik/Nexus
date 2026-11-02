@@ -262,6 +262,14 @@ export class RobloxOAuthManager {
           try {
             const tokens = await this.exchangeCodeForTokens(code, redirectUri, pending.verifier)
             const user = await this.fetchUserInfo(tokens.accessToken)
+            // Logout, timeout or a replacement login can invalidate this
+            // callback while network requests are in flight. A stale callback
+            // must never resurrect credentials or complete a newer login.
+            if (this.pendingAuth !== pending) {
+              res.writeHead(409, callbackHeaders)
+              res.end(robloxOAuthResultHtml(false))
+              return
+            }
             // Only mark browser login successful after token exchange, user
             // verification and local persistence have all completed.
             this.tokens = tokens
@@ -275,7 +283,8 @@ export class RobloxOAuthManager {
             res.end(robloxOAuthResultHtml(false))
             pending.reject(err instanceof Error ? err : new Error(String(err)))
           } finally {
-            this.cleanupServer()
+            // A newer login may already own the manager's listener and timer.
+            if (this.pendingAuth === pending) this.cleanupServer()
           }
         } catch (err: unknown) {
           res.writeHead(500)
@@ -360,14 +369,15 @@ export class RobloxOAuthManager {
 
   /** Refreshes an expired token using refresh_token. */
   public async refreshTokens(): Promise<RobloxOAuthTokens> {
-    if (!this.tokens?.refreshToken) {
+    const session = this.tokens
+    if (!session?.refreshToken) {
       throw new Error('No refresh token available to refresh session')
     }
 
     const body = new URLSearchParams({
       client_id: this.clientId,
       grant_type: 'refresh_token',
-      refresh_token: this.tokens.refreshToken,
+      refresh_token: session.refreshToken,
     })
     if (this.clientSecret) {
       body.append('client_secret', this.clientSecret)
@@ -389,7 +399,8 @@ export class RobloxOAuthManager {
       try {
         oauthError = (JSON.parse(errText) as { error?: unknown }).error
       } catch { /* Non-JSON errors are not proof of token revocation. */ }
-      if (res.status === 401 || (res.status === 400 && oauthError === 'invalid_grant')) {
+      if (this.tokens === session &&
+          (res.status === 401 || (res.status === 400 && oauthError === 'invalid_grant'))) {
         this.tokens = null
         this.saveTokens()
       }
@@ -404,12 +415,17 @@ export class RobloxOAuthManager {
       scope?: string
     }
 
+    // A refresh started before logout or an OAuth Client ID switch must not
+    // write credentials back after the user intentionally cleared the session.
+    if (this.tokens !== session) {
+      throw new Error('Roblox OAuth session changed while refreshing')
+    }
     this.tokens = {
       accessToken: data.access_token,
-      refreshToken: data.refresh_token ?? this.tokens.refreshToken,
+      refreshToken: data.refresh_token ?? session.refreshToken,
       expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000 - 60_000,
       tokenType: data.token_type ?? 'Bearer',
-      scope: data.scope ?? this.tokens.scope,
+      scope: data.scope ?? session.scope,
     }
     this.saveTokens()
     return this.tokens
