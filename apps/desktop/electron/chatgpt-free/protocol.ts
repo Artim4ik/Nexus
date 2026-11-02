@@ -87,8 +87,14 @@ export function createHarnessJob(id: string, title: string, goal: string, projec
 }
 export function withRoleChat(job: ChatHarnessJob, roleId: string, url: string): ChatHarnessJob {
   const chatUrl = safeChatUrl(url)
-  if (!job.workers.some(w => w.id === roleId)) throw Error('Unknown worker')
-  const next = {...job,finalAccepted:false,workers:job.workers.map(w =>
+  const target = job.workers.find(w => w.id === roleId)
+  if (!target) throw Error('Unknown worker')
+  // A report is bound to a specific conversation identity. Never transfer its
+  // reviewed/verified evidence to a different ChatGPT chat by changing the URL.
+  if (target.report && target.chatUrl !== chatUrl) {
+    throw Error('Cannot rebind a reported worker to a different chat; create a new job')
+  }
+  const next = {...job,finalAccepted:target.chatUrl === chatUrl ? job.finalAccepted : false,workers:job.workers.map(w =>
     w.id === roleId ? {...w,chatUrl,state:w.state === 'unlinked' ? 'linked' as const : w.state} : w)}
   next.status = deriveHarnessState(next)
   return next
