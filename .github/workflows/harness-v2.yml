@@ -35,6 +35,6 @@ jobs:
       - name: Shared types
         run: pnpm --filter @nexus/shared typecheck
       - name: Desktop scheduler tests
-        run: pnpm --filter @nexus/desktop exec vitest run tests/harness-scheduler-v2.test.ts
+        run: pnpm --filter @nexus/desktop exec vitest run tests/harness-scheduler-v2.test.ts tests/harness-observability.test.tsx
       - name: Desktop types
         run: pnpm --filter @nexus/desktop typecheck
