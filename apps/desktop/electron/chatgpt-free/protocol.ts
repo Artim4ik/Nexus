@@ -91,7 +91,8 @@ export function safeChatUrl(value: string): string {
       !/^\/(?:c\/[a-zA-Z0-9_-]{8,120}|g\/[a-zA-Z0-9_-]{4,120}\/c\/[a-zA-Z0-9_-]{8,120})\/?$/.test(u.pathname)) {
     throw new Error('Use a real ChatGPT conversation URL (https://chatgpt.com/c/...) without query strings')
   }
-  return u.origin + u.pathname
+  // A trailing slash does not create a distinct consumer conversation identity.
+  return u.origin + u.pathname.replace(/\/$/, '')
 }
 export function validateWorkerReport(input: unknown, job: ChatHarnessJob, roleId: string): WorkerReport {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('Invalid worker report')
@@ -133,8 +134,14 @@ export function createHarnessJob(id: string, title: string, goal: string, projec
 }
 export function withRoleChat(job: ChatHarnessJob, roleId: string, url: string): ChatHarnessJob {
   const chatUrl = safeChatUrl(url)
-  if (!job.workers.some(w => w.id === roleId)) throw Error('Unknown worker')
-  const next = {...job,finalAccepted:false,workers:job.workers.map(w =>
+  const target = job.workers.find(w => w.id === roleId)
+  if (!target) throw Error('Unknown worker')
+  // A report is bound to a specific conversation identity. Never transfer its
+  // reviewed/verified evidence to a different ChatGPT chat by changing the URL.
+  if (target.report && target.chatUrl !== chatUrl) {
+    throw Error('Cannot rebind a reported worker to a different chat; create a new job')
+  }
+  const next = {...job,finalAccepted:target.chatUrl === chatUrl ? job.finalAccepted : false,workers:job.workers.map(w =>
     w.id === roleId ? {...w,chatUrl,state:w.state === 'unlinked' ? 'linked' as const : w.state} : w)}
   next.status = deriveHarnessState(next)
   return next
