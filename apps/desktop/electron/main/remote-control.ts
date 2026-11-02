@@ -73,12 +73,19 @@ function json(res: ServerResponse, code: number, payload: unknown): void {
 }
 
 async function readBody(req: IncomingMessage): Promise<unknown> {
-  let data = ''
+  const chunks: Buffer[] = []
+  let bytes = 0
   for await (const chunk of req) {
-    data += String(chunk)
-    if (Buffer.byteLength(data, 'utf8') > 8192) throw new Error('body_too_large')
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    bytes += buffer.length
+    if (bytes > 8192) throw new Error('body_too_large')
+    chunks.push(buffer)
   }
-  try { return JSON.parse(data) as unknown } catch { throw new Error('invalid_json') }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown
+  } catch {
+    throw new Error('invalid_json')
+  }
 }
 
 function sameOrigin(req: IncomingMessage): boolean {
