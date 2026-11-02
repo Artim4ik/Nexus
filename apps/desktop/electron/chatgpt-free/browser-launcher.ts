@@ -8,12 +8,10 @@
  * This narrowly scoped launcher may only open prompt drafts from NEXUS jobs.
  * It never clicks Send, reads cookies, scrapes ChatGPT, or claims execution.
  */
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
+import { spawn } from 'node:child_process'
 import type { ChatHarnessJob } from './protocol.js'
 import { buildChatRolePrompt } from './protocol.js'
 
-const execFileAsync = promisify(execFile)
 const MAX_DRAFT_URL = 16000
 
 export type DraftBatch = 'coordinator' | 'workers'
@@ -76,10 +74,36 @@ export async function openChatGptDraftsInPowerShell(
   const script = buildChatGptPowerShellScript(links)
   // -Command - reads one bounded, controlled script from stdin. User task text
   // is URL-encoded and cannot become shell arguments or PowerShell statements.
-  const { stdout } = await execFileAsync('powershell.exe',
-    ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '-'],
-    { input: script + '\n', windowsHide: true, timeout: 90000, maxBuffer: 2048 },
-  )
+  const stdout = await new Promise<string>((resolve, reject) => {
+    const child = spawn('powershell.exe',
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '-'],
+      { windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'pipe'] })
+    let out = ''
+    let stderrLength = 0
+    const timer = setTimeout(() => {
+      child.kill()
+      reject(Error('PowerShell ChatGPT launcher timed out'))
+    }, 90000)
+    child.stdout.on('data', chunk => {
+      out += String(chunk)
+      if (out.length > 2048) child.kill()
+    })
+    // Never log stderr: it can contain private prompt URLs.
+    child.stderr.on('data', chunk => {
+      stderrLength += String(chunk).length
+      if (stderrLength > 2048) child.kill()
+    })
+    child.once('error', () => {
+      clearTimeout(timer)
+      reject(Error('PowerShell could not start; confirm Windows PowerShell is installed'))
+    })
+    child.once('close', code => {
+      clearTimeout(timer)
+      if (code !== 0) reject(Error('Windows could not open the requested ChatGPT draft links'))
+      else resolve(out)
+    })
+    child.stdin.end(script + '\n')
+  })
   const match = /^opened:(\d+)$/m.exec(stdout)
   const opened = match ? Number(match[1]) : 0
   if (opened !== links.length) throw Error('Windows launcher did not confirm all draft openings')
