@@ -90,6 +90,19 @@ function getRobloxOAuth(): RobloxOAuthManager {
       secureStorage: safeStorage,
       openExternal: (url) => shell.openExternal(url),
     })
+    // One-time migration of earlier NEXUS versions that stored API keys in
+    // generic SQLite settings. Only remove plaintext after encrypted recovery.
+    const legacy = dbBundle.raw.prepare('SELECT value FROM settings WHERE key = ?')
+      .get('analytics.openCloudKey') as { value: string } | undefined
+    if (legacy?.value && safeStorage.isEncryptionAvailable()) {
+      try {
+        if (!robloxOAuth.getManualApiKey()) robloxOAuth.setManualApiKey(legacy.value)
+        dbBundle.raw.prepare('DELETE FROM settings WHERE key = ?').run('analytics.openCloudKey')
+      } catch {
+        // Preserve recoverability; never log the secret or ciphertext.
+        console.warn('[roblox] legacy key migration deferred')
+      }
+    }
   }
   return robloxOAuth
 }
@@ -1166,14 +1179,21 @@ function registerIpc(): void {
   ipcMain.handle('hub:host:check', (_e, url: string) => checkHubConnectivity(url))
 
   /* ----- settings ----- */
+  // Historic Roblox API keys must never be available from generic settings IPC.
   ipcMain.handle('settings:get', async (_e, key: string) => {
+    if (key === 'analytics.openCloudKey') return null
     const [row] = await dbBundle.db.select().from(schema.settings).where(eq(schema.settings.key, key))
     return row?.value ?? null
   })
-  ipcMain.handle('settings:set', (_e, key: string, value: string) =>
-    dbBundle.db.insert(schema.settings).values({ key, value }).onConflictDoUpdate({ target: schema.settings.key, set: { value } }))
+  ipcMain.handle('settings:set', (_e, key: string, value: string) => {
+    if (key === 'analytics.openCloudKey') throw Error('Roblox API keys must be saved through encrypted auth')
+    return dbBundle.db.insert(schema.settings).values({ key, value })
+      .onConflictDoUpdate({ target: schema.settings.key, set: { value } })
+  })
   ipcMain.handle('settings:all', () =>
-    Object.fromEntries(dbBundle.db.select().from(schema.settings).all().map((r) => [r.key, r.value])))
+    Object.fromEntries(dbBundle.db.select().from(schema.settings).all()
+      .filter(r => r.key !== 'analytics.openCloudKey')
+      .map((r) => [r.key, r.value])))
 
   /* ----- flokzy durable knowledge & tasks ----- */
   ipcMain.handle('flokzy:getStatus', async (): Promise<FlokzyStatus> => {
@@ -1296,13 +1316,11 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('roblox:auth:setApiKey', async (_e, key: string | null) => {
+    // Credentials belong in the OS-encrypted roblox-auth.bin vault, not SQLite
+    // settings that are readable via the general renderer settings IPC.
     getRobloxOAuth().setManualApiKey(key)
-    if (dbBundle) {
-      await dbBundle.db
-        .insert(schema.settings)
-        .values({ key: 'analytics.openCloudKey', value: key ?? '' })
-        .onConflictDoUpdate({ target: schema.settings.key, set: { value: key ?? '' } })
-    }
+    // Clear legacy plaintext settings only after encrypted persistence succeeds.
+    await dbBundle.db.delete(schema.settings).where(eq(schema.settings.key, 'analytics.openCloudKey'))
   })
 
   ipcMain.handle('roblox:auth:setActiveUniverse', async (_e, universeId: string | null) => {
