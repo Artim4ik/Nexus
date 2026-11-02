@@ -78,9 +78,17 @@ export function AnalyticsSetupPanel({ onAuthChange }: { onAuthChange?: () => voi
   }
 
   const handleRobloxLogin = async () => {
+    const id = oauthClientId.trim()
+    if (id && !/^[0-9]{10,40}$/.test(id)) {
+      setOauthClientError('Roblox OAuth Client ID must be 10–40 digits.')
+      return
+    }
     setLoggingIn(true)
     setOauthClientError('')
     try {
+      // Save first so Connect cannot silently reuse a stale Client ID.
+      await window.nexus.settings.set('analytics.oauthClientId', id)
+      setOauthSaved(true)
       await window.nexus.roblox.login()
       await reloadAuth()
       onAuthChange?.()
@@ -176,7 +184,7 @@ export function AnalyticsSetupPanel({ onAuthChange }: { onAuthChange?: () => voi
 
           <div className="flex flex-col gap-2 bg-bg/60 rounded-lg border border-line p-3">
             <label className="text-[12px] font-medium text-text" htmlFor="roblox-oauth-client-id">
-              Registered Roblox OAuth Client ID (optional)
+              Registered Roblox OAuth Client ID (required unless configured in environment)
             </label>
             <div className="flex gap-2">
               <Input id="roblox-oauth-client-id" value={oauthClientId}
@@ -186,11 +194,11 @@ export function AnalyticsSetupPanel({ onAuthChange }: { onAuthChange?: () => voi
               <Button onClick={() => void saveOauthClientId()}>Save Client ID</Button>
             </div>
             <p className="text-[11px] text-dim">
-              In Roblox Creator Dashboard, register an OAuth app with read-only
-              universe.analytics:read and the exact redirect:
+              In Roblox Creator Dashboard, create an OAuth app and select only permissions
+              actually available for that app, including the requested read-only scopes when supported. Register this exact redirect:
               <code className="block break-all">http://127.0.0.1:54321/oauth/roblox/callback</code>
               Use the registered Client ID here. This is a public identifier, not a password or client secret.
-              A missing or mismatched app registration cannot be fixed by logging in again.
+              An application-not-found error means this Client ID does not identify an available registered OAuth app. NEXUS does not ship a shared Roblox OAuth Client ID. For Analytics Query APIs, an Open Cloud API key with universe.analytics:read may be required.
             </p>
             {oauthSaved && <span className="text-[11px] text-ok">Saved. The next Roblox login will use this Client ID.</span>}
             {oauthClientError && <p role="alert" className="text-[12px] text-bad">{oauthClientError}</p>}
