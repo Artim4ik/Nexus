@@ -99,10 +99,20 @@ export class RobloxOAuthManager {
     if (this.server) throw new Error('Finish or cancel the current Roblox login before changing Client ID')
     if (this.clientId === clientId) return
     // Authorization codes and access tokens are bound to the registered app.
+    // Keep the old in-memory session if OS-backed persistence fails. Otherwise
+    // the UI would silently lose a usable session while its encrypted file
+    // still contains the previous registration.
+    const previous = { clientId: this.clientId, tokens: this.tokens, userInfo: this.userInfo }
     this.clientId = clientId
     this.tokens = null
     this.userInfo = null
-    this.saveTokens()
+    try { this.saveTokens() }
+    catch (error) {
+      this.clientId = previous.clientId
+      this.tokens = previous.tokens
+      this.userInfo = previous.userInfo
+      throw error
+    }
   }
 
   private tokenFilePath(): string {
@@ -488,8 +498,10 @@ export class RobloxOAuthManager {
 
   /** Sets the active Universe ID for analytics queries. */
   public setActiveUniverseId(universeId: string | null): void {
+    const previous = this.activeUniverseId
     this.activeUniverseId = universeId && universeId.trim() ? universeId.trim() : null
-    this.saveTokens()
+    try { this.saveTokens() }
+    catch (error) { this.activeUniverseId = previous; throw error }
   }
 
   public getActiveUniverseId(): string | null {
