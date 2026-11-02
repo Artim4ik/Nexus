@@ -3,7 +3,7 @@
  * Worker reports are untrusted until a human verifies their linked evidence.
  */
 export type WorkerState = 'unlinked' | 'linked' | 'reported' | 'blocked' | 'verified'
-export type HarnessState = 'waiting_for_chats' | 'waiting_for_workers' | 'review_workers' | 'ready_for_final_review' | 'complete'
+export type HarnessState = 'waiting_for_chats' | 'waiting_for_plan' | 'waiting_for_workers' | 'review_workers' | 'ready_for_final_review' | 'complete'
 export interface ChatWorker {
   assignment?: {title:string;instructions:string;acceptance:string[]}
   id: string
@@ -116,6 +116,8 @@ export function validateWorkerReport(input: unknown, job: ChatHarnessJob, roleId
 export function deriveHarnessState(job: ChatHarnessJob): HarnessState {
   if (job.finalAccepted && job.workers.every(w => w.state === 'verified')) return 'complete'
   const others = job.workers.filter(w => w.role === 'worker')
+  if (!job.workers[0]?.chatUrl) return 'waiting_for_chats'
+  if (!job.approvedPlan) return 'waiting_for_plan'
   if (job.workers.some(w => !w.chatUrl)) return 'waiting_for_chats'
   if (others.some(w => w.state === 'blocked' || w.state === 'reported')) return 'review_workers'
   if (others.some(w => w.state !== 'verified')) return 'waiting_for_workers'
@@ -155,7 +157,7 @@ export function withWorkerReport(job: ChatHarnessJob, roleId: string, report: Wo
 }
 export function verifyWorker(job: ChatHarnessJob, roleId: string): ChatHarnessJob {
   const target = job.workers.find(w => w.id === roleId)
-  if (!target || target.role !== 'worker' || target.state !== 'reported' || target.report?.status !== 'completed' ||
+  if (!job.approvedPlan || !target || target.role !== 'worker' || target.state !== 'reported' || target.report?.status !== 'completed' ||
       !target.report.evidence.length) throw Error('Worker requires a completed report with evidence before verification')
   const next = {...job,workers:job.workers.map(w =>
     w.id === roleId ? {...w,state:'verified' as const} : w)}
@@ -164,7 +166,7 @@ export function verifyWorker(job: ChatHarnessJob, roleId: string): ChatHarnessJo
 }
 export function acceptFinal(job: ChatHarnessJob): ChatHarnessJob {
   const others = job.workers.filter(w => w.role === 'worker')
-  if (!others.every(w => w.state === 'verified') ||
+  if (!job.approvedPlan || !others.every(w => w.state === 'verified') ||
       job.workers[0]?.state !== 'reported' || job.workers[0].report?.status !== 'completed' ||
       !job.workers[0].report.evidence.length) {
     throw Error('Cannot complete: all worker evidence and final orchestrator report must be reviewed')
