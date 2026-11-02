@@ -639,6 +639,9 @@ export class Orchestrator extends EventEmitter {
       handoff,
       acceptanceCriteria: task.acceptanceCriteria,
     })
+    // Register BEFORE run(): an adapter may finish before its start promise
+    // resolves. A late listener would leave the task permanently 'running'.
+    const detachFinish = this.awaitFinish(task.id)
     try {
       await registry.run(agentKind, task.id, {
         prompt,
@@ -649,9 +652,9 @@ export class Orchestrator extends EventEmitter {
         sandbox: role.sandbox,
         resumeSessionId: task.sessionId,
       })
-      // completion handled via agent-event finished (see constructor forward)
-      this.awaitFinish(task.id)
+      // Completion is handled by the already-installed 'finished' listener.
     } catch (e) {
+      detachFinish()
       await this.patchTask(task.id, { status: 'failed', errorText: String(e), finishedAt: new Date().toISOString() })
       await this.tick()
     }
@@ -689,7 +692,7 @@ export class Orchestrator extends EventEmitter {
     return parts.join('\n\n')
   }
 
-  private awaitFinish(taskId: string): void {
+  private awaitFinish(taskId: string): () => void {
     const handler = async (payload: { taskId: string; ev: AgentEvent }) => {
       if (payload.taskId !== taskId || payload.ev.type !== 'finished') return
       this.deps.registry.off('agent-event', handler)
@@ -736,6 +739,7 @@ export class Orchestrator extends EventEmitter {
       await this.tick() // dependents may now be eligible
     }
     this.deps.registry.on('agent-event', handler)
+    return () => this.deps.registry.off('agent-event', handler)
   }
 
   /**
