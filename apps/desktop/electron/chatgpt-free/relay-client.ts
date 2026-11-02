@@ -45,7 +45,17 @@ export class GitHubRelayClient {
       p.stdout.on('data',b=>{stdout+=String(b);if(stdout.length>250000)p.kill()})
       p.stderr.on('data',b=>{stderr+=String(b);if(stderr.length>10000)p.kill()})
       p.once('error',err=>{clearTimeout(timer);reject(err)})
-      p.once('close',code=>{clearTimeout(timer);code===0?resolve(JSON.parse(stdout)):reject(new Error('gh api failed: '+stderr.slice(0,450)))})
+      p.once('close',code=>{
+        clearTimeout(timer)
+        if(code!==0) {
+          reject(new Error('gh api failed: '+stderr.slice(0,450)))
+          return
+        }
+        // An unexpectedly empty/malformed gh response must reject the
+        // request, not throw from an EventEmitter callback and crash Electron.
+        try { resolve(JSON.parse(stdout)) }
+        catch { reject(new Error('gh api returned invalid JSON')) }
+      })
       p.stdin.end(input)
     })
   }
