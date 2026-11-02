@@ -24,6 +24,7 @@ export function CommandCenterView() {
   const [stopped, setStopped] = useState(false)
   const [planRequest, setPlanRequest] = useState('')
   const [planning, setPlanning] = useState(false)
+  const [autoStartPlan, setAutoStartPlan] = useState(true)
   const [planNote, setPlanNote] = useState<string | null>(null)
   const [continueQuery, setContinueQuery] = useState('')
   const [continueBusy, setContinueBusy] = useState(false)
@@ -85,7 +86,12 @@ export function CommandCenterView() {
     try {
       const res = await window.nexus.tasks.plan({ request: planRequest, projectRoot: project.rootPath, projectId: project.id })
       setPlanRequest('')
-      setPlanNote(`Plan created: ${res.tasks.length} pending task(s). Review the graph, then run.`)
+      if (autoStartPlan) {
+        await window.nexus.tasks.tick()
+        setPlanNote(`Dispatched ${res.tasks.length} task(s). Independent workers run as slots become available; approval-gated steps still pause.`)
+      } else {
+        setPlanNote(`Plan created: ${res.tasks.length} pending task(s). Review the graph, then run.`)
+      }
       reload()
     } catch (e) {
       setPlanNote(`Planner failed: ${e instanceof Error ? e.message : String(e)}`)
@@ -113,8 +119,18 @@ export function CommandCenterView() {
                 placeholder='e.g. "fix the drop at tutorial step 4"'
               />
             </Field>
+            <label className="flex items-center gap-2 text-[13px] text-dim">
+              <input
+                type="checkbox"
+                checked={autoStartPlan}
+                onChange={(e) => setAutoStartPlan(e.target.checked)}
+                className="!p-0 size-3.5"
+                aria-label="Automatically start runnable agent tasks after planning"
+              />
+              Start independent agents automatically after planning
+            </label>
             <Button variant="primary" disabled={!planRequest.trim() || !projectId || planning} onClick={() => void plan()}>
-              {planning ? <Spinner /> : 'Plan'}
+              {planning ? <Spinner /> : autoStartPlan ? 'Plan & run agents' : 'Plan'}
             </Button>
             {planNote && <div className="text-[12px] text-dim whitespace-pre-wrap">{planNote}</div>}
           </div>
