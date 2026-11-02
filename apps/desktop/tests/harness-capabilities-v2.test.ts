@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest'
+import {
+  canonicalCapabilityPath, decideCapability, intersectSubagentGrants,
+  type CapabilityManifest, type CapabilityGrant, type CapabilityRequest,
+} from '../electron/orchestrator/capabilities-v2'
+
+const manifest: CapabilityManifest = {
+  agentId: 'worker-c', role: 'developer',
+  tools: [
+    {id: 'workspace', actions: ['read', 'edit', 'test'], projectIds: ['nexus', 'blender'], roots: ['C:/Projects/Nexus']},
+    {id: 'blender', actions: ['read', 'render'], projectIds: ['blender'], roots: []},
+    {id: 'telegram', actions: ['external'], projectIds: ['nexus'], roots: []},
+  ],
+}
+const grant: CapabilityGrant = {
+  id: 'grant-edit', agentId: 'worker-c', toolId: 'workspace',
+  projectId: 'nexus', actions: ['read', 'edit', 'test'],
+  roots: ['C:/Projects/Nexus/apps/desktop'], expiresAt: 1000,
+}
+const request: CapabilityRequest = {
+  toolId: 'workspace', projectId: 'nexus', action: 'edit',
+  targetPath: 'C:/Projects/Nexus/apps/desktop/src/App.tsx', origin: 'gateway',
+}
+const check = (
+  r: CapabilityRequest,
+  grants: CapabilityGrant[] = [grant],
+  approvedExternalGrantIds: string[] = [],
+) => decideCapability(manifest, grants, r, {now: 100, approvedExternalGrantIds})
+
+describe('Harness V2 least-privilege capability policy', () => {
+  it('allows a trusted scoped edit and emits an audit decision', () => {
+    const decision = check(request)
+    expect(decision.allowed).toBe(true)
+    expect(decision.audit).toMatchObject({
+      agentId: 'worker-c', role: 'developer', grantId: 'grant-edit',
+      decision: 'allow', reason: 'allowed',
+    })
+  })
+  it('denies unknown tools, ungranted actions and missing grants', () => {
+    expect(check({...request, toolId: 'shell'}).reason).toBe('unknown_tool')
+    expect(check({...request, action: 'render'}).reason).toBe('tool_action_denied')
+    expect(check(request, []).reason).toBe('grant_missing')
+    expect(check({...request, action: 'test'}, [{...grant, actions: ['read']}]).reason)
+      .toBe('grant_action_denied')
+  })
+  it('denies overlapping project scopes even with the same path', () => {
+    expect(check({...request, projectId: 'blender'}).reason).toBe('grant_missing')
+    expect(check(request, [{...grant, projectId: 'blender'}]).reason).toBe('grant_missing')
+  })
+  it('rejects nested traversal, sibling prefixes and unscoped paths', () => {
+    expect(check({...request, targetPath: 'C:/Projects/Nexus/apps/desktop/../secrets.txt'}).reason)
+      .toBe('path_denied')
+    expect(check({...request, targetPath: 'C:/Projects/Nexus/apps/desktop-other/file.ts'}).reason)
+      .toBe('path_denied')
+    expect(check({...request, targetPath: 'C:/Windows/System32/config'}).reason).toBe('path_denied')
+    expect(check({...request, targetPath: undefined}).reason).toBe('path_required')
+    expect(() => canonicalCapabilityPath('..\\secret')).toThrow('Absolute')
+    expect(() => canonicalCapabilityPath('\\\\server\\share')).toThrow('Invalid')
+  })
+  it('handles Windows case-insensitive paths and POSIX roots deterministically', () => {
+    expect(check({...request, targetPath: 'c:\\projects\\nexus\\apps\\desktop\\src\\file.ts'}).allowed)
+      .toBe(true)
+    expect(canonicalCapabilityPath('/workspace/src/file.ts')).toBe('/workspace/src/file.ts')
+  })
+  it('never treats agent-authored instructions as permission', () => {
+    expect(check({...request, origin: 'agent_text'}).reason).toBe('untrusted_request')
+    expect(check({...request, action: 'external', origin: 'agent_text'}).allowed).toBe(false)
+  })
+  it('does not turn non-filesystem tools into arbitrary file access', () => {
+    const render: CapabilityGrant = {
+      id: 'render-only', agentId: 'worker-c', toolId: 'blender',
+      projectId: 'blender', actions: ['render'], roots: [],
+    }
+    expect(check({
+      toolId: 'blender', projectId: 'blender', action: 'render',
+      targetPath: 'C:/Windows/System32/config', origin: 'gateway',
+    }, [render]).reason).toBe('path_denied')
+  })
+  it('requires a host-verifiable approval for an external message', () => {
+    const external: CapabilityGrant = {
+      id: 'grant-send', agentId: 'worker-c', toolId: 'telegram',
+      projectId: 'nexus', actions: ['external'], roots: [],
+    }
+    const send: CapabilityRequest = {
+      toolId: 'telegram', projectId: 'nexus', action: 'external', origin: 'gateway',
+    }
+    expect(check(send, [external]).reason).toBe('approval_required')
+    expect(check(send, [external], ['grant-send']).allowed).toBe(true)
+  })
+  it('rejects expired grants and malformed requests', () => {
+    expect(check(request, [{...grant, expiresAt: 100}]).reason).toBe('grant_missing')
+    expect(check({...request, toolId: '../bad'}).reason).toBe('invalid_request')
+  })
+  it('intersects delegated actions, paths and expiration', () => {
+    const child = intersectSubagentGrants([grant], 'subagent-1', [{
+      id: 'child-grant', toolId: 'workspace', projectId: 'nexus',
+      actions: ['read', 'edit', 'external'],
+      roots: ['C:/Projects/Nexus/apps/desktop/src'], expiresAt: 600,
+    }], 100)
+    expect(child).toHaveLength(1)
+    expect(child[0]).toMatchObject({
+      agentId: 'subagent-1', actions: ['read', 'edit'],
+      roots: ['c:/projects/nexus/apps/desktop/src'], expiresAt: 600,
+    })
+  })
+  it('does not delegate wider paths, other projects or expired access', () => {
+    const requested = [
+      {id: 'outside', toolId: 'workspace', projectId: 'nexus',
+        actions: ['edit'] as const, roots: ['C:/Projects/Nexus/secrets']},
+      {id: 'different', toolId: 'workspace', projectId: 'blender',
+        actions: ['read'] as const, roots: ['C:/Projects/Nexus/apps/desktop']},
+      {id: 'unscoped', toolId: 'workspace', projectId: 'nexus',
+        actions: ['read'] as const, roots: []},
+    ]
+    expect(intersectSubagentGrants([grant], 'subagent-1', requested, 100)).toEqual([])
+    expect(intersectSubagentGrants([grant], 'subagent-1', requested, 1000)).toEqual([])
+  })
+  it('does not allow an inherited grant to escape the child manifest', () => {
+    const childManifest: CapabilityManifest = {
+      agentId: 'subagent-1', role: 'reviewer',
+      tools: [{id: 'workspace', actions: ['read'], projectIds: ['nexus'], roots: ['C:/Projects/Nexus/apps/desktop']}],
+    }
+    const childGrant: CapabilityGrant = {...grant, id: 'child', agentId: 'subagent-1'}
+    const denied = decideCapability(childManifest, [childGrant], request, {now: 100})
+    expect(denied.reason).toBe('tool_action_denied')
+  })
+})
