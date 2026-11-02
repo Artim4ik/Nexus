@@ -146,7 +146,7 @@ export function planExecutionWaves(plan: TaskPlan): number[][] {
   const waves: number[][] = []
   for (let i = 0; i < plan.tasks.length; i++) {
     const deps = plan.tasks[i]!.dependsOn
-    const level = deps.length ? Math.max(...deps.map((d) => depth[d]!)) + 1 : 0
+    const level = deps.reduce((max, d) => Math.max(max, depth[d]! + 1), 0)
     depth.push(level)
     if (!waves[level]) waves[level] = []
     waves[level]!.push(i)
