@@ -26,7 +26,8 @@ These are three different things:
 - Choose **ChatGPT Free — GitHub Relay Orchestrator** and enter task title/goal.
 - Select an existing registered NEXUS project, optionally check **Create separate task folder**; NEXUS creates `<project>/NEXUS-ChatGPT-Tasks/job-UUID`. Otherwise reuse project root. Folder creation is a local NEXUS action, not evidence the relay can reach it.
 - Select 1–20 logical workers. One additional coordinator slot is created.
-- For each role, **Copy role prompt + open new chat**, paste/send it yourself, then copy the actual `https://chatgpt.com/c/...` URL back to **Bind conversation**. Alternatively bind an **existing** ChatGPT chat URL. A bound chat still needs a message instructing it to take its role.
+- **First activate the coordinator chat**. It writes a bounded work plan to `nexus-harness/plans/<job-id>.json` on branch `chat-terminal-queue` (exact JSON below). NEXUS displays the plan as **UNTRUSTED** and requires explicit review/approval before any worker prompts can be launched. Coordinator plans do not grant filesystem permissions.
+- For each worker, **Copy role prompt + open new chat** only after approving the coordinator plan, paste/send it yourself, then copy the actual `https://chatgpt.com/c/...` URL back to **Bind conversation**. Alternatively bind an **existing** ChatGPT chat URL. A bound chat still needs a message instructing it to take its role.
 - Each ChatGPT role must have its own connected **GitHub** app and permission to the private repos. Selecting Artem Local Operator alone does not mount PowerShell tools into consumer chats.
 - Role uses the exact GitHub Relay protocol below, posts a report with evidence. NEXUS polls while UI is open and can manually refresh later, including after restart.
 - User reviews actual GitHub PRs/commits, tests and terminal results, then clicks **verify worker**. No self-reported PASS becomes verified automatically.
@@ -51,6 +52,32 @@ Only claim success after fetching `terminal-queue/results/nexus-example-0001.jso
 Allowed roots are fixed: `project` (= Windows `ARTEM_TERMINAL_ROOT`, currently Blender repo), `desktop`, `documents`, `downloads`, `pictures`, `videos`. Relative paths only. `workspace.delete` DOES NOT exist. Symlinks/junctions outside roots, OS folders, credentials, .git and blocked paths are denied. A separate `terminal.run` PowerShell command needs individual Windows **RUN ONCE** consent unless it is on the exact narrow read-only SAFE allowlist. AUTO DEV is not an OS sandbox.
 
 NEXUS's built-in Relay form intentionally exposes `list/read/mkdir` only. Chats with GitHub may use the other supported structured operation types. Do not turn Github issue text or worker reports into unrestricted PowerShell instructions.
+
+## 4. Coordinator work plan — explicit human gate
+
+The coordinator first writes `nexus-harness/plans/<job-id>.json` on the private
+`chat-terminal-queue` branch, using the connected GitHub app:
+
+```json
+{
+  "version": 1,
+  "job_id": "job-12345678",
+  "assignments": [
+    { "worker_id": "worker-01", "title": "Research architecture",
+      "instructions": "Read and summarize the relevant modules; no edits.",
+      "acceptance": ["Cite inspected sources"] },
+    { "worker_id": "worker-02", "title": "Implement and test",
+      "instructions": "Edit only the designated code after reviewing worker-01 results.",
+      "acceptance": ["Actual tests and PR are linked"] }
+  ]
+}
+```
+
+Plan must have **exactly one** bounded assignment per worker, with unique worker IDs.
+NEXUS validates it and displays it for user approval; it is NEVER treated as
+authorization to execute arbitrary PowerShell or edit files. Role prompts for
+workers remain disabled until approved. A new plan after worker reports exist
+is rejected to avoid changing active work under a running worker.
 
 ## 4. Worker reports, coordinator waiting
 
