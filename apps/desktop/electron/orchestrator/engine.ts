@@ -23,7 +23,7 @@ import type { DbBundle } from '../db/index.js'
 import type { AgentRegistry } from '../agents/registry.js'
 import { validateTaskGraph, extractQaVerdict, extractTaskPlan, validatePlanDependencies } from '@nexus/shared'
 import type { AgentEvent, QaVerdict, TaskRecord, TaskStatus, SubagentRole } from '@nexus/shared'
-import { buildTaskPrompt, ROLE_SPECS, buildHandoffSection } from './prompts.js'
+import { buildTaskPrompt, ROLE_SPECS, buildHandoffSection, buildOrchestratorPlanPrompt } from './prompts.js'
 import {
   createWorktree,
   gitToplevel,
@@ -908,14 +908,7 @@ export class Orchestrator extends EventEmitter {
     // tasks which pass through buildTaskPrompt(). Without this contract the CLI
     // sees only the user request and can return a plausible but invalid
     // {goal, constraints, ...} object instead of the required {tasks: [...]} DAG.
-    const prompt = [
-      ROLE_SPECS.orchestrator.systemPrompt,
-      '',
-      '--- USER REQUEST ---',
-      input.request,
-      '',
-      'Plan the task DAG now. Return only the required fenced JSON task plan.',
-    ].join('\n')
+    const prompt = buildOrchestratorPlanPrompt(input.request)
     const finished = new Promise<AgentEvent>((resolve) => {
       const handler = (payload: { taskId: string; ev: AgentEvent }) => {
         if (payload.taskId === id && payload.ev.type === 'finished') {
@@ -942,7 +935,7 @@ export class Orchestrator extends EventEmitter {
     const raw = fin.resultText ?? ''
     const plan = extractTaskPlan(raw)
     if (!plan || plan.tasks.length === 0) {
-      throw new Error(`orchestrator produced no valid plan JSON. Output was: ${raw.slice(0, 500)}`)
+      throw new Error('Orchestrator did not return {tasks:[...]} with required fields. No tasks were created; check installed/authenticated CLI and try again.')
     }
     // Validate the WHOLE plan before the first database write. A malformed
     // dependency on the last worker must not leave earlier workers orphaned.
