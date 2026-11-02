@@ -25,7 +25,9 @@ export const ROBLOX_SCOPES = [
   'universe.analytics:read',
 ].join(' ')
 
-export const DEFAULT_ROBLOX_CLIENT_ID = process.env.NEXUS_ROBLOX_CLIENT_ID || '1426425950119854746'
+// No built-in Roblox OAuth application is registered for every NEXUS user.
+// The user must register an app (or supply an explicitly configured environment ID).
+export const DEFAULT_ROBLOX_CLIENT_ID = process.env.NEXUS_ROBLOX_CLIENT_ID?.trim() || ''
 
 /** Public Roblox OAuth app IDs are numeric; never accept an arbitrary URL or shell input. */
 export function validRobloxClientId(clientId: string): boolean {
@@ -74,6 +76,7 @@ export class RobloxOAuthManager {
   private activeUniverseId: string | null = null
   private manualApiKey: string | null = null
   private server: Server | null = null
+  private authTimeout: ReturnType<typeof setTimeout> | null = null
   private pendingAuth: {
     verifier: string
     state: string
@@ -92,7 +95,7 @@ export class RobloxOAuthManager {
   }
 
   public setClientId(clientId: string): void {
-    if (!validRobloxClientId(clientId)) throw new Error('Invalid Roblox OAuth Client ID')
+    if (!validRobloxClientId(clientId)) throw new Error('Register a Roblox OAuth app and configure its valid numeric Client ID in NEXUS Analytics before connecting. The Client ID is not a Roblox user ID.')
     if (this.server) throw new Error('Finish or cancel the current Roblox login before changing Client ID')
     if (this.clientId === clientId) return
     // Authorization codes and access tokens are bound to the registered app.
@@ -165,6 +168,9 @@ export class RobloxOAuthManager {
    * 3. Waits for callback and trades code for token
    */
   public async startBrowserAuth(): Promise<{ tokens: RobloxOAuthTokens; user: RobloxUserInfo }> {
+    if (!validRobloxClientId(this.clientId)) {
+      throw new Error('Roblox OAuth Client ID is not configured. Register an app in Roblox Creator Dashboard, enter its numeric Client ID in NEXUS Analytics, and register the exact callback http://127.0.0.1:54321/oauth/roblox/callback.')
+    }
     if (!this.openExternal) throw new Error('Roblox OAuth login must be started from NEXUS desktop')
     if (this.server) {
       this.cancelAuth('Previous login canceled')
@@ -179,6 +185,12 @@ export class RobloxOAuthManager {
     })
 
     await this.startLoopbackServer(redirectUri)
+    // Roblox displays invalid-app errors in the browser without redirecting back.
+    // Without a deadline the NEXUS login button would stay spinning indefinitely.
+    this.authTimeout = setTimeout(() => {
+      this.pendingAuth?.reject(new Error('Roblox OAuth timed out without a callback. Verify your registered Client ID, exact callback URL, allowed scopes, and Roblox login page.'))
+      this.cleanupServer()
+    }, 120_000)
 
     const params = new URLSearchParams({
       client_id: this.clientId,
@@ -191,7 +203,12 @@ export class RobloxOAuthManager {
     })
 
     const authUrl = `${ROBLOX_AUTH_ENDPOINT}?${params.toString()}`
-    await this.openExternal(authUrl)
+    try {
+      await this.openExternal(authUrl)
+    } catch (error) {
+      this.pendingAuth?.reject(error instanceof Error ? error : new Error(String(error)))
+      this.cleanupServer()
+    }
 
     const tokens = await promise
     const user = this.userInfo
@@ -269,6 +286,10 @@ export class RobloxOAuthManager {
   }
 
   private cleanupServer(): void {
+    if (this.authTimeout) {
+      clearTimeout(this.authTimeout)
+      this.authTimeout = null
+    }
     if (this.server) {
       try { this.server.close() } catch { /* ignore */ }
       this.server = null
