@@ -190,14 +190,14 @@ export function CommandCenterView() {
             <Field label="Who coordinates this project?">
               <Select aria-label="Master Orchestrator provider" value={masterMode}
                 onChange={event => chooseMasterMode(event.target.value as 'cli' | 'chatgpt-free')}>
-                <option value="cli">Claude Code / Codex — executable CLI orchestration</option>
+                <option value="cli">OpenCode (GPT) / Claude Code / Codex — executable CLI orchestration</option>
                 <option value="chatgpt-free">ChatGPT Free — GitHub Relay coordinator + chat workers</option>
               </Select>
             </Field>
             <p className="text-[12px] text-dim">
               {masterMode === 'chatgpt-free'
                 ? 'Create or attach ChatGPT conversations and review their GitHub reports. Browser chats require a real user turn; they are not autonomous CLI processes.'
-                : 'Run local authenticated CLI agents for unattended execution and test results.'}
+                : 'Run local authenticated CLI agents for execution and tests. Select OpenCode for GPT-backed CLI sessions; configure Blender MCP inside the selected project's OpenCode settings.'}
             </p>
           </div>
         </Panel>
@@ -294,7 +294,7 @@ export function CommandCenterView() {
 
         <Panel title="Connected agents">
           <div className="flex flex-col gap-3 mb-3">
-            <p className="text-[12px] text-dim">Choose real CLI providers for the subagents. ChatGPT browser tabs do not count as running workers.</p>
+            <p className="text-[12px] text-dim">Choose installed CLI providers for distinct worker sessions. OpenCode can run GPT models through its own login and project MCP configuration; ChatGPT browser tabs do not count as running workers.</p>
             {ROLE_OPTIONS.map(item => (
               <Field key={item.role} label={item.label}>
                 <Select aria-label={`${item.role} CLI`} value={agentPreferences[item.role]}
