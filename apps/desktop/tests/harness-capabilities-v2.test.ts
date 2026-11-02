@@ -149,4 +149,38 @@ describe('Harness V2 least-privilege capability policy', () => {
     const denied = decideCapability(childManifest, [childGrant], request, {now: 100})
     expect(denied.reason).toBe('tool_action_denied')
   })
+
+  it('rejects Win32 alternate streams, device names and trailing aliases', () => {
+    for (const segment of ['file.txt:stream', 'CON', 'nul.txt', 'COM1.log', 'LPT9', 'folder.', 'folder ']) {
+      expect(() => canonicalCapabilityPath('C:/Projects/Nexus/apps/desktop/' + segment)).toThrow()
+      expect(check({...request, targetPath: 'C:/Projects/Nexus/apps/desktop/' + segment}).allowed).toBe(false)
+    }
+    expect(canonicalCapabilityPath('C:/Projects/Nexus/apps/desktop/valid.ts'))
+      .toBe('c:/projects/nexus/apps/desktop/valid.ts')
+  })
+  it('fails closed on malformed manifest, request and grant envelopes', () => {
+    const malformed = [
+      decideCapability({...manifest, tools: null} as unknown as CapabilityManifest, [grant], request, {now: 100}),
+      decideCapability({...manifest, tools: [null]} as unknown as CapabilityManifest, [grant], request, {now: 100}),
+      decideCapability(manifest, null as unknown as CapabilityGrant[], request, {now: 100}),
+      decideCapability(null as unknown as CapabilityManifest, [grant], request, {now: 100}),
+      decideCapability(manifest, [grant], null as unknown as CapabilityRequest, {now: 100}),
+      decideCapability(manifest, [grant], request, null as unknown as {now: number}),
+    ]
+    expect(malformed.every(result => result.allowed === false && result.reason === 'invalid_request' ||
+      result.allowed === false && result.reason === 'unknown_tool')).toBe(true)
+  })
+  it('never accepts string-shaped external approvals or malformed delegation arrays', () => {
+    const external: CapabilityGrant = {
+      id: 'grant-send', agentId: 'worker-c', toolId: 'telegram',
+      projectId: 'nexus', actions: ['external'], roots: [],
+    }
+    const send: CapabilityRequest = {
+      toolId: 'telegram', projectId: 'nexus', action: 'external', origin: 'gateway',
+    }
+    const malformedApproval = {now: 100, approvedExternalGrantIds: 'grant-send'} as unknown as {now: number; approvedExternalGrantIds: string[]}
+    expect(decideCapability(manifest, [external], send, malformedApproval).reason).toBe('approval_required')
+    expect(intersectSubagentGrants(null as unknown as CapabilityGrant[], 'child', [], 100)).toEqual([])
+    expect(intersectSubagentGrants([grant], 'child', null as unknown as Omit<CapabilityGrant, 'agentId'>[], 100)).toEqual([])
+  })
 })
