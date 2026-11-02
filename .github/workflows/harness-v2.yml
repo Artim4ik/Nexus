@@ -5,8 +5,13 @@ on:
   pull_request:
     paths:
       - 'apps/desktop/electron/orchestrator/**'
+      - 'apps/desktop/tests/harness-*.test.ts'
+      - 'apps/desktop/tests/harness-*.test.tsx'
+      - 'apps/desktop/src/components/HarnessObservability.tsx'
       - 'apps/desktop/src/views/CommandCenter.tsx'
       - 'packages/shared/src/orchestration.ts'
+      - 'packages/shared/src/harness-*.ts'
+      - 'packages/shared/tests/harness-*.test.ts'
       - 'packages/shared/tests/harness-v2.test.ts'
       - 'docs/HARNESS_V2_*'
       - '.github/workflows/harness-v2.yml'
@@ -34,7 +39,7 @@ jobs:
         run: pnpm --filter @nexus/shared test
       - name: Shared types
         run: pnpm --filter @nexus/shared typecheck
-      - name: Desktop scheduler tests
-        run: pnpm --filter @nexus/desktop exec vitest run tests/harness-scheduler-v2.test.ts tests/harness-observability.test.tsx
+      - name: Desktop Harness V2 tests
+        run: pnpm --filter @nexus/desktop exec vitest run tests/harness-
       - name: Desktop types
         run: pnpm --filter @nexus/desktop typecheck
