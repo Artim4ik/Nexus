@@ -17,6 +17,7 @@ const minimumMajors = new Map([
   ['actions/upload-artifact', 7],
   ['pnpm/action-setup', 6],
   ['android-actions/setup-android', 4],
+  ['gradle/actions/setup-gradle', 6],
 ]);
 
 test('CI workflows do not regress to deprecated GitHub Action runtimes', () => {
@@ -25,7 +26,7 @@ test('CI workflows do not regress to deprecated GitHub Action runtimes', () => {
   for (const path of workflows) {
     const source = readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
     const references = source.matchAll(
-      /^\s*-\s*uses:\s*([\w.-]+\/[\w.-]+)@([^\s#]+)/gm,
+      /^\s*-\s*uses:\s*([\w.-]+(?:\/[\w.-]+)+)@([^\s#]+)/gm,
     );
 
     for (const [, action, version] of references) {
