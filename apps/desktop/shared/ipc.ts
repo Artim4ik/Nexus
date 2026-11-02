@@ -170,6 +170,13 @@ export interface FlokzyApi {
 }
 
 /* ---------- The full API surface exposed over the preload bridge ---------- */
+export interface RemoteControlStatus {
+  enabled: boolean
+  url: string
+  token: string | null
+  tunnelCommand: string
+}
+
 export interface NexusApi {
   /* app */
   appVersion(): Promise<string>
@@ -236,6 +243,14 @@ export interface NexusApi {
     plan(input: { request: string; projectRoot: string; projectId?: string }): Promise<{ tasks: TaskRecord[]; raw: string }>
     search(query: string, limit?: number): Promise<TaskRecord[]>
     continue(query: string, instruction?: string): Promise<{ task: TaskRecord; resumedFromId: string; priorSessionId: string | null }>
+  }
+
+  /* opt-in remote controller */
+  remote: {
+    status(): Promise<RemoteControlStatus>
+    enable(): Promise<RemoteControlStatus>
+    disable(): Promise<RemoteControlStatus>
+    rotate(): Promise<RemoteControlStatus>
   }
 
   /* hub */

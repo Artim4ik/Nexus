@@ -4,6 +4,7 @@ import { AgentPrompts } from '../components/AgentPrompts'
 import { useI18n } from '../i18n/index'
 import { Sparkles, RefreshCw, Globe, CheckCircle2 } from 'lucide-react'
 import { OnboardingModal } from '../components/OnboardingModal'
+import type { RemoteControlStatus } from '../../shared/ipc'
 
 export function SettingsView() {
   const { t, language, setLanguage } = useI18n()
@@ -13,6 +14,27 @@ export function SettingsView() {
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [updateStatus, setUpdateStatus] = useState<string | null>(null)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [remote, setRemote] = useState<RemoteControlStatus | null>(null)
+  const [remoteBusy, setRemoteBusy] = useState(false)
+  const [remoteError, setRemoteError] = useState('')
+  const [showRemoteKey, setShowRemoteKey] = useState(false)
+
+  const changeRemote = async (operation: 'enable' | 'disable' | 'rotate') => {
+    setRemoteBusy(true)
+    setRemoteError('')
+    try {
+      setRemote(await window.nexus.remote[operation]())
+      setShowRemoteKey(false)
+    } catch (error) {
+      setRemoteError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setRemoteBusy(false)
+    }
+  }
+  useEffect(() => {
+    void window.nexus.remote.status().then(setRemote)
+      .catch(error => setRemoteError(String(error)))
+  }, [])
 
   const reload = () => void window.nexus.settings.all().then(setSettings)
   useEffect(reload, [])
@@ -86,6 +108,53 @@ export function SettingsView() {
             <div>Local database: SQLite in user-data folder (survives updates)</div>
             <div>Shortcuts: <kbd>Ctrl+K</kbd> command palette · <kbd>Ctrl+B</kbd> toggle sidebar</div>
           </div>
+        </div>
+      </Panel>
+
+      <Panel title="Remote Orchestrator — Windows / Android">
+        <div className="space-y-4 text-[13px] text-dim">
+          <p>Управляй очередью NEXUS с другого ПК или Android. Сервер слушает только 127.0.0.1;
+            для доступа снаружи используй приватный Tailscale Serve (HTTPS), а не открытый порт роутера.</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className={`rounded-full px-3 py-1 text-xs ${remote?.enabled ?
+              'bg-green-500/15 text-green-500' : 'bg-panel2 text-dim'}`}>
+              {remote?.enabled ? 'Remote: enabled' : 'Remote: disabled'}
+            </span>
+            <Button variant="primary" disabled={remoteBusy}
+              onClick={() => void changeRemote(remote?.enabled ? 'disable' : 'enable')}>
+              {remote?.enabled ? 'Disable remote access' : 'Enable remote access'}
+            </Button>
+            {remote?.enabled && <Button variant="default" disabled={remoteBusy}
+              onClick={() => void changeRemote('rotate')}>Rotate access key</Button>}
+          </div>
+          {remote?.enabled && <>
+            <div>
+              <p className="mb-1 text-xs font-semibold text-text">Локальная панель</p>
+              <code className="block break-all rounded-lg bg-panel2 p-3">{remote.url}</code>
+            </div>
+            <div>
+              <p className="mb-1 text-xs font-semibold text-text">Access key — только для своих устройств</p>
+              <div className="flex gap-2">
+                <input className="min-w-0 flex-1 rounded-lg bg-panel2 p-2 font-mono text-xs"
+                  readOnly type={showRemoteKey ? 'text' : 'password'} value={remote.token ?? ''} />
+                <Button variant="default" onClick={() => setShowRemoteKey(v => !v)}>
+                  {showRemoteKey ? 'Hide' : 'Show'}
+                </Button>
+                <Button variant="default" onClick={() => {
+                  if (remote.token) void navigator.clipboard.writeText(remote.token)
+                }}>Copy</Button>
+              </div>
+            </div>
+            <div>
+              <p className="mb-1 text-xs font-semibold text-text">На главном ПК (Tailscale должен быть подключён)</p>
+              <code className="block break-all rounded-lg bg-panel2 p-3">{remote.tunnelCommand}</code>
+              <p className="mt-2 text-xs">
+                Выполни команду один раз в PowerShell. На другом ПК открой Tailscale HTTPS-адрес этого устройства.
+                В APK укажи тот же адрес и введи ключ из панели. Не используй Funnel или публичный порт.
+              </p>
+            </div>
+          </>}
+          {remoteError && <p role="alert" className="text-red-500">{remoteError}</p>}
         </div>
       </Panel>
 
