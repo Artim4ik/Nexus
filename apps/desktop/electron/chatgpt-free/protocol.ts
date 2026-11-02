@@ -100,9 +100,9 @@ export function validateWorkerReport(input: unknown, job: ChatHarnessJob, roleId
   const r = input as Record<string, unknown>
   if (r.version !== 1 || r.job_id !== job.id || r.worker_id !== roleId ||
       (r.status !== 'completed' && r.status !== 'blocked') ||
-      typeof r.summary !== 'string' || r.summary.length < 3 || r.summary.length > 2000 ||
+      typeof r.summary !== 'string' || r.summary.trim().length < 3 || r.summary.length > 2000 ||
       !Array.isArray(r.evidence) || r.evidence.length > 20 ||
-      !r.evidence.every((e: unknown) => typeof e === 'string' && e.length > 0 && e.length <= 300) ||
+      !r.evidence.every((e: unknown) => typeof e === 'string' && e.trim().length > 0 && e.length <= 300) ||
       (r.commit_sha !== undefined && (typeof r.commit_sha !== 'string' || !/^[a-f0-9]{40}$/.test(r.commit_sha))) ||
       (r.pr_url !== undefined && (typeof r.pr_url !== 'string' || !/^https:\/\/github\.com\/Artim4ik\/[a-zA-Z0-9_.-]+\/pull\/[0-9]+$/.test(r.pr_url))) ||
       (r.test_result !== undefined && (typeof r.test_result !== 'string' || r.test_result.length > 300))) {
