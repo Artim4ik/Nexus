@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
@@ -80,6 +80,60 @@ describe('Roblox OAuth logout and pending login isolation', () => {
       expect(oauth.getStatus().authenticated).toBe(false)
       expect(oauth.getActiveUniverseId()).toBeNull()
       expect(existsSync(path)).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects logout on an undeletable credential path instead of falsely signing out, then permits retry', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nexus-oauth-logout-delete-failure-'))
+    const path = join(dir, 'roblox-auth.bin')
+    const backup = join(dir, 'roblox-auth.backup')
+    try {
+      writeFileSync(path, secureStorage.encryptString(JSON.stringify({
+        tokens: {
+          accessToken: 'saved-access',
+          refreshToken: 'saved-refresh',
+          expiresAt: Date.now() + 3600_000,
+          tokenType: 'Bearer',
+          scope: 'openid profile',
+        },
+        userInfo: { sub: '123', name: 'Creator' },
+        universeId: '456',
+        apiKey: null,
+      })))
+      const oauth = new RobloxOAuthManager({
+        storageDir: dir,
+        clientId: '1426425950119854746',
+        secureStorage,
+      })
+      const ciphertext = readFileSync(path)
+      // Deterministic cross-platform deletion failure: unlinkSync cannot
+      // unlink a directory, regardless of file permissions or runner user.
+      renameSync(path, backup)
+      mkdirSync(path)
+      expect(() => oauth.logout()).toThrow()
+      expect(oauth.getStatus()).toMatchObject({
+        authenticated: true, authMethod: 'oauth', user: { sub: '123' },
+      })
+      expect(oauth.getActiveUniverseId()).toBe('456')
+      rmSync(path, { recursive: true })
+      renameSync(backup, path)
+      expect(readFileSync(path)).toEqual(ciphertext)
+      const restarted = new RobloxOAuthManager({
+        storageDir: dir,
+        clientId: '1426425950119854746',
+        secureStorage,
+      })
+      expect(restarted.getStatus().authenticated).toBe(true)
+      oauth.logout()
+      expect(oauth.getStatus().authenticated).toBe(false)
+      expect(existsSync(path)).toBe(false)
+      expect(new RobloxOAuthManager({
+        storageDir: dir,
+        clientId: '1426425950119854746',
+        secureStorage,
+      }).getStatus().authenticated).toBe(false)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

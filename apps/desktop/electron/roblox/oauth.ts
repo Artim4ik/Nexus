@@ -547,13 +547,18 @@ export class RobloxOAuthManager {
     // Logging out while the browser is open must revoke the pending login
     // intent too; otherwise a late callback can restore tokens after logout.
     this.cancelAuth('Roblox login canceled by logout')
+    // Do not report a successful logout while the encrypted session still
+    // exists on disk: otherwise restarting NEXUS silently signs back in.
+    // ENOENT is fine (already logged out), but permission/I/O errors must
+    // reach the renderer so the user can retry.
+    try {
+      unlinkSync(this.tokenFilePath())
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
     this.tokens = null
     this.userInfo = null
     this.activeUniverseId = null
     this.manualApiKey = null
-    try {
-      const file = this.tokenFilePath()
-      if (existsSync(file)) unlinkSync(file)
-    } catch { /* ignore */ }
   }
 }
