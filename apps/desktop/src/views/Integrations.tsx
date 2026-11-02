@@ -428,7 +428,9 @@ export function IntegrationsView() {
             </div>
           )}
           <p className="text-[12px] text-dim">
-            Studio: File → Bisector/Extensions → включи MCP-мост, Studio должен быть запущен.
+            Roblox Studio → Assistant → Assistant Settings → MCP Servers: включи MCP Server
+            и оставь Studio с открытой игрой. NEXUS автоматически использует Windows-команду
+            из раздела JSON Configuration (cmd.exe + mcp.bat); вставлять JSON в NEXUS не нужно.
             Все правки идут через safety-конвейер: снапшот → классификация → одобрение → применение → откат.
           </p>
         </div>

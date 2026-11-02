@@ -3,7 +3,8 @@
  *
  * Two transports:
  *  - stdio (DEFAULT): spawns the REAL Roblox Studio bridge via
- *    `%LOCALAPPDATA%\Roblox\mcp.bat` (cmd.exe /c, JSON-RPC over stdio).
+ *    `cmd.exe /c cd /d "%LOCALAPPDATA%\\Roblox" && .\\mcp.bat`
+ *    (Roblox Studio Assistant Settings -> MCP Servers, JSON-RPC over stdio).
  *  - legacy Streamable HTTP (any http://… argument), kept for custom bridges.
  *
  * Tool names drift between Studio versions, so operations resolve against
@@ -22,6 +23,20 @@ export const DEFAULT_STUDIO_MCP_URL = 'http://127.0.0.1:43111/mcp'
 /** Path of the real Studio MCP bridge (verified on this machine). */
 export function studioMcpBatPath(): string {
   return join(process.env['LOCALAPPDATA'] ?? '', 'Roblox', 'mcp.bat')
+}
+
+/**
+ * Matches the Windows MCP command shown in Studio -> Assistant Settings ->
+ * MCP Servers. The Roblox directory is quoted because Windows user profiles
+ * may contain spaces. Only fixed command literals are passed to cmd.exe;
+ * no task text, project path or user-provided command is interpolated.
+ */
+export function studioMcpWindowsStdioOptions() {
+  return {
+    command: 'cmd.exe',
+    args: ['/c', 'cd /d "%LOCALAPPDATA%\\Roblox" && .\\mcp.bat'],
+    stderr: 'pipe' as const,
+  }
 }
 
 /** Operation → candidate Studio tool names, most preferred first.
@@ -242,11 +257,7 @@ export class StudioMcpClient {
     } else {
       this.url = null
       this.transportKind = 'stdio'
-      transport = new StdioClientTransport({
-        command: 'cmd.exe',
-        args: ['/c', studioMcpBatPath()],
-        stderr: 'pipe',
-      })
+      transport = new StdioClientTransport(studioMcpWindowsStdioOptions())
     }
 
     const client = new Client({ name: 'nexus-desktop', version: '0.1.0' })
