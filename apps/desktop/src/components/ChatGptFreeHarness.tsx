@@ -157,6 +157,13 @@ export function ChatGptFreeHarnessPanel({projects}:{projects:Project[]}) {
           <Button disabled={busy||(w.role==='worker'&&!job.approvedPlan)} onClick={()=>copyRole(w.id)}>
             Copy role prompt + open new chat
           </Button>
+          <Button disabled={busy||(w.role==='worker'&&!job.approvedPlan)}
+            onClick={()=>void action(async()=>{
+              await window.nexus.chatgpt.harness.openDesktopDraft(job.id,w.id)
+              setNote('ChatGPT Desktop draft opened if codex:// is installed. Verify, press Send yourself, then bind its actual conversation URL.')
+            })}>
+            Open ChatGPT Desktop draft (prefill only)
+          </Button>
           {w.chatUrl&&<Button onClick={()=>void action(()=>window.nexus.chatgpt.harness.openChat(w.chatUrl!))}>Open linked existing chat</Button>}
           <Field label="Use existing chat URL or attach newly opened conversation">
             <Input value={links[w.id]??w.chatUrl??''} onChange={e=>setLinks(old=>({...old,[w.id]:e.target.value}))}
