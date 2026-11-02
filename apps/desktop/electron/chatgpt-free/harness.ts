@@ -3,7 +3,7 @@ import { dirname, join, relative, isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
   createHarnessJob, deriveHarnessState, withRoleChat, withWorkerReport, verifyWorker, acceptFinal,
-  validateWorkerReport, type ChatHarnessJob,
+  validateWorkerReport, validateHarnessPlan, stageHarnessPlan, approveHarnessPlan, type ChatHarnessJob,
 } from './protocol.js'
 import { GitHubRelayClient } from './relay-client.js'
 
@@ -70,8 +70,18 @@ export class ChatGptFreeHarness {
       throw Error('One ChatGPT conversation cannot impersonate two worker identities')
     return this.replace(withRoleChat(job,roleId,url))
   }
+  approvePlan(id:string):ChatHarnessJob {
+    return this.replace(approveHarnessPlan(this.get(id)))
+  }
   async refresh(id:string):Promise<ChatHarnessJob> {
     let job=this.get(id)
+    const incoming=await this.relay.plan(id)
+    if(incoming!==null){
+      const plan=validateHarnessPlan(incoming,job)
+      const accepted=job.approvedPlan && JSON.stringify(job.approvedPlan)===JSON.stringify(plan)
+      const pending=job.pendingPlan && JSON.stringify(job.pendingPlan)===JSON.stringify(plan)
+      if(!accepted&&!pending)job=stageHarnessPlan(job,plan)
+    }
     for(const worker of job.workers){
       if(!worker.chatUrl)continue
       const raw=await this.relay.report(id,worker.id)
