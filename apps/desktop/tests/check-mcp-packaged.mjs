@@ -42,10 +42,28 @@ try {
   await connecting
   const tools = (await client.listTools(undefined, { timeout: 20_000 })).tools
   const names = tools.map(t => t.name)
-  for (const name of ['nexus_list_folders', 'nexus_search_knowledge', 'nexus_studio_status']) {
+  for (const name of ['nexus_list_folders', 'nexus_get_index_status', 'nexus_search_knowledge', 'nexus_studio_status']) {
     if (!names.includes(name)) throw Error('Missing packaged MCP tool ' + name)
   }
-  console.log('Packaged NEXUS MCP initialized: ' + names.length + ' real tools')
+
+  // Tool discovery alone does not prove that the installed executable can
+  // dispatch calls through its bundled asar server and native SQLite module.
+  // Exercise two local, read-only tool calls against this isolated workspace.
+  for (const name of ['nexus_list_folders', 'nexus_get_index_status']) {
+    const result = await client.callTool({ name, arguments: {} })
+    if (result.isError) throw Error('Packaged MCP tool call failed: ' + name)
+    const text = result.content?.find(item => item.type === 'text')?.text
+    if (typeof text !== 'string') throw Error('Missing packaged MCP tool result: ' + name)
+    const payload = JSON.parse(text)
+    if (payload.workspaceId !== 'packaged-smoke-test') {
+      throw Error('Packaged MCP tool returned the wrong workspace: ' + name)
+    }
+    if (name === 'nexus_list_folders' && !Array.isArray(payload.folders)) {
+      throw Error('Packaged MCP folder tool returned invalid data')
+    }
+  }
+  console.log('Packaged NEXUS MCP initialized: ' + names.length +
+    ' real tools; two read-only tools/call requests succeeded')
 } catch (error) {
   // This CI-only diagnostic is intentionally bounded; it is not sent to renderer.
   throw new Error('Installed NEXUS.exe MCP handshake failed: ' + String(error) +
