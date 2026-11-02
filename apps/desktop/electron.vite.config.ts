@@ -16,7 +16,7 @@ export default defineConfig({
     build: {
       // embedded-postgres selects a platform-specific native package at runtime.
       // Never bundle another OS binary into the Windows Electron entry.
-      rollupOptions: { external: [/^@embedded-postgres\\//] },
+      rollupOptions: { external: [/^@embedded-postgres\//] },
       outDir: 'out/main',
       lib: {
         entry: {
