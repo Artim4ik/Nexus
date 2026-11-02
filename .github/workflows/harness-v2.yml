@@ -7,6 +7,7 @@ on:
       - 'apps/desktop/electron/orchestrator/**'
       - 'apps/desktop/tests/harness-*.test.ts'
       - 'apps/desktop/tests/harness-*.test.tsx'
+      - 'apps/desktop/vitest.config.ts'
       - 'apps/desktop/src/components/HarnessObservability.tsx'
       - 'apps/desktop/src/views/CommandCenter.tsx'
       - 'packages/shared/src/orchestration.ts'
