@@ -62,28 +62,23 @@ export class AgentRegistry extends EventEmitter {
     const adapter = this.adapters.get(kind)
     if (!adapter) throw new Error(`unknown agent kind: ${kind}`)
     if (this.running.has(taskId)) throw new Error(`task ${taskId} already running`)
+    // A fast adapter may emit 'finished' before its run() promise resolves.
+    // Install completion tracking BEFORE invoking it, and never re-register an
+    // already-finished task as running. Clear stale results when retrying.
+    this.finalEvents.delete(taskId)
+    let finished = false
     const forward = (ev: AgentEvent) => {
-      if (ev.type === 'finished') this.finalEvents.set(taskId, ev)
+      if (ev.type === 'finished') {
+        if (finished) return // a close/error pair must not finalize twice
+        finished = true
+        this.finalEvents.set(taskId, ev)
+        this.running.delete(taskId)
+        this.emit(`finished:${taskId}`)
+      }
       this.emit('agent-event', { taskId, kind, ev })
     }
     const handle = await adapter.run(taskId, spec, forward)
-    this.running.set(taskId, { taskId, kind, handle, startedAt: Date.now() })
-    // Auto-clean long after timeout; adapters own their lifecycle.
-    const reap = setInterval(() => {
-      if (!this.running.has(taskId)) clearInterval(reap)
-    }, 60_000)
-    reap.unref?.()
-    void this.once(`finished:${taskId}`, () => {
-      clearInterval(reap)
-      this.running.delete(taskId)
-    })
-    const cleanup = (payload: { taskId: string; ev: AgentEvent }): void => {
-      if (payload.taskId === taskId && payload.ev.type === 'finished') {
-        this.off('agent-event', cleanup)
-        this.emit(`finished:${taskId}`)
-      }
-    }
-    this.on('agent-event', cleanup)
+    if (!finished) this.running.set(taskId, { taskId, kind, handle, startedAt: Date.now() })
     return handle
   }
 
