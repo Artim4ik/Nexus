@@ -50,7 +50,10 @@ export default defineConfig({
     build: {
       outDir: 'out/renderer',
       rollupOptions: {
-        input: resolve(__dirname, 'src/index.html'),
+        input: {
+          desktop: resolve(__dirname, 'src/index.html'),
+          remote: resolve(__dirname, 'src/remote.html'),
+        },
       },
     },
   },
