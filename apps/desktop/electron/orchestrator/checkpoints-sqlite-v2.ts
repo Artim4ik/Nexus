@@ -54,10 +54,9 @@ function mapClaim(row: ClaimRow | undefined): ExecutionClaim | undefined {
     token: row.token,
     claimedAt: row.claimed_at,
     expiresAt: row.expires_at,
-    // Do not coerce arbitrary database values into true/false.
-    effectStarted: row.effect_started as unknown as boolean,
-    ...(row.effect_started === 0 ? { effectStarted: false } :
-      row.effect_started === 1 ? { effectStarted: true } : {}),
+    // Preserve malformed database values as invalid, rather than coercing.
+    effectStarted: row.effect_started === 0 ? false : row.effect_started === 1 ? true :
+      row.effect_started as unknown as boolean,
   }
 }
 
@@ -168,11 +167,12 @@ export class SqliteCheckpointStore implements CheckpointPersistenceAdapter {
         'SELECT * FROM harness_tool_receipts WHERE receipt_id = ? OR task_id = ?',
       ).all(receipt.receiptId, taskId) as ReceiptRow[]
       if (old.length > 0) {
-        if (old.length === 1 && old[0].receipt_id === receipt.receiptId &&
-            old[0].task_id === taskId &&
-            old[0].idempotency_key === receipt.idempotencyKey &&
-            old[0].verified === 1 && old[0].outcome === receipt.outcome &&
-            old[0].claim_token === claimToken) return
+        const prior = old[0]
+        if (old.length === 1 && prior && prior.receipt_id === receipt.receiptId &&
+            prior.task_id === taskId &&
+            prior.idempotency_key === receipt.idempotencyKey &&
+            prior.verified === 1 && prior.outcome === receipt.outcome &&
+            prior.claim_token === claimToken) return
         throw new Error('Contradictory or replayed receipt')
       }
       const status = this.raw.prepare('SELECT status FROM tasks WHERE id = ?')
