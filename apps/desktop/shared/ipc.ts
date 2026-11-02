@@ -210,6 +210,11 @@ export interface NexusApi {
     search(query: string, projectId: string | null): Promise<DocRow[]>
   }
 
+  /* ChatGPT browser advisory handoff (manual: never a CLI worker) */
+  chatgpt: {
+    openNew(): Promise<void>
+  }
+
   /* agents */
   agents: {
     discover(): Promise<AgentDiscoverInfo[]>
