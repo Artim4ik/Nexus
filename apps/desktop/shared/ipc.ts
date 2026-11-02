@@ -220,6 +220,7 @@ export interface NexusApi {
       create(input: { title:string; goal:string; projectId:string; workerCount:number; createFolder:boolean }): Promise<ChatHarnessJob>
       bind(jobId:string,roleId:string,url:string): Promise<ChatHarnessJob>
       refresh(jobId:string): Promise<ChatHarnessJob>
+      approvePlan(jobId:string): Promise<ChatHarnessJob>
       verify(jobId:string,roleId:string): Promise<ChatHarnessJob>
       finish(jobId:string): Promise<ChatHarnessJob>
       prompt(jobId:string,roleId:string): Promise<string>
