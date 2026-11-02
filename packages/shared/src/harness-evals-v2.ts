@@ -39,7 +39,7 @@ export interface HarnessEvidenceReceipt {
 }
 
 export interface HarnessEvaluationOptions {
-  /** Minimum grounded score for PASS, 0..100. Default: 100. */
+  /** Minimum grounded score for PASS, >0..100. Default: 100. */
   readonly minScore?: number
 }
 
@@ -113,8 +113,8 @@ export function evaluateHarnessEvidence(
   options: HarnessEvaluationOptions = {},
 ): HarnessEvaluation {
   const minScore = options.minScore ?? 100
-  if (!Number.isFinite(minScore) || minScore < 0 || minScore > 100) {
-    throw new Error('minScore must be between 0 and 100')
+  if (!Number.isFinite(minScore) || minScore <= 0 || minScore > 100) {
+    throw new Error('minScore must be greater than 0 and at most 100')
   }
   if (checks.length === 0) throw new Error('At least one acceptance check is required')
   const checkIds = new Set<string>()
@@ -160,13 +160,14 @@ export function evaluateHarnessEvidence(
     }))
   }
 
-  const score = Math.round((passedWeight / totalWeight) * 10000) / 100
-  const possibleScore = Math.round(((passedWeight + unverifiedWeight) / totalWeight) * 10000) / 100
+  const exactScore = (passedWeight / totalWeight) * 100
+  const exactPossibleScore = ((passedWeight + unverifiedWeight) / totalWeight) * 100
+  const score = Math.round(exactScore * 100) / 100
   const criticalFailure = results.some((check) => check.critical && check.verdict === 'FAIL')
   const hasUnverified = results.some((check) => check.verdict === 'UNVERIFIED')
-  const verdict: EvidenceVerdict = criticalFailure || possibleScore < minScore ? 'FAIL'
+  const verdict: EvidenceVerdict = criticalFailure || exactPossibleScore < minScore ? 'FAIL'
     : hasUnverified ? 'UNVERIFIED'
-    : score >= minScore ? 'PASS' : 'FAIL'
+    : exactScore >= minScore ? 'PASS' : 'FAIL'
   return Object.freeze({
     verdict, score, minScore, passedWeight, failedWeight, unverifiedWeight,
     checks: Object.freeze(results),
