@@ -48,10 +48,32 @@ describe('ChatGPT Free NEXUS coordinator',()=>{
  })
  it('rejects blocked worker and reports without evidence',()=>{
    let job=make()
+   job=approveHarnessPlan(stageHarnessPlan(job,validateHarnessPlan({
+     version:1,job_id:job.id,assignments:job.workers.filter(w=>w.role==='worker')
+       .map(w=>({worker_id:w.id,title:w.id,instructions:'Scoped task',acceptance:['Observed test result']})),
+   },job)))
    job=withWorkerReport(job,'worker-01',{...report('worker-01'),status:'blocked'})
    expect(()=>verifyWorker(job,'worker-01')).toThrow()
    job=withWorkerReport(job,'worker-01',{...report('worker-01'),evidence:[]})
    expect(()=>verifyWorker(job,'worker-01')).toThrow()
+ })
+ it('requires measurable non-empty acceptance criteria for every worker',()=>{
+   const job=make()
+   const assignments=job.workers.filter(w=>w.role==='worker')
+     .map(w=>({worker_id:w.id,title:w.id,instructions:'Scoped task',acceptance:['Real test']}))
+   expect(()=>validateHarnessPlan({version:1,job_id:job.id,
+     assignments:assignments.map((a,i)=>i===0?{...a,acceptance:[]}:a)},job)).toThrow()
+   expect(()=>validateHarnessPlan({version:1,job_id:job.id,
+     assignments:assignments.map((a,i)=>i===0?{...a,acceptance:['  ']}:a)},job)).toThrow()
+ })
+ it('rejects premature worker reports without preventing a later plan approval',()=>{
+   let job=make()
+   expect(()=>withWorkerReport(job,'worker-01',report('worker-01'))).toThrow(/approved coordinator plan/)
+   job=approveHarnessPlan(stageHarnessPlan(job,validateHarnessPlan({
+     version:1,job_id:job.id,assignments:job.workers.filter(w=>w.role==='worker')
+       .map(w=>({worker_id:w.id,title:w.id,instructions:'Scoped task',acceptance:['Observed test result']})),
+   },job)))
+   expect(withWorkerReport(job,'worker-01',report('worker-01')).workers[1]?.state).toBe('reported')
  })
  it('produces role prompts with real GitHub request/report protocol, not fake chat creation',()=>{
    const prompt=buildChatRolePrompt(make(),'orchestrator')
