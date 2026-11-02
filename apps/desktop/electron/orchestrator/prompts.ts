@@ -43,6 +43,16 @@ const ORCHESTRATOR_PLANNER_PROMPT = [
   "where dependsOn refers to 0-based indices of earlier tasks. Never omit acceptanceCriteria.",
 ].join('\n')
 
+/** Always supply the required DAG schema to the actual CLI planner invocation. */
+export function buildOrchestratorPlanPrompt(request: string): string {
+  return [ORCHESTRATOR_PLANNER_PROMPT, '', '--- USER REQUEST ---',request,
+    '', '--- REQUIRED OUTPUT ---',
+    'Return exactly one JSON object containing tasks; do not return a top-level goal/constraints instead.',
+    'Each task requires title, role, prompt, dependsOn, acceptanceCriteria and needsApproval.',
+    'Put user constraints into individual worker prompts. Zero-based dependencies only.',
+    'Do not run the plan or imply Blender/Studio MCP is connected unless probed.'].join('\n')
+}
+
 export const ROLE_SPECS: Record<SubagentRole, RoleSpec> = {
   research: {
     role: 'research',
