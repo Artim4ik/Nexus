@@ -32,7 +32,7 @@ function fakePowerShell(mode: 'epipe' | 'success') {
         if (mode === 'epipe') {
           child.stdin.emit('error', new Error('write EPIPE'))
         } else {
-          child.stdout.emit('data', Buffer.from('opened:1\\n'))
+          child.stdout.emit('data', Buffer.from('opened:1\n'))
           child.emit('close', 0)
         }
       })
