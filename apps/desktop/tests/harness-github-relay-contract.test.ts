@@ -25,6 +25,15 @@ describe('Artem GitHub Terminal Relay native request contract',()=>{
    expect(()=>buildRelayRequest({...base,type:'workspace.test',runner:'powershell'},id)).toThrow()
    expect(buildRelayRequest({...base,type:'workspace.test',runner:'python-syntax'},id).runner).toBe('python-syntax')
  })
+ it('rejects non-string and oversized patch match fields from untrusted IPC',()=>{
+   const base={type:'workspace.patch' as const,root:'project',path:'src/test.txt',
+     purpose:'Replace exact content',content:'new'}
+   for(const find of [{},[],42,true]) {
+     expect(()=>buildRelayRequest({...base,find} as unknown as Parameters<typeof buildRelayRequest>[0],id)).toThrow('Invalid scoped Relay action')
+   }
+   expect(()=>buildRelayRequest({...base,find:'🔒'.repeat(2000)},id)).toThrow('Invalid scoped Relay action')
+   expect(buildRelayRequest({...base,find:'old'},id).find).toBe('old')
+ })
  it('keeps trusted relay id/version even when an IPC payload contains spoofed metadata',()=>{
    const payload={
      type:'workspace.read' as const,root:'project',path:'scenes/test.py',purpose:'Inspect',
