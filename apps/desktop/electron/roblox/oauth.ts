@@ -11,7 +11,7 @@
  */
 import { createServer, type Server } from 'node:http'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, unlinkSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import type { RobloxOAuthTokens, RobloxUserInfo, RobloxAuthStatus } from '@nexus/shared'
 
@@ -163,7 +163,22 @@ export class RobloxOAuthManager {
     const data = this.secureStorage?.isEncryptionAvailable()
       ? this.secureStorage.encryptString(payload)
       : Buffer.from(payload, 'utf8')
-    writeFileSync(file, data, { mode: 0o600 })
+    // Write to a private sibling file and atomically replace the encrypted
+    // credential file. A partial/failed write must never corrupt the last
+    // recoverable OAuth refresh token or API key on disk.
+    const temp = `${file}.${process.pid}.tmp`
+    let tempWritten = false
+    try {
+      // Exclusive creation rejects stale files and symlinks instead of
+      // overwriting arbitrary targets through a predictable temp name.
+      writeFileSync(temp, data, { mode: 0o600, flag: 'wx' })
+      tempWritten = true
+      renameSync(temp, file)
+    } finally {
+      if (tempWritten) {
+        try { unlinkSync(temp) } catch { /* moved or best-effort cleanup */ }
+      }
+    }
   }
 
   /** Generates PKCE code_verifier and code_challenge. */
