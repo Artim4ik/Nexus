@@ -147,36 +147,41 @@ export class RobloxOpenCloudClient {
     init: RequestInit,
     attempt = 0,
   ): Promise<T> {
+    let res: Response
     try {
-      const res = await fetch(url, init)
-
-      if (res.status === 429) {
-        if (attempt >= this.maxRetries) {
-          throw new Error(`Roblox Open Cloud rate limit exceeded (429) after ${attempt} retries`)
-        }
-        const retryAfterHeader = res.headers.get('Retry-After')
-        let delayMs = retryAfterHeader ? parseInt(retryAfterHeader, 10) * 1000 : 1500 * Math.pow(2, attempt)
-        if (isNaN(delayMs) || delayMs <= 0) delayMs = 2000
-        // Jitter: +/- 20%
-        delayMs += Math.floor(Math.random() * 500)
-        await new Promise((r) => setTimeout(r, delayMs))
-        return await this.fetchWithRetry<T>(url, init, attempt + 1)
-      }
-
-      if (!res.ok) {
-        const errorText = await res.text()
-        throw new Error(`Roblox API Error [${res.status}]: ${errorText}`)
-      }
-
-      return (await res.json()) as T
-    } catch (err: unknown) {
-      if (attempt < this.maxRetries && err instanceof Error && !err.message.includes('401') && !err.message.includes('403')) {
-        const delayMs = 1000 * Math.pow(2, attempt)
-        await new Promise((r) => setTimeout(r, delayMs))
-        return await this.fetchWithRetry<T>(url, init, attempt + 1)
-      }
-      throw err
+      res = await fetch(url, init)
+    } catch (error) {
+      // Only network failures and transient server responses are eligible
+      // for exponential retry. HTTP client errors must fail immediately.
+      if (attempt >= this.maxRetries) throw error
+      await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, attempt)))
+      return this.fetchWithRetry<T>(url, init, attempt + 1)
     }
+
+    if (res.status === 429) {
+      // Do not catch a nested retry's terminal 429 and retry it a second
+      // time: that previously exceeded maxRetries exponentially.
+      if (attempt >= this.maxRetries) {
+        throw new Error(`Roblox Open Cloud rate limit exceeded (429) after ${attempt} retries`)
+      }
+      const retryAfterHeader = res.headers.get('Retry-After')
+      let delayMs = retryAfterHeader ? parseInt(retryAfterHeader, 10) * 1000 : 1500 * Math.pow(2, attempt)
+      if (isNaN(delayMs) || delayMs <= 0) delayMs = 2000
+      delayMs += Math.floor(Math.random() * 500)
+      await new Promise((r) => setTimeout(r, delayMs))
+      return this.fetchWithRetry<T>(url, init, attempt + 1)
+    }
+
+    if (!res.ok) {
+      const errorText = await res.text()
+      if (res.status >= 500 && attempt < this.maxRetries) {
+        await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, attempt)))
+        return this.fetchWithRetry<T>(url, init, attempt + 1)
+      }
+      throw new Error(`Roblox API Error [${res.status}]: ${errorText}`)
+    }
+
+    return (await res.json()) as T
   }
 
   /**
