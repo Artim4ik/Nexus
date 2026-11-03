@@ -11,7 +11,7 @@
  */
 import { createServer, type Server } from 'node:http'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync, unlinkSync, renameSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, unlinkSync, renameSync, openSync, closeSync } from 'node:fs'
 import { join } from 'node:path'
 import type { RobloxOAuthTokens, RobloxUserInfo, RobloxAuthStatus } from '@nexus/shared'
 
@@ -167,16 +167,25 @@ export class RobloxOAuthManager {
     // credential file. A partial/failed write must never corrupt the last
     // recoverable OAuth refresh token or API key on disk.
     const temp = `${file}.${process.pid}.tmp`
-    let tempWritten = false
+    let fd: number | null = null
+    let created = false
     try {
-      // Exclusive creation rejects stale files and symlinks instead of
-      // overwriting arbitrary targets through a predictable temp name.
-      writeFileSync(temp, data, { mode: 0o600, flag: 'wx' })
-      tempWritten = true
+      // Exclusive open rejects stale files and symlinks. Record ownership
+      // before writing: a partial ENOSPC/EIO write must not strand a .tmp
+      // file that prevents every subsequent credential update.
+      fd = openSync(temp, 'wx', 0o600)
+      created = true
+      writeFileSync(fd, data)
+      closeSync(fd)
+      fd = null
       renameSync(temp, file)
     } finally {
-      if (tempWritten) {
-        try { unlinkSync(temp) } catch { /* moved or best-effort cleanup */ }
+      if (fd !== null) {
+        try { closeSync(fd) } catch { /* best-effort close after write failure */ }
+      }
+      // Never delete a pre-existing path when exclusive open failed.
+      if (created) {
+        try { unlinkSync(temp) } catch { /* renamed or best-effort cleanup */ }
       }
     }
   }
