@@ -436,14 +436,15 @@ export class RobloxOAuthManager {
 
     if (!res.ok) {
       const errText = await res.text()
-      // A temporary Roblox outage or rate limit must not destroy the user's
-      // encrypted refresh token. Only explicit revocation invalidates it.
+      // Temporary outages, rate limits, or an ambiguous 401 (for example
+      // invalid_client) must not destroy a recoverable encrypted refresh token.
+      // Only an explicit invalid_grant response proves revocation.
       let oauthError: unknown
       try {
         oauthError = (JSON.parse(errText) as { error?: unknown }).error
       } catch { /* Non-JSON errors are not proof of token revocation. */ }
       if (this.tokens === session &&
-          (res.status === 401 || (res.status === 400 && oauthError === 'invalid_grant'))) {
+          ((res.status === 400 || res.status === 401) && oauthError === 'invalid_grant')) {
         this.tokens = null
         try { this.saveTokens() }
         catch (error) {
