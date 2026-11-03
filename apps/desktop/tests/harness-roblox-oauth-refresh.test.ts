@@ -119,13 +119,13 @@ describe('Roblox OAuth refresh recovery', () => {
     }
   })
 
-  it('clears revoked credentials only for explicit invalid_grant responses', async () => {
+  it.each([400, 401])('clears revoked credentials only for explicit HTTP %i invalid_grant responses', async (status) => {
     const dir = mkdtempSync(join(tmpdir(), 'nexus-oauth-revoked-'))
     try {
       const oauth = expiredSession(dir)
       vi.stubGlobal('fetch', vi.fn(async () => new Response(
         JSON.stringify({ error: 'invalid_grant', error_description: 'Refresh token revoked' }),
-        { status: 400, headers: { 'content-type': 'application/json' } },
+        { status, headers: { 'content-type': 'application/json' } },
       )))
 
       expect(await oauth.getValidAccessToken()).toBeNull()
