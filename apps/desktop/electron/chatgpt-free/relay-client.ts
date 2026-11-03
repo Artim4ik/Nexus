@@ -21,7 +21,7 @@ export function buildRelayRequest(action:WorkspaceAction,id:string):Record<strin
       ['.git','.ssh','.aws','appdata','windows','system32','node_modules','terminal-queue'].includes(x.toLowerCase()))||
     typeof action.purpose!=='string'||!action.purpose.trim()||action.purpose.length>240||
     (['workspace.write','workspace.patch'].includes(action.type) && (typeof action.content!=='string'||Buffer.byteLength(action.content,'utf8')>6000))||
-    (action.type==='workspace.patch'&&(!action.find||action.find.length>6000))||
+    (action.type==='workspace.patch'&&(typeof action.find!=='string'||!action.find||Buffer.byteLength(action.find,'utf8')>6000))||
     (action.type==='workspace.test'&&!['node-syntax','python-syntax','git-diff-check'].includes(action.runner||''))) throw Error('Invalid scoped Relay action')
   // Never spread caller-controlled properties after trusted envelope fields:
   // a malformed IPC object could otherwise replace the checked id/version.
@@ -55,6 +55,13 @@ export class GitHubRelayClient {
         // request, not throw from an EventEmitter callback and crash Electron.
         try { resolve(JSON.parse(stdout)) }
         catch { reject(new Error('gh api returned invalid JSON')) }
+      })
+      // gh may exit before consuming the JSON request (for example EPIPE).
+      // An unhandled stdin error would otherwise terminate Electron.
+      p.stdin.once('error',()=>{
+        clearTimeout(timer)
+        p.kill()
+        reject(new Error('gh api request input failed'))
       })
       p.stdin.end(input)
     })
