@@ -46,6 +46,9 @@ export class ChatGptFreeHarness {
   create(input:{title:string;goal:string;projectRoot:string;createFolder:boolean;workerCount:number}):ChatHarnessJob {
     const root=realpathSync(input.projectRoot)
     const id='job-'+randomUUID()
+    // Validate the requested 1–20 workers and required fields BEFORE mkdir.
+    // Otherwise an invalid job leaves an orphaned task directory on disk.
+    const validatedJob=createHarnessJob(id,input.title,input.goal,root,root,input.workerCount)
     let workspace=root
     if(input.createFolder){
       const taskBase=join(root,'NEXUS-ChatGPT-Tasks')
@@ -66,7 +69,7 @@ export class ChatGptFreeHarness {
       }
       workspace=canonical
     }
-    const job=createHarnessJob(id,input.title,input.goal,root,workspace,input.workerCount)
+    const job={...validatedJob,workspacePath:workspace}
     this.save([...this.load(),job])
     return job
   }
