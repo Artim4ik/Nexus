@@ -38,6 +38,14 @@ describe('GitHub Relay gh subprocess response safety', () => {
     await expect(request).rejects.toThrow('gh api returned invalid JSON')
   })
 
+  it('rejects gh stdin EPIPE without an unhandled stream error', async () => {
+    const child = mockGhProcess()
+    const request = new GitHubRelayClient().enqueue(action)
+    child.stdin.emit('error', Object.assign(new Error('broken pipe'), { code: 'EPIPE' }))
+    await expect(request).rejects.toThrow('gh api request input failed')
+    expect(child.kill).toHaveBeenCalled()
+  })
+
   it('accepts a valid gh JSON response and returns the generated scoped request ID', async () => {
     const child = mockGhProcess()
     const request = new GitHubRelayClient().enqueue(action)
