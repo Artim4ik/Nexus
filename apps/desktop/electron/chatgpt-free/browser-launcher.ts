@@ -94,6 +94,14 @@ export async function openChatGptDraftsInPowerShell(
       if (code === 0) resolve(stdout)
       else reject(Error('PowerShell could not open all requested ChatGPT tabs'))
     })
+    // PowerShell can exit before consuming stdin (e.g. policy denial or
+    // startup failure). Without an error listener, EPIPE crashes Electron
+    // instead of rejecting this user-initiated tab-opening request.
+    child.stdin.once('error', () => {
+      clearTimeout(timer)
+      child.kill()
+      reject(Error('PowerShell could not receive the tab launcher script'))
+    })
     child.stdin.end(script + '\n')
   })
   const match = /^opened:(\d+)$/m.exec(output)
