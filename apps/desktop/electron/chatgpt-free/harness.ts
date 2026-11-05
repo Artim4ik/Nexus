@@ -124,16 +124,20 @@ export class ChatGptFreeHarness {
     return this.update(id,approveHarnessPlan)
   }
   async refresh(id:string):Promise<ChatHarnessJob> {
-    const incoming=await this.relay.plan(id)
+    // A plan fetched for one coordinator conversation must never be staged
+    // after that identity is replaced (or before a coordinator is linked).
+    const requestedCoordinatorChat=this.get(id).workers.find(w=>w.role==='orchestrator')?.chatUrl
+    const incoming=requestedCoordinatorChat ? await this.relay.plan(id) : null
     // Relay reads are asynchronous. Reload after each await: a user may bind
     // a chat, approve a plan, or verify a worker while the request is pending.
     // Saving the stale pre-await snapshot would erase that durable action.
     let job=this.get(id)
-    if(incoming!==null){
+    if(incoming!==null && job.workers.find(w=>w.role==='orchestrator')?.chatUrl===requestedCoordinatorChat){
       const plan=validateHarnessPlan(incoming,job)
       const accepted=job.approvedPlan && JSON.stringify(job.approvedPlan)===JSON.stringify(plan)
       const pending=job.pendingPlan && JSON.stringify(job.pendingPlan)===JSON.stringify(plan)
       if(!accepted&&!pending)job=this.update(id,current=>{
+        if(current.workers.find(w=>w.role==='orchestrator')?.chatUrl!==requestedCoordinatorChat)return current
         const validated=validateHarnessPlan(incoming,current)
         if(current.approvedPlan && JSON.stringify(current.approvedPlan)===JSON.stringify(validated))return current
         if(current.pendingPlan && JSON.stringify(current.pendingPlan)===JSON.stringify(validated))return current
