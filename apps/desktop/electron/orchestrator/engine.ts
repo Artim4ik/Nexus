@@ -168,6 +168,21 @@ export class Orchestrator extends EventEmitter {
     needsApproval?: boolean
     acceptanceCriteria?: string[]
   }): Promise<TaskRecord> {
+    // A single invalid dependency would otherwise poison the entire persisted
+    // graph: tick() refuses to schedule ANY task when validateTaskGraph fails.
+    // Validate before the first write, including MCP-created tasks.
+    const deps = input.dependsOn ?? []
+    if (new Set(deps).size !== deps.length) {
+      throw new Error('task dependencies must be unique')
+    }
+    if (deps.length && !this.isDbOpen()) {
+      throw new Error('cannot validate task dependencies while the database is unavailable')
+    }
+    for (const depId of deps) {
+      if (!depId || !(await this.getTask(depId))) {
+        throw new Error('task dependency does not exist: ' + depId)
+      }
+    }
     const id = randomUUID()
     const now = new Date().toISOString()
     const row: TaskRow = {
@@ -480,7 +495,14 @@ export class Orchestrator extends EventEmitter {
       const all = await this.listTasks()
       const err = validateTaskGraph(all)
       if (err) {
-        this.emit('error', new Error(err))
+        // EventEmitter throws when 'error' has no listener. A corrupt persisted
+        // graph must be reported, not crash NEXUS or leave an unhandled tick.
+        if (this.listenerCount('error') > 0) this.emit('error', new Error(err))
+        else this.emit('notify', {
+          kind: 'agent_task_escalation',
+          title: 'Task dependency graph invalid',
+          body: err,
+        })
         return
       }
       const byId = new Map(all.map((t) => [t.id, t]))
