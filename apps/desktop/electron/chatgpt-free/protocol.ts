@@ -144,6 +144,14 @@ export function withRoleChat(job: ChatHarnessJob, roleId: string, url: string): 
   if (target.report && target.chatUrl !== chatUrl) {
     throw Error('Cannot rebind a reported worker to a different chat; create a new job')
   }
+  // A staged or human-approved plan belongs to the original coordinator
+  // conversation. Rebinding without resetting that plan would silently give
+  // another chat authority over its assignments and approval provenance.
+  // Reject instead of discarding human-approved state or mutating the job.
+  if (target.role === 'orchestrator' && target.chatUrl !== chatUrl &&
+      (job.pendingPlan || job.approvedPlan)) {
+    throw Error('Cannot rebind coordinator after a plan is staged or approved; create a new job')
+  }
   const next = {...job,finalAccepted:target.chatUrl === chatUrl ? job.finalAccepted : false,workers:job.workers.map(w =>
     w.id === roleId ? {...w,chatUrl,state:w.state === 'unlinked' ? 'linked' as const : w.state} : w)}
   next.status = deriveHarnessState(next)
