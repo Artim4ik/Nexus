@@ -16,7 +16,8 @@ import { KnowledgeStore } from '../electron/knowledge/store.js'
 import { createNexusMcpServer } from '../electron/mcp/nexus-server.js'
 import { StudioMcpClient } from '../electron/mcp/studio-client.js'
 import { FlokzyClient } from '../electron/flokzy/client.js'
-import { settings, telemetryEvents } from '../electron/db/schema.js'
+import { settings, telemetryEvents, tasks } from '../electron/db/schema.js'
+import { eq } from 'drizzle-orm'
 
 describe('NEXUS Full MCP Tool Surface for AI CLIs', () => {
   let tmp: string
@@ -232,6 +233,70 @@ describe('NEXUS Full MCP Tool Surface for AI CLIs', () => {
     })) as any
     const app = JSON.parse(appRes.content[0].text)
     expect(app.approved).toBe(true)
+  })
+
+  it('MCP cannot approve an ungated task', async () => {
+    const created = await client.callTool({ name: 'nexus_create_task', arguments: {
+      title: 'Not approval-gated', role: 'research', prompt: 'Read only', needsApproval: false,
+    } }) as any
+    const id = JSON.parse(created.content[0].text).task.id as string
+    const approved = await client.callTool({ name: 'nexus_approve_task', arguments: { taskId: id } }) as any
+    expect(approved.isError).toBe(true)
+    const [row] = await bundle.db.select().from(tasks).where(eq(tasks.id, id))
+    expect(row?.status).toBe('pending')
+  })
+
+  it('MCP cannot approve the same gated task twice', async () => {
+    const created = await client.callTool({ name: 'nexus_create_task', arguments: {
+      title: 'Only once', role: 'implementation', prompt: 'Safe change', needsApproval: true,
+    } }) as any
+    const id = JSON.parse(created.content[0].text).task.id as string
+    const first = await client.callTool({ name: 'nexus_approve_task', arguments: { taskId: id } }) as any
+    expect(JSON.parse(first.content[0].text).approved).toBe(true)
+    const second = await client.callTool({ name: 'nexus_approve_task', arguments: { taskId: id } }) as any
+    expect(second.isError).toBe(true)
+    const [row] = await bundle.db.select().from(tasks).where(eq(tasks.id, id))
+    expect(row?.status).toBe('ready')
+  })
+
+  it('MCP rejection cascades to descendants and rejected work cannot be reapproved', async () => {
+    const parent = await client.callTool({ name: 'nexus_create_task', arguments: {
+      title: 'Human decision', role: 'implementation', prompt: 'Change one thing', needsApproval: true,
+    } }) as any
+    const parentId = JSON.parse(parent.content[0].text).task.id as string
+    const child = await client.callTool({ name: 'nexus_create_task', arguments: {
+      title: 'Dependent QA', role: 'qa', prompt: 'Verify changed thing',
+      dependsOn: [parentId], needsApproval: false,
+    } }) as any
+    const childId = JSON.parse(child.content[0].text).task.id as string
+
+    const reject = await client.callTool({ name: 'nexus_reject_task', arguments: { taskId: parentId } }) as any
+    expect(JSON.parse(reject.content[0].text).rejected).toBe(true)
+    const rows = await bundle.db.select().from(tasks)
+    expect(rows.find(row => row.id === parentId)?.status).toBe('rejected')
+    expect(rows.find(row => row.id === childId)?.status).toBe('cancelled')
+
+    const retryApproval = await client.callTool({ name: 'nexus_approve_task', arguments: { taskId: parentId } }) as any
+    expect(retryApproval.isError).toBe(true)
+    const [after] = await bundle.db.select().from(tasks).where(eq(tasks.id, parentId))
+    expect(after?.status).toBe('rejected')
+  })
+
+  it('MCP rejects approval while a dependency is unfinished', async () => {
+    const parent = await client.callTool({ name: 'nexus_create_task', arguments: {
+      title: 'Pending research', role: 'research', prompt: 'Gather data',
+    } }) as any
+    const parentId = JSON.parse(parent.content[0].text).task.id as string
+    const child = await client.callTool({ name: 'nexus_create_task', arguments: {
+      title: 'Approval with dependency', role: 'implementation', prompt: 'Implement findings',
+      needsApproval: true, dependsOn: [parentId],
+    } }) as any
+    const childId = JSON.parse(child.content[0].text).task.id as string
+    const denied = await client.callTool({ name: 'nexus_approve_task', arguments: { taskId: childId } }) as any
+    expect(denied.isError).toBe(true)
+    await bundle.db.update(tasks).set({ status: 'done' }).where(eq(tasks.id, parentId))
+    const approved = await client.callTool({ name: 'nexus_approve_task', arguments: { taskId: childId } }) as any
+    expect(JSON.parse(approved.content[0].text).approved).toBe(true)
   })
 
   it('inspects Studio and executes Luau via MCP', async () => {
