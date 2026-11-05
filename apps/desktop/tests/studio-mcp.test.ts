@@ -23,7 +23,8 @@ function makeFakeStudio() {
     ['StarterPlayerScripts.Tutorial', '-- tutorial controller\nlocal step = 1\n'],
   ])
   const instances = new Map<string, string>() // path -> className (created)
-  return { scripts, instances }
+  const creationCalls: string[] = []
+  return { scripts, instances, creationCalls }
 }
 
 async function makeStudioServer(state: ReturnType<typeof makeFakeStudio>): Promise<InMemoryTransport> {
@@ -61,6 +62,7 @@ async function makeStudioServer(state: ReturnType<typeof makeFakeStudio>): Promi
       inputSchema: z.object({ path: z.string(), className: z.string(), name: z.string(), properties: z.record(z.string(), z.unknown()).optional() }),
     },
     async ({ path, className, name }) => {
+      state.creationCalls.push(`${resolvePath(path)}.${name}`)
       state.instances.set(`${resolvePath(path)}.${name}`, className)
       return { content: [{ type: 'text', text: 'created' }] }
     },
@@ -180,6 +182,53 @@ describe('Studio MCP safe-edit pipeline', () => {
     const res = await applyEdit(studio, bundle, prepared.token, { confirmed: false })
     expect(res.applied).toBe(true)
     expect(state.instances.get('StarterGui.NexusUI')).toBe('ScreenGui')
+  })
+
+  it('a prepared create token is single-use under two simultaneous apply calls', async () => {
+    const plan: EditPlan = {
+      id: 'single-use-concurrent-create',
+      ops: [{
+        op: 'create_instance',
+        parent: { path: 'StarterGui' },
+        className: 'Frame',
+        name: 'SingleUseEdit',
+        properties: {},
+      }],
+      rationale: 'Ensure one native Studio create operation under concurrent requests',
+      createdAt: new Date().toISOString(),
+    }
+    const prepared = await prepareEdit(studio, bundle, plan)
+    const baseline = state.creationCalls.length
+    const [first, second] = await Promise.all([
+      applyEdit(studio, bundle, prepared.token, { confirmed: false }),
+      applyEdit(studio, bundle, prepared.token, { confirmed: false }),
+    ])
+    expect([first.applied, second.applied].sort()).toEqual([false, true])
+    expect(state.creationCalls.length - baseline).toBe(1)
+    expect(state.instances.get('StarterGui.SingleUseEdit')).toBe('Frame')
+  })
+
+  it('does not replay the same edit token after it was consumed', async () => {
+    const plan: EditPlan = {
+      id: 'single-use-sequential-create',
+      ops: [{
+        op: 'create_instance',
+        parent: { path: 'StarterGui' },
+        className: 'TextLabel',
+        name: 'SingleUseReplay',
+        properties: {},
+      }],
+      rationale: 'Reject repeated token use',
+      createdAt: new Date().toISOString(),
+    }
+    const prepared = await prepareEdit(studio, bundle, plan)
+    const baseline = state.creationCalls.length
+    const done = await applyEdit(studio, bundle, prepared.token, { confirmed: false })
+    expect(done.applied).toBe(true)
+    const replay = await applyEdit(studio, bundle, prepared.token, { confirmed: false })
+    expect(replay.applied).toBe(false)
+    expect(replay.error).toMatch(/unknown edit token|already consumed/)
+    expect(state.creationCalls.length - baseline).toBe(1)
   })
 
   it('synthesizes create/setProperty/delete via execute_luau and rolls back by NexusEditId when native tools are absent', async () => {

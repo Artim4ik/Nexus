@@ -137,6 +137,17 @@ export async function applyEdit(
     }
   }
 
+  // Claim the one-time token with an atomic SQL DELETE before the first
+  // irreversible Studio operation. Two concurrent callers may both pass the
+  // snapshot/drift checks, but only one can claim the pending edit.
+  // A failed apply remains in the snapshot history for manual recovery;
+  // it must never silently replay an arbitrary partially applied edit.
+  const claimed = await db.delete(pendingEdits).where(eq(pendingEdits.token, token))
+    .returning({ token: pendingEdits.token })
+  if (claimed.length !== 1) {
+    return { applied: false, error: 'edit token already consumed', appliedOps: 0 }
+  }
+
   const plan = pending.plan as unknown as EditPlan
   const applied: EditOp[] = []
   for (const op of plan.ops) {
@@ -164,7 +175,6 @@ export async function applyEdit(
   }
 
   await db.update(snapshots).set({ applied: true }).where(eq(snapshots.id, snap.id))
-  await db.delete(pendingEdits).where(eq(pendingEdits.token, token))
   return { applied: true, appliedOps: applied.length }
 }
 
