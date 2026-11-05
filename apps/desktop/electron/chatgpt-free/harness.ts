@@ -136,11 +136,15 @@ export class ChatGptFreeHarness {
       const plan=validateHarnessPlan(incoming,job)
       const accepted=job.approvedPlan && JSON.stringify(job.approvedPlan)===JSON.stringify(plan)
       const pending=job.pendingPlan && JSON.stringify(job.pendingPlan)===JSON.stringify(plan)
-      if(!accepted&&!pending)job=this.update(id,current=>{
+      // A changed Relay file is untrusted: never revoke a human-approved
+      // plan or its assignments merely because the published plan changed.
+      // A new plan requires a new job and a fresh human approval.
+      if(!accepted&&!pending&&!job.approvedPlan)job=this.update(id,current=>{
         if(current.workers.find(w=>w.role==='orchestrator')?.chatUrl!==requestedCoordinatorChat)return current
         const validated=validateHarnessPlan(incoming,current)
         if(current.approvedPlan && JSON.stringify(current.approvedPlan)===JSON.stringify(validated))return current
         if(current.pendingPlan && JSON.stringify(current.pendingPlan)===JSON.stringify(validated))return current
+        if(current.approvedPlan)return current
         return stageHarnessPlan(current,validated)
       })
     }
