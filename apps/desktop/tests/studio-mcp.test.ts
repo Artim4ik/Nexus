@@ -231,6 +231,46 @@ describe('Studio MCP safe-edit pipeline', () => {
     expect(state.creationCalls.length - baseline).toBe(1)
   })
 
+  it('refuses rollback for a merely prepared snapshot and preserves newer manual Studio edits', async () => {
+    const plan: EditPlan = {
+      id: 'unapplied-rollback-check',
+      ops: [{
+        op: 'set_source',
+        target: { path: 'StarterPlayerScripts.Tutorial' },
+        newSource: '-- planned new tutorial',
+      }],
+      rationale: 'An edit awaiting approval must not be undone as if applied',
+      createdAt: new Date().toISOString(),
+    }
+    const prepared = await prepareEdit(studio, bundle, plan)
+    state.scripts.set('StarterPlayerScripts.Tutorial', '-- manual new tutorial')
+    await expect(rollbackSnapshot(studio, bundle, prepared.snapshot.id))
+      .rejects.toThrow(/never applied/)
+    expect(state.scripts.get('StarterPlayerScripts.Tutorial')).toBe('-- manual new tutorial')
+  })
+
+  it('refuses replaying a completed rollback and preserves later Studio changes', async () => {
+    const plan: EditPlan = {
+      id: 'rollback-replay-check',
+      ops: [{
+        op: 'set_source',
+        target: { path: 'ServerScriptService.Main' },
+        newSource: '-- edit to undo',
+      }],
+      rationale: 'Undo a single edit only once',
+      createdAt: new Date().toISOString(),
+    }
+    const prepared = await prepareEdit(studio, bundle, plan)
+    const applied = await applyEdit(studio, bundle, prepared.token, { confirmed: true })
+    expect(applied.applied).toBe(true)
+    const first = await rollbackSnapshot(studio, bundle, prepared.snapshot.id)
+    expect(first.restored).toBeGreaterThanOrEqual(1)
+    state.scripts.set('ServerScriptService.Main', '-- newer manual edit')
+    await expect(rollbackSnapshot(studio, bundle, prepared.snapshot.id))
+      .rejects.toThrow(/already rolled back/)
+    expect(state.scripts.get('ServerScriptService.Main')).toBe('-- newer manual edit')
+  })
+
   it('synthesizes create/setProperty/delete via execute_luau and rolls back by NexusEditId when native tools are absent', async () => {
     // Emulator for the REAL Roblox Studio MCP bridge (has execute_luau, but NO create_instance / setProperty / deleteInstance)
     const realState = {
