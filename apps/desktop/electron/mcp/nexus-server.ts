@@ -742,6 +742,16 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, tool('nexus_studio_execute_luau', async ({ code, datamodelType }: { code: string; datamodelType?: 'Edit' | 'Client' | 'Server' }) => {
+    // Raw Luau is arbitrary code execution in a live Studio place. Permission
+    // must come from a native Electron dialog, never from an MCP tool argument.
+    const db = getDb()
+    if (!db) return fail('Raw Studio Luau requires local NEXUS desktop approval.')
+    const [permit] = await db.db.select().from(settings)
+      .where(eq(settings.key, 'studio.rawLuauApprovalUntil')).limit(1)
+    const expiry = Number(permit?.value ?? 0)
+    if (!Number.isSafeInteger(expiry) || expiry <= Date.now()) {
+      return fail('Raw Studio Luau is disabled. In NEXUS Integrations, explicitly allow it for 10 minutes.')
+    }
     const studio = await connectedStudio()
     if (!studio.canExecuteLuau()) {
       return fail('The connected Studio bridge does not support execute_luau.')
@@ -755,6 +765,8 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     description: 'Apply an EditPlan to Roblox Studio through the safe-edit pipeline (snapshot, drift check, apply, rollback on failure).',
     inputSchema: {
       rationale: z.string().min(1).describe('Rationale for the edit.'),
+      // Legacy clients may send this, but MCP cannot attest human approval.
+      // The value is intentionally ignored for consequential edits.
       confirmed: z.boolean().default(false).optional(),
       ops: z.array(z.object({
         op: z.enum(['set_source', 'set_property', 'create_instance', 'delete_instance']),
@@ -780,7 +792,21 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
       createdAt: new Date().toISOString(),
     }
     const prepared = await prepareEdit(studio, db, plan)
-    const result = await applyEdit(studio, db, prepared.token, { confirmed: args.confirmed ?? false })
+    if (prepared.safety.cls !== 'benign') {
+      // An agent-controlled confirmed=true is NOT human consent. Stage for
+      // trusted local UI review instead of executing consequential changes.
+      return ok({
+        token: prepared.token,
+        safety: prepared.safety,
+        applied: false,
+        appliedOps: 0,
+        requiresHumanApproval: prepared.safety.cls === 'consequential',
+        error: prepared.safety.cls === 'forbidden'
+          ? 'Edit forbidden by safety policy.'
+          : 'Awaiting human approval in NEXUS Integrations.',
+      })
+    }
+    const result = await applyEdit(studio, db, prepared.token, { confirmed: false })
     return ok({ token: prepared.token, safety: prepared.safety, ...result })
   }))
 
