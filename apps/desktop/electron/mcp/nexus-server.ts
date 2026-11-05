@@ -639,7 +639,9 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
   // decisions. An AI/MCP caller cannot attest a human decision by passing a
   // taskId: actual approve/reject actions only exist in trusted desktop UI.
   const requestHumanDecision = async (taskId: string, action: 'approve' | 'reject'): Promise<ToolResult> => {
-    const orch = getOrch()
+    // Do not instantiate a new Orchestrator for a read-only MCP request.
+    // Consult the live instance if available, otherwise read its SQLite row.
+    const orch = opts.orchestrator
     const db = orch ? undefined : getDb()
     const current = orch
       ? await orch.getTask(taskId)
