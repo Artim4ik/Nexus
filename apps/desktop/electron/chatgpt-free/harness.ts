@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync, rmSync } from 'node:fs'
 import { dirname, join, relative, isAbsolute } from 'node:path'
 import { safeChatUrl } from './protocol.js'
 import { randomUUID } from 'node:crypto'
@@ -26,9 +26,13 @@ export class ChatGptFreeHarness {
   }
   private save(jobs:ChatHarnessJob[]):void {
     mkdirSync(dirname(this.storageFile),{recursive:true})
-    const tmp=this.storageFile+'.'+process.pid+'.tmp'
-    writeFileSync(tmp,JSON.stringify(jobs,null,2),{encoding:'utf8',mode:0o600})
-    renameSync(tmp,this.storageFile)
+    const tmp=this.storageFile+'.'+process.pid+'.'+randomUUID()+'.tmp'
+    try {
+      writeFileSync(tmp,JSON.stringify(jobs,null,2),{encoding:'utf8',mode:0o600,flag:'wx'})
+      renameSync(tmp,this.storageFile)
+    } finally {
+      rmSync(tmp,{force:true})
+    }
   }
   list():ChatHarnessJob[]{return this.load()}
   get(id:string):ChatHarnessJob {
