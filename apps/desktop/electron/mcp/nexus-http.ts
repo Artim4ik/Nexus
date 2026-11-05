@@ -44,7 +44,13 @@ export function startNexusHttp(opts: { store: KnowledgeStore; grants: () => Http
     if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return }
     try {
       const body = await readJson(req)
-      const mcp = createNexusMcpServer({ store: opts.store, workspaceId: grant.workspaceId, actor: grant.actor })
+      const mcp = createNexusMcpServer({
+        store: opts.store,
+        workspaceId: grant.workspaceId,
+        actor: grant.actor,
+        // A remote workspace grant is not an owner-level machine permission.
+        remoteKnowledgeOnly: true,
+      })
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
       res.on('close', () => { void transport.close(); void mcp.close() })
       await mcp.connect(transport)
