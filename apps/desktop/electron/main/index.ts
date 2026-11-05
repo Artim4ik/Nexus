@@ -12,6 +12,7 @@ import { openDatabase, type DbBundle } from '../db/index.js'
 import { AgentRegistry } from '../agents/registry.js'
 import { Orchestrator } from '../orchestrator/engine.js'
 import { StudioMcpClient, studioMcpBatPath } from '../mcp/studio-client.js'
+import { assertStudioReadOnlyTool } from '../mcp/studio-tool-policy.js'
 import { prepareEdit, applyEdit, rollbackSnapshot } from '../mcp/safe-edit.js'
 import { analyzeScreenshot, decodeImage } from '../uigen/local-analyzer.js'
 import { analyzeWithVision } from '../uigen/vision-agent.js'
@@ -494,7 +495,13 @@ function registerIpc(): void {
   ipcMain.handle('studio:listTools', () => studio.connection.tools)
   ipcMain.handle('studio:getHierarchy', (_e, path?: string) => studio.getHierarchy(path))
   ipcMain.handle('studio:getInstance', (_e, path: string) => studio.getInstance(path))
-  ipcMain.handle('studio:callTool', (_e, name: string, args: Record<string, unknown>) => studio.callTool(name, args))
+  ipcMain.handle('studio:callTool', (_e, name: string, args: Record<string, unknown>) => {
+    assertStudioReadOnlyTool(name)
+    if (!args || typeof args !== 'object' || Array.isArray(args)) {
+      throw new Error('Studio tool arguments must be a plain object')
+    }
+    return studio.callTool(name, args)
+  })
   ipcMain.handle('studio:prepareEdit', async (_e, plan: EditPlan) => {
     const prepared = await prepareEdit(studio, dbBundle, plan)
     return prepared
