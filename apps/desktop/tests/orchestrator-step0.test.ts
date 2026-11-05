@@ -273,7 +273,7 @@ describe('STEP 0 closed loop', () => {
 
   it('an unrelated scheduler tick cannot bypass transient retry backoff', async () => {
     await setAgentRole('research', 'flaky')
-    const orch = makeOrchestrator({ retryBackoffMs: 900, maxTransientRetries: 2 })
+    const orch = makeOrchestrator({ retryBackoffMs: 2_500, maxTransientRetries: 2 })
     try {
       const task = await orch.createTask({
         title: 'hold retry', role: 'research', cwd: repoRoot, prompt: 'rate limit then recover',
