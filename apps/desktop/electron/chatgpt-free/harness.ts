@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync, rmSync, rmdirSync } from 'node:fs'
 import { dirname, join, relative, isAbsolute } from 'node:path'
 import { safeChatUrl } from './protocol.js'
 import { randomUUID } from 'node:crypto'
@@ -18,6 +18,43 @@ export class ChatGptFreeHarness {
   constructor(private readonly storageFile:string,
     private readonly relay=new GitHubRelayClient()) {}
 
+  /** A filesystem mutex spans the full read/validate/write transaction, not just rename.
+   * Fail closed on contention: never steal a possibly live lock or silently drop a write.
+   * An orphaned lock requires explicit operator recovery after checking the holder.
+   */
+  private transaction<T>(transform:(jobs:ChatHarnessJob[])=>{jobs:ChatHarnessJob[];result:T}, onFailure?:()=>void):T {
+    mkdirSync(dirname(this.storageFile),{recursive:true})
+    const lock=this.storageFile+'.lock'
+    try {
+      mkdirSync(lock)
+    } catch (error) {
+      throw new Error('ChatGPT harness storage is locked; retry after the active coordinator finishes or investigate an orphaned lock', {cause:error})
+    }
+    try {
+      const {jobs,result}=transform(this.load())
+      this.save(jobs)
+      return result
+    } catch (error) {
+      // Only rollback before a successful save; lock-release errors occur in finally.
+      // Preserve the original failure if cleanup also fails, so callers can investigate.
+      try { onFailure?.() } catch (cleanupError) {
+        throw new AggregateError([error, cleanupError], 'Harness transaction and rollback both failed')
+      }
+      throw error
+    } finally {
+      rmdirSync(lock)
+    }
+  }
+  private update(id:string, transform:(job:ChatHarnessJob)=>ChatHarnessJob):ChatHarnessJob {
+    return this.transaction(jobs=>{
+      const idx=jobs.findIndex(j=>j.id===id)
+      if(idx<0)throw Error('Unknown job')
+      const changed=transform(jobs[idx])
+      const updated={...changed,status:deriveHarnessState(changed),updatedAt:new Date().toISOString()}
+      jobs[idx]=updated
+      return {jobs,result:updated}
+    })
+  }
   private load():ChatHarnessJob[] {
     if(!existsSync(this.storageFile))return []
     const file=JSON.parse(readFileSync(this.storageFile,'utf8')) as unknown
@@ -40,85 +77,106 @@ export class ChatGptFreeHarness {
     if(!job)throw Error('Unknown ChatGPT harness job')
     return job
   }
-  private replace(job:ChatHarnessJob):ChatHarnessJob {
-    const jobs=this.load()
-    const idx=jobs.findIndex(j=>j.id===job.id)
-    if(idx<0)throw Error('Unknown job')
-    const updated={...job,status:deriveHarnessState(job),updatedAt:new Date().toISOString()}
-    jobs[idx]=updated;this.save(jobs);return updated
-  }
   create(input:{title:string;goal:string;projectRoot:string;createFolder:boolean;workerCount:number}):ChatHarnessJob {
     const root=realpathSync(input.projectRoot)
     const id='job-'+randomUUID()
-    // Validate the requested 1–20 workers and required fields BEFORE mkdir.
-    // Otherwise an invalid job leaves an orphaned task directory on disk.
+    // Preserve PR #77: validate before any filesystem workspace side effects.
     const validatedJob=createHarnessJob(id,input.title,input.goal,root,root,input.workerCount)
-    let workspace=root
-    if(input.createFolder){
-      const taskBase=join(root,'NEXUS-ChatGPT-Tasks')
-      // Reject a pre-existing junction/symlink before mkdir writes anything.
-      if(existsSync(taskBase)){
-        const preexisting=realpathSync(taskBase)
-        const preRel=relative(root,preexisting)
-        if (escapesProjectRoot(preRel)) {
-          throw Error('NEXUS task directory redirects outside the selected project')
+    let createdWorkspace: string | undefined
+    return this.transaction(jobs=>{
+      // Acquire the storage mutex before creating task directories: a rejected
+      // concurrent create must not leave an untracked workspace behind.
+      let workspace=root
+      if(input.createFolder){
+        const taskBase=join(root,'NEXUS-ChatGPT-Tasks')
+        if(existsSync(taskBase)){
+          const preexisting=realpathSync(taskBase)
+          const preRel=relative(root,preexisting)
+          if (escapesProjectRoot(preRel)) {
+            throw Error('NEXUS task directory redirects outside the selected project')
+          }
         }
+        workspace=join(taskBase,id)
+        mkdirSync(workspace,{recursive:true})
+        createdWorkspace=workspace
+        const canonical=realpathSync(workspace)
+        const rel=relative(root,canonical)
+        if (escapesProjectRoot(rel)) {
+          throw Error('Task workspace symlink/junction escapes selected project root')
+        }
+        workspace=canonical
       }
-      workspace=join(taskBase,id)
-      mkdirSync(workspace,{recursive:true})
-      const canonical=realpathSync(workspace)
-      const rel=relative(root,canonical)
-      if (escapesProjectRoot(rel)) {
-        throw Error('Task workspace symlink/junction escapes selected project root')
-      }
-      workspace=canonical
-    }
-    const job={...validatedJob,workspacePath:workspace}
-    this.save([...this.load(),job])
-    return job
+      const job={...validatedJob,workspacePath:workspace}
+      return {jobs:[...jobs,job],result:job}
+    },()=>{
+      // UUID workspace belongs solely to this uncommitted create. Do not remove
+      // the shared task base or a workspace after a successful durable save.
+      if(createdWorkspace) rmSync(createdWorkspace,{recursive:true,force:true})
+    })
   }
   bind(id:string,roleId:string,url:string):ChatHarnessJob {
-    const job=this.get(id)
-    const canonicalUrl = safeChatUrl(url)
-    if(job.workers.some(w=>w.id!==roleId && w.chatUrl===canonicalUrl))
-      throw Error('One ChatGPT conversation cannot impersonate two worker identities')
-    return this.replace(withRoleChat(job,roleId,url))
+    const canonicalUrl=safeChatUrl(url)
+    return this.update(id,job=>{
+      if(job.workers.some(w=>w.id!==roleId && w.chatUrl===canonicalUrl))
+        throw Error('One ChatGPT conversation cannot impersonate two worker identities')
+      return withRoleChat(job,roleId,canonicalUrl)
+    })
   }
   approvePlan(id:string):ChatHarnessJob {
-    return this.replace(approveHarnessPlan(this.get(id)))
+    return this.update(id,approveHarnessPlan)
   }
   async refresh(id:string):Promise<ChatHarnessJob> {
-    const incoming=await this.relay.plan(id)
+    // A plan fetched for one coordinator conversation must never be staged
+    // after that identity is replaced (or before a coordinator is linked).
+    const requestedCoordinatorChat=this.get(id).workers.find(w=>w.role==='orchestrator')?.chatUrl
+    const incoming=requestedCoordinatorChat ? await this.relay.plan(id) : null
     // Relay reads are asynchronous. Reload after each await: a user may bind
     // a chat, approve a plan, or verify a worker while the request is pending.
     // Saving the stale pre-await snapshot would erase that durable action.
     let job=this.get(id)
-    if(incoming!==null){
+    if(incoming!==null && job.workers.find(w=>w.role==='orchestrator')?.chatUrl===requestedCoordinatorChat){
       const plan=validateHarnessPlan(incoming,job)
       const accepted=job.approvedPlan && JSON.stringify(job.approvedPlan)===JSON.stringify(plan)
       const pending=job.pendingPlan && JSON.stringify(job.pendingPlan)===JSON.stringify(plan)
-      if(!accepted&&!pending)job=this.replace(stageHarnessPlan(job,plan))
+      // A changed Relay file is untrusted: never revoke a human-approved
+      // plan or its assignments merely because the published plan changed.
+      // A new plan requires a new job and a fresh human approval.
+      if(!accepted&&!pending&&!job.approvedPlan)job=this.update(id,current=>{
+        if(current.workers.find(w=>w.role==='orchestrator')?.chatUrl!==requestedCoordinatorChat)return current
+        const validated=validateHarnessPlan(incoming,current)
+        if(current.approvedPlan && JSON.stringify(current.approvedPlan)===JSON.stringify(validated))return current
+        if(current.pendingPlan && JSON.stringify(current.pendingPlan)===JSON.stringify(validated))return current
+        if(current.approvedPlan)return current
+        return stageHarnessPlan(current,validated)
+      })
     }
     for(const roleId of job.workers.map(w=>w.id)){
       let worker=job.workers.find(w=>w.id===roleId)
       if(!worker?.chatUrl)continue
       if(worker.role==='worker'&&!job.approvedPlan)continue
+      const requestedChatUrl=worker.chatUrl
       const raw=await this.relay.report(id,roleId)
       job=this.get(id)
       worker=job.workers.find(w=>w.id===roleId)
       // Authorization and binding may have changed during the Relay request.
-      if(!worker?.chatUrl)continue
+      if(!worker?.chatUrl || worker.chatUrl!==requestedChatUrl)continue
       if(worker.role==='worker'&&!job.approvedPlan)continue
       if(raw===null)continue
       const report=validateWorkerReport(raw,job,roleId)
       const same=worker.report && JSON.stringify(worker.report)===JSON.stringify(report)
       if(same)continue
-      job=this.replace(withWorkerReport(job,roleId,report))
+      job=this.update(id,current=>{
+        const latest=current.workers.find(w=>w.id===roleId)
+        if(!latest?.chatUrl || latest.chatUrl!==requestedChatUrl || (latest.role==='worker'&&!current.approvedPlan))return current
+        const checked=validateWorkerReport(raw,current,roleId)
+        if(latest.report && JSON.stringify(latest.report)===JSON.stringify(checked))return current
+        return withWorkerReport(current,roleId,checked)
+      })
     }
-    return this.replace(this.get(id))
+    return this.get(id)
   }
   verify(id:string,roleId:string):ChatHarnessJob {
-    return this.replace(verifyWorker(this.get(id),roleId))
+    return this.update(id,job=>verifyWorker(job,roleId))
   }
-  finish(id:string):ChatHarnessJob {return this.replace(acceptFinal(this.get(id)))}
+  finish(id:string):ChatHarnessJob {return this.update(id,acceptFinal)}
 }
