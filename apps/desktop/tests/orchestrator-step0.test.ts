@@ -331,4 +331,35 @@ describe('STEP 0 closed loop', () => {
     expect((await orch.getTask(task.id))?.worktree).toBeUndefined()
     expect((await orch.getTask(task.id))?.cwd).toBe(repoRoot)
   }, 45_000)
+  it('refuses an implementation merge before any QA has approved it', async () => {
+    const orch = makeOrchestrator()
+    const impl = await orch.createTask({ title: '[Implement] unreviewed', role: 'implementation', cwd: repoRoot, prompt: 'write unreviewed changes' })
+    await orch.tick()
+    await waitFor(async () => (await orch.getTask(impl.id))?.status === 'done', 30_000)
+    expect((await orch.getTask(impl.id))?.worktree).toBeTruthy()
+    const mainBefore = (await execCapture('git', ['rev-parse', 'HEAD'], { cwd: repoRoot })).stdout.trim()
+    await expect(orch.merge(impl.id)).rejects.toThrow(/QA PASS is required/)
+    const mainAfter = (await execCapture('git', ['rev-parse', 'HEAD'], { cwd: repoRoot })).stdout.trim()
+    expect(mainAfter).toBe(mainBefore)
+  }, 45_000)
+
+  it('refuses a merge while QA is waiting for human approval', async () => {
+    const orch = makeOrchestrator()
+    const impl = await orch.createTask({ title: '[Implement] pending QA', role: 'implementation', cwd: repoRoot, prompt: 'write pending changes' })
+    const qa = await orch.createTask({ title: '[QA] pending QA', role: 'qa', cwd: repoRoot, prompt: 'validate changes', dependsOn: [impl.id], needsApproval: true })
+    await orch.tick()
+    await waitFor(async () => (await orch.getTask(qa.id))?.status === 'awaiting_approval', 30_000)
+    expect((await orch.getTask(impl.id))?.status).toBe('done')
+    await expect(orch.merge(impl.id)).rejects.toThrow(/QA PASS is required/)
+  }, 45_000)
+
+  it('refuses a merge after an explicit QA FAIL verdict', async () => {
+    const orch = makeOrchestrator({ maxQaIterations: 0 })
+    const impl = await orch.createTask({ title: '[Implement] failed QA', role: 'implementation', cwd: repoRoot, prompt: 'write risky changes' })
+    const qa = await orch.createTask({ title: '[QA] failed QA', role: 'qa', cwd: repoRoot, prompt: 'validate FORCE_FAIL', dependsOn: [impl.id] })
+    await orch.tick()
+    await waitFor(async () => (await orch.getTask(qa.id))?.verdict?.verdict === 'FAIL', 30_000)
+    await expect(orch.merge(impl.id)).rejects.toThrow(/QA PASS is required/)
+  }, 45_000)
+
 })
