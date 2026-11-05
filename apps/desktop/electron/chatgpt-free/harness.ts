@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync, rmSync, rmdirSync } from 'node:fs'
 import { dirname, join, relative, isAbsolute } from 'node:path'
 import { safeChatUrl } from './protocol.js'
 import { randomUUID } from 'node:crypto'
@@ -18,6 +18,36 @@ export class ChatGptFreeHarness {
   constructor(private readonly storageFile:string,
     private readonly relay=new GitHubRelayClient()) {}
 
+  /** A filesystem mutex spans the full read/validate/write transaction, not just rename.
+   * Fail closed on contention: never steal a possibly live lock or silently drop a write.
+   * An orphaned lock requires explicit operator recovery after checking the holder.
+   */
+  private transaction<T>(transform:(jobs:ChatHarnessJob[])=>{jobs:ChatHarnessJob[];result:T}):T {
+    mkdirSync(dirname(this.storageFile),{recursive:true})
+    const lock=this.storageFile+'.lock'
+    try {
+      mkdirSync(lock)
+    } catch (error) {
+      throw new Error('ChatGPT harness storage is locked; retry after the active coordinator finishes or investigate an orphaned lock', {cause:error})
+    }
+    try {
+      const {jobs,result}=transform(this.load())
+      this.save(jobs)
+      return result
+    } finally {
+      rmdirSync(lock)
+    }
+  }
+  private update(id:string, transform:(job:ChatHarnessJob)=>ChatHarnessJob):ChatHarnessJob {
+    return this.transaction(jobs=>{
+      const idx=jobs.findIndex(j=>j.id===id)
+      if(idx<0)throw Error('Unknown job')
+      const changed=transform(jobs[idx])
+      const updated={...changed,status:deriveHarnessState(changed),updatedAt:new Date().toISOString()}
+      jobs[idx]=updated
+      return {jobs,result:updated}
+    })
+  }
   private load():ChatHarnessJob[] {
     if(!existsSync(this.storageFile))return []
     const file=JSON.parse(readFileSync(this.storageFile,'utf8')) as unknown
@@ -39,13 +69,6 @@ export class ChatGptFreeHarness {
     const job=this.load().find(j=>j.id===id)
     if(!job)throw Error('Unknown ChatGPT harness job')
     return job
-  }
-  private replace(job:ChatHarnessJob):ChatHarnessJob {
-    const jobs=this.load()
-    const idx=jobs.findIndex(j=>j.id===job.id)
-    if(idx<0)throw Error('Unknown job')
-    const updated={...job,status:deriveHarnessState(job),updatedAt:new Date().toISOString()}
-    jobs[idx]=updated;this.save(jobs);return updated
   }
   create(input:{title:string;goal:string;projectRoot:string;createFolder:boolean;workerCount:number}):ChatHarnessJob {
     const root=realpathSync(input.projectRoot)
@@ -71,18 +94,19 @@ export class ChatGptFreeHarness {
       workspace=canonical
     }
     const job=createHarnessJob(id,input.title,input.goal,root,workspace,input.workerCount)
-    this.save([...this.load(),job])
+    this.transaction(jobs=>({jobs:[...jobs,job],result:undefined}))
     return job
   }
   bind(id:string,roleId:string,url:string):ChatHarnessJob {
-    const job=this.get(id)
-    const canonicalUrl = safeChatUrl(url)
-    if(job.workers.some(w=>w.id!==roleId && w.chatUrl===canonicalUrl))
-      throw Error('One ChatGPT conversation cannot impersonate two worker identities')
-    return this.replace(withRoleChat(job,roleId,url))
+    const canonicalUrl=safeChatUrl(url)
+    return this.update(id,job=>{
+      if(job.workers.some(w=>w.id!==roleId && w.chatUrl===canonicalUrl))
+        throw Error('One ChatGPT conversation cannot impersonate two worker identities')
+      return withRoleChat(job,roleId,canonicalUrl)
+    })
   }
   approvePlan(id:string):ChatHarnessJob {
-    return this.replace(approveHarnessPlan(this.get(id)))
+    return this.update(id,approveHarnessPlan)
   }
   async refresh(id:string):Promise<ChatHarnessJob> {
     const incoming=await this.relay.plan(id)
@@ -94,7 +118,12 @@ export class ChatGptFreeHarness {
       const plan=validateHarnessPlan(incoming,job)
       const accepted=job.approvedPlan && JSON.stringify(job.approvedPlan)===JSON.stringify(plan)
       const pending=job.pendingPlan && JSON.stringify(job.pendingPlan)===JSON.stringify(plan)
-      if(!accepted&&!pending)job=this.replace(stageHarnessPlan(job,plan))
+      if(!accepted&&!pending)job=this.update(id,current=>{
+        const validated=validateHarnessPlan(incoming,current)
+        if(current.approvedPlan && JSON.stringify(current.approvedPlan)===JSON.stringify(validated))return current
+        if(current.pendingPlan && JSON.stringify(current.pendingPlan)===JSON.stringify(validated))return current
+        return stageHarnessPlan(current,validated)
+      })
     }
     for(const roleId of job.workers.map(w=>w.id)){
       let worker=job.workers.find(w=>w.id===roleId)
@@ -110,12 +139,18 @@ export class ChatGptFreeHarness {
       const report=validateWorkerReport(raw,job,roleId)
       const same=worker.report && JSON.stringify(worker.report)===JSON.stringify(report)
       if(same)continue
-      job=this.replace(withWorkerReport(job,roleId,report))
+      job=this.update(id,current=>{
+        const latest=current.workers.find(w=>w.id===roleId)
+        if(!latest?.chatUrl || (latest.role==='worker'&&!current.approvedPlan))return current
+        const checked=validateWorkerReport(raw,current,roleId)
+        if(latest.report && JSON.stringify(latest.report)===JSON.stringify(checked))return current
+        return withWorkerReport(current,roleId,checked)
+      })
     }
-    return this.replace(this.get(id))
+    return this.get(id)
   }
   verify(id:string,roleId:string):ChatHarnessJob {
-    return this.replace(verifyWorker(this.get(id),roleId))
+    return this.update(id,job=>verifyWorker(job,roleId))
   }
-  finish(id:string):ChatHarnessJob {return this.replace(acceptFinal(this.get(id)))}
+  finish(id:string):ChatHarnessJob {return this.update(id,acceptFinal)}
 }
