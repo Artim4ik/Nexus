@@ -116,8 +116,8 @@ export class CodexAdapter implements AgentAdapter {
     })
     child.on('error', (err) => {
       clearTimeout(timer)
+      // Node always emits close after error; only close emits a terminal event.
       onEvent({ type: 'error', message: String(err), ts: Date.now() })
-      onEvent({ type: 'finished', ok: false, exitCode: null, ts: Date.now() })
     })
 
     return {

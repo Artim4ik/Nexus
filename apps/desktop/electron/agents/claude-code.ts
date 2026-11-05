@@ -116,9 +116,8 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     const done = new Promise<void>((resolve) => {
       child.on('error', (err) => {
         clearTimeout(timer)
+        // Node always emits close after error; complete once from the close handler.
         emit({ type: 'error', message: String(err), ts: Date.now() })
-        emit({ type: 'finished', ok: false, exitCode: null, ts: Date.now() })
-        resolve()
       })
       child.on('close', async (code) => {
         clearTimeout(timer)
