@@ -45,8 +45,11 @@ export class ScriptAdapter implements AgentAdapter {
         cwd: spec.cwd,
         env: { ...process.env, NEXUS_SPEC: JSON.stringify(spec), NEXUS_SUBAGENT: taskId },
       })
-      : spawn(JSON.stringify(this.scriptPath), {
-        shell: true,
+      : spawn(this.scriptPath, [], {
+        // Direct executable launch: a JSON-quoted path is NOT shell-safe.
+        // On POSIX, $() and backticks still expand within double quotes.
+        // Do not use cmd.exe or /bin/sh to parse an agent-supplied path.
+        shell: false,
         windowsHide: true,
         cwd: spec.cwd,
         env: { ...process.env, NEXUS_SPEC: JSON.stringify(spec), NEXUS_SUBAGENT: taskId },
