@@ -16,7 +16,7 @@ import { KnowledgeStore } from '../electron/knowledge/store.js'
 import { createNexusMcpServer } from '../electron/mcp/nexus-server.js'
 import { StudioMcpClient } from '../electron/mcp/studio-client.js'
 import { FlokzyClient } from '../electron/flokzy/client.js'
-import { settings, telemetryEvents, tasks } from '../electron/db/schema.js'
+import { settings, telemetryEvents, tasks, pendingEdits } from '../electron/db/schema.js'
 import { eq } from 'drizzle-orm'
 
 describe('NEXUS Full MCP Tool Surface for AI CLIs', () => {
@@ -316,6 +316,12 @@ describe('NEXUS Full MCP Tool Surface for AI CLIs', () => {
     const insp = JSON.parse(inspectRes.content[0].text)
     expect(JSON.stringify(insp.result)).toContain('SpawnPoint')
 
+    // Native dialog grant is represented here by the trusted DB setting.
+    // The MCP tool itself has NO ability to write this permission.
+    await bundle.db.insert(settings)
+      .values({ key: 'studio.rawLuauApprovalUntil', value: String(Date.now() + 60_000) })
+      .onConflictDoUpdate({ target: settings.key, set: { value: String(Date.now() + 60_000) } })
+
     // Execute Luau
     const execRes = (await client.callTool({
       name: 'nexus_studio_execute_luau',
@@ -324,6 +330,70 @@ describe('NEXUS Full MCP Tool Surface for AI CLIs', () => {
     const exec = JSON.parse(execRes.content[0].text)
     expect(exec.executed).toBe(true)
     expect(fakeStudioState.executedLuau.length).toBeGreaterThan(0)
+  })
+
+  it('denies raw Luau without native consent and does not call the Studio bridge', async () => {
+    await bundle.db.insert(settings)
+      .values({ key: 'studio.rawLuauApprovalUntil', value: '0' })
+      .onConflictDoUpdate({ target: settings.key, set: { value: '0' } })
+    const executedBefore = fakeStudioState.executedLuau.length
+    const denied = await client.callTool({
+      name: 'nexus_studio_execute_luau',
+      arguments: { code: 'game.Workspace:ClearAllChildren()', datamodelType: 'Edit' },
+    }) as any
+    expect(denied.isError).toBe(true)
+    expect(fakeStudioState.executedLuau).toHaveLength(executedBefore)
+  })
+
+  it('denies expired raw Luau permission', async () => {
+    await bundle.db.insert(settings)
+      .values({ key: 'studio.rawLuauApprovalUntil', value: String(Date.now() - 1000) })
+      .onConflictDoUpdate({ target: settings.key, set: { value: String(Date.now() - 1000) } })
+    const before = fakeStudioState.executedLuau.length
+    const denied = await client.callTool({
+      name: 'nexus_studio_execute_luau',
+      arguments: { code: 'print("expired permission")' },
+    }) as any
+    expect(denied.isError).toBe(true)
+    expect(fakeStudioState.executedLuau).toHaveLength(before)
+  })
+
+  it('MCP confirmed=true cannot execute consequential delete and must stage for trusted review', async () => {
+    const before = fakeStudioState.executedLuau.length
+    const result = await client.callTool({
+      name: 'nexus_studio_apply_patch',
+      arguments: {
+        rationale: 'Agent attempts to bypass human consent',
+        confirmed: true,
+        ops: [{ op: 'delete_instance', target: { path: 'Workspace.SpawnPoint' } }],
+      },
+    }) as any
+    const body = JSON.parse(result.content[0].text)
+    expect(body.safety.cls).toBe('consequential')
+    expect(body.applied).toBe(false)
+    expect(body.requiresHumanApproval).toBe(true)
+    expect(typeof body.token).toBe('string')
+    const [pending] = await bundle.db.select().from(pendingEdits)
+      .where(eq(pendingEdits.token, body.token))
+    expect(pending?.cls).toBe('consequential')
+    expect(fakeStudioState.executedLuau).toHaveLength(before)
+  })
+
+  it('MCP confirmed=false likewise stages consequential changes without executing them', async () => {
+    const before = fakeStudioState.executedLuau.length
+    const result = await client.callTool({
+      name: 'nexus_studio_apply_patch',
+      arguments: {
+        rationale: 'User review required',
+        confirmed: false,
+        ops: [{ op: 'delete_instance', target: { path: 'Workspace.SpawnPoint' } }],
+      },
+    }) as any
+    const body = JSON.parse(result.content[0].text)
+    expect(body.safety.cls).toBe('consequential')
+    expect(body.applied).toBe(false)
+    expect(body.requiresHumanApproval).toBe(true)
+    expect(fakeStudioState.executedLuau).toHaveLength(before)
   })
 
   it('queries telemetry glossary, funnels, and diagnosis via MCP', async () => {
