@@ -168,15 +168,17 @@ export class Orchestrator extends EventEmitter {
     needsApproval?: boolean
     acceptanceCriteria?: string[]
   }): Promise<TaskRecord> {
+    // Never return a phantom task that was not actually persisted. The UI and
+    // MCP caller must receive a failure if the SQLite database is closed.
+    if (!this.isDbOpen()) {
+      throw new Error('cannot create task: NEXUS database is unavailable')
+    }
     // A single invalid dependency would otherwise poison the entire persisted
     // graph: tick() refuses to schedule ANY task when validateTaskGraph fails.
     // Validate before the first write, including MCP-created tasks.
     const deps = input.dependsOn ?? []
     if (new Set(deps).size !== deps.length) {
       throw new Error('task dependencies must be unique')
-    }
-    if (deps.length && !this.isDbOpen()) {
-      throw new Error('cannot validate task dependencies while the database is unavailable')
     }
     for (const depId of deps) {
       if (!depId || !(await this.getTask(depId))) {
@@ -210,11 +212,9 @@ export class Orchestrator extends EventEmitter {
       errorText: null,
       logIds: [],
     }
-    if (this.isDbOpen()) {
-      await this.db.insert(tasks).values(row)
-      await this.addEvent(id, 'status', `created (${input.role})`)
-      this.emit('task-changed', rowToRecord(row))
-    }
+    await this.db.insert(tasks).values(row)
+    await this.addEvent(id, 'status', `created (${input.role})`)
+    this.emit('task-changed', rowToRecord(row))
     return rowToRecord(row)
   }
 
