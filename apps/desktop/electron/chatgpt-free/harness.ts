@@ -144,11 +144,12 @@ export class ChatGptFreeHarness {
       let worker=job.workers.find(w=>w.id===roleId)
       if(!worker?.chatUrl)continue
       if(worker.role==='worker'&&!job.approvedPlan)continue
+      const requestedChatUrl=worker.chatUrl
       const raw=await this.relay.report(id,roleId)
       job=this.get(id)
       worker=job.workers.find(w=>w.id===roleId)
       // Authorization and binding may have changed during the Relay request.
-      if(!worker?.chatUrl)continue
+      if(!worker?.chatUrl || worker.chatUrl!==requestedChatUrl)continue
       if(worker.role==='worker'&&!job.approvedPlan)continue
       if(raw===null)continue
       const report=validateWorkerReport(raw,job,roleId)
@@ -156,7 +157,7 @@ export class ChatGptFreeHarness {
       if(same)continue
       job=this.update(id,current=>{
         const latest=current.workers.find(w=>w.id===roleId)
-        if(!latest?.chatUrl || (latest.role==='worker'&&!current.approvedPlan))return current
+        if(!latest?.chatUrl || latest.chatUrl!==requestedChatUrl || (latest.role==='worker'&&!current.approvedPlan))return current
         const checked=validateWorkerReport(raw,current,roleId)
         if(latest.report && JSON.stringify(latest.report)===JSON.stringify(checked))return current
         return withWorkerReport(current,roleId,checked)
