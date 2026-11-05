@@ -466,7 +466,10 @@ export function IntegrationsView() {
               <li key={s.id} className="flex items-center gap-3 bg-panel2 rounded-lg px-3 py-2 text-[12px]">
                 <span className="font-mono text-dim truncate flex-1">{s.id.slice(0, 8)} · {s.createdAt.slice(0, 19).replaceAll('T', ' ')}</span>
                 <Badge>{s.entries.length} entries</Badge>
-                <Button variant="danger" onClick={async () => {
+                <Badge tone={s.rolledBackAt ? 'dim' : s.applied ? 'ok' : 'dim'}>
+                  {s.rolledBackAt ? 'already restored' : s.applied ? 'applied' : 'not applied'}
+                </Badge>
+                <Button variant="danger" disabled={!s.applied || Boolean(s.rolledBackAt)} onClick={async () => {
                   try {
                     const r = await window.nexus.studio.rollback(s.id)
                     alert(`Restored ${r.restored} script(s) from snapshot`)
