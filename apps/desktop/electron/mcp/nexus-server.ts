@@ -12,7 +12,7 @@ import { PromptRegistry } from '../knowledge/prompt-registry.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { eq, desc, asc, and } from 'drizzle-orm'
+import { eq, desc, asc, and, inArray } from 'drizzle-orm'
 import { resolveInsideRoot } from '../knowledge/policy.js'
 import { FolderIndexer } from '../knowledge/indexer.js'
 import { isRemoteFolder, type KnowledgeStore } from '../knowledge/store.js'
@@ -591,20 +591,32 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
   }) => {
     const orch = getOrch()
     if (orch) {
-      const rec = await orch.createTask({
-        title: args.title,
-        role: args.role,
-        prompt: args.prompt,
-        acceptanceCriteria: args.acceptanceCriteria,
-        dependsOn: args.dependsOn,
-        needsApproval: args.needsApproval,
-        projectId: args.projectId,
-        cwd: args.cwd,
-      })
-      return ok({ task: rec })
+      try {
+        const rec = await orch.createTask({
+          title: args.title,
+          role: args.role,
+          prompt: args.prompt,
+          acceptanceCriteria: args.acceptanceCriteria,
+          dependsOn: args.dependsOn,
+          needsApproval: args.needsApproval,
+          projectId: args.projectId,
+          cwd: args.cwd,
+        })
+        return ok({ task: rec })
+      } catch {
+        return fail('Task creation refused: dependency graph is invalid or the database is unavailable.')
+      }
     }
     const db = getDb()
     if (!db) return fail('Local database is not connected for orchestrator tasks.')
+    const deps = args.dependsOn ?? []
+    if (new Set(deps).size !== deps.length || deps.some(id => !id.trim())) {
+      return fail('Task creation refused: dependencies must be unique, nonempty task IDs.')
+    }
+    if (deps.length) {
+      const existing = await db.db.select({ id: tasks.id }).from(tasks).where(inArray(tasks.id, deps))
+      if (existing.length !== deps.length) return fail('Task creation refused: dependency task does not exist.')
+    }
     const id = randomUUID()
     const nowStr = new Date().toISOString()
     await db.db.insert(tasks).values({
@@ -614,7 +626,7 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
       prompt: args.prompt,
       description: '',
       status: 'pending',
-      dependsOn: args.dependsOn ?? [],
+      dependsOn: deps,
       needsApproval: args.needsApproval ?? false,
       acceptanceCriteria: args.acceptanceCriteria ?? [],
       projectId: args.projectId ?? null,
