@@ -7,7 +7,7 @@ import type {
   FlokzyProject,
   FlokzyKnowledgeHit,
 } from '@nexus/shared'
-import type { FlokzyStatus } from '../../shared/ipc'
+import type { FlokzyStatus, StudioPendingEdit } from '../../shared/ipc'
 import { SkillsManager } from '../components/SkillsManager'
 
 function FlokzyIntegrationPanel() {
@@ -334,6 +334,9 @@ export function IntegrationsView() {
   const [agents, setAgents] = useState<AgentDiscoverInfo[]>([])
   const [studio, setStudio] = useState<StudioConnection | null>(null)
   const [snapshots, setSnapshots] = useState<SnapshotRecord[]>([])
+  const [pendingEdits, setPendingEdits] = useState<StudioPendingEdit[]>([])
+  const [rawLuau, setRawLuau] = useState<{ enabled: boolean; expiresAt: number }>({ enabled: false, expiresAt: 0 })
+  const [reviewBusy, setReviewBusy] = useState(false)
   const [url, setUrl] = useState('http://127.0.0.1:43111/mcp')
   const [busy, setBusy] = useState(false)
   const [bridge, setBridge] = useState<{ path: string; exists: boolean } | null>(null)
@@ -343,6 +346,8 @@ export function IntegrationsView() {
     void window.nexus.agents.discover().then(setAgents)
     void window.nexus.studio.getStatus().then(setStudio)
     void window.nexus.studio.listSnapshots().then((s) => setSnapshots(s as never))
+    void window.nexus.studio.listPendingEdits().then(setPendingEdits).catch(() => setPendingEdits([]))
+    void window.nexus.studio.getRawLuauAccess().then(setRawLuau).catch(() => setRawLuau({ enabled: false, expiresAt: 0 }))
     void window.nexus.studio.bridgeInfo().then(setBridge)
   }
   useEffect(reload, [])
@@ -358,6 +363,37 @@ export function IntegrationsView() {
       if (state) setStudio(state)
     } finally {
       setBusy(false)
+    }
+  }
+
+  const applyPendingEdit = async (edit: StudioPendingEdit) => {
+    setReviewBusy(true)
+    setStudioError('')
+    try {
+      // Electron main always displays native confirmation for consequential
+      // edits, even if the renderer or MCP supplies a forged approval flag.
+      const result = await window.nexus.studio.applyEdit(edit.token)
+      if (!result.applied) setStudioError(result.error ?? 'Studio edit was not applied.')
+    } catch (error) {
+      setStudioError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setReviewBusy(false)
+      reload()
+    }
+  }
+
+  const changeRawLuauAccess = async (grant: boolean) => {
+    setReviewBusy(true)
+    try {
+      const status = grant
+        ? await window.nexus.studio.requestRawLuauAccess()
+        : await window.nexus.studio.revokeRawLuauAccess()
+      setRawLuau(status)
+    } catch (error) {
+      setStudioError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setReviewBusy(false)
+      reload()
     }
   }
 
@@ -446,6 +482,18 @@ export function IntegrationsView() {
               )}
             </div>
           )}
+          <div className="flex gap-2 items-center flex-wrap rounded-lg bg-panel2 p-3">
+            <Badge tone={rawLuau.enabled ? 'bad' : 'dim'}>
+              {rawLuau.enabled
+                ? `Raw Luau access until ${new Date(rawLuau.expiresAt).toLocaleTimeString()}`
+                : 'Raw Luau access disabled'}
+            </Badge>
+            <Button disabled={reviewBusy} variant={rawLuau.enabled ? 'danger' : 'ghost'}
+              onClick={() => void changeRawLuauAccess(!rawLuau.enabled)}>
+              {rawLuau.enabled ? 'Revoke raw Luau' : 'Allow raw Luau for 10 min'}
+            </Button>
+            <span className="text-[12px] text-dim">Native confirmation required. Raw Luau may modify or delete your Studio place.</span>
+          </div>
           <p className="text-[12px] text-dim">
             Если handshake не проходит: открой игру в Roblox Studio → Assistant → … → Manage MCP Servers →
             Enable Studio as MCP server. Проверь зелёный индикатор подключений, затем повтори подключение.
@@ -455,6 +503,40 @@ export function IntegrationsView() {
             Все правки идут через safety-конвейер: снапшот → классификация → одобрение → применение → откат.
           </p>
         </div>
+      </Panel>
+
+      <Panel title={`Studio edits awaiting review (${pendingEdits.length})`}
+        actions={<Button variant="ghost" onClick={reload}>Refresh</Button>}>
+        <p className="mb-3 text-[12px] text-dim">
+          Agent-generated consequential edits are staged here; they do not apply until you approve in the native NEXUS dialog.
+          Inspect the operation targets before approving. Forbidden edits cannot be approved.
+        </p>
+        {pendingEdits.length === 0 ? (
+          <Empty icon="⧉" title="No pending Studio edits" hint="MCP agents can stage changes for your review" />
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {pendingEdits.map(edit => (
+              <li key={edit.token} className="bg-panel2 rounded-lg px-3 py-2.5 flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <Badge tone={edit.cls === 'consequential' ? 'bad' : 'dim'}>{edit.cls}</Badge>
+                  <span className="text-[12px] text-dim">{edit.createdAt.slice(0, 19).replace('T', ' ')}</span>
+                  <div className="flex-1" />
+                  {edit.cls !== 'forbidden' && (
+                    <Button variant="primary" disabled={reviewBusy || studio?.state !== 'connected'}
+                      onClick={() => void applyPendingEdit(edit)}>Review &amp; Apply</Button>
+                  )}
+                </div>
+                {edit.rationale && <div className="text-[12px]">{edit.rationale}</div>}
+                <ul className="text-[12px] text-dim font-mono">
+                  {edit.operations.map((op, index) => (
+                    <li key={index}>{op.op}: {op.path}</li>
+                  ))}
+                </ul>
+                {edit.reasons.length > 0 && <div className="text-[12px] text-dim">{edit.reasons.join('; ')}</div>}
+              </li>
+            ))}
+          </ul>
+        )}
       </Panel>
 
       <SkillsManager />
