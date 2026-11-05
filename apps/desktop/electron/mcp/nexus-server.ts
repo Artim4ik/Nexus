@@ -740,7 +740,7 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
       code: z.string().min(1).describe('Luau code to run.'),
       datamodelType: z.enum(['Edit', 'Client', 'Server']).default('Edit').optional(),
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   }, tool('nexus_studio_execute_luau', async ({ code, datamodelType }: { code: string; datamodelType?: 'Edit' | 'Client' | 'Server' }) => {
     // Raw Luau is arbitrary code execution in a live Studio place. Permission
     // must come from a native Electron dialog, never from an MCP tool argument.
