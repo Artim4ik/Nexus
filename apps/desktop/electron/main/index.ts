@@ -583,7 +583,9 @@ function registerIpc(): void {
   ipcMain.handle('studio:listSnapshots', async () =>
     dbBundle.db.select().from(schema.snapshots).orderBy(desc(schema.snapshots.createdAt)).all()
       .map((r) => ({
-        id: r.id, planId: r.planId ?? undefined, entries: readJsonColumn(r.entries, []), createdAt: r.createdAt, contentHash: r.contentHash,
+        id: r.id, planId: r.planId ?? undefined, entries: readJsonColumn(r.entries, []),
+        createdAt: r.createdAt, contentHash: r.contentHash,
+        applied: r.applied, rolledBackAt: r.rolledBackAt,
       })))
 
   /* ----- liveops (local-first: works with no hub/Postgres at all) ----- */
