@@ -25,6 +25,20 @@ afterEach(() => {
 })
 
 describe('task DAG integrity before persistence', () => {
+  it('does not report successful task creation with a closed SQLite database', async () => {
+    const offline = new Orchestrator({
+      dbBundle: { raw: { open: false } } as unknown as DbBundle,
+      registry: new AgentRegistry(),
+    })
+    try {
+      await expect(offline.createTask({
+        title: 'phantom work', role: 'research', prompt: 'Do work without persistence',
+      })).rejects.toThrow(/database is unavailable/)
+    } finally {
+      offline.dispose()
+    }
+  })
+
   it('does not persist a task with a missing dependency', async () => {
     const before = (await orch.listTasks()).length
     await expect(orch.createTask({
