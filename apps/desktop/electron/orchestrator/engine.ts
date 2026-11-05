@@ -864,9 +864,34 @@ export class Orchestrator extends EventEmitter {
   async merge(taskId: string): Promise<{ merged: boolean; message: string }> {
     const impl = await this.getTask(taskId)
     if (!impl) throw new Error(`unknown task ${taskId}`)
+    if (impl.role !== 'implementation' || impl.status !== 'done') {
+      throw new Error('merge blocked: only completed implementation tasks can be merged')
+    }
     if (!impl.worktree) throw new Error('task has no worktree to merge')
-    await execCapture('git', ['add', '-A'], { cwd: impl.worktree, timeoutMs: 30_000 })
-    await execCapture('git', ['commit', '-m', `NEXUS task ${taskId}: implementation work`], { cwd: impl.worktree, timeoutMs: 30_000 })
+    // The UI's mergeCandidates list is advisory. Recheck it at the write
+    // boundary: stale UI state or direct IPC must never bypass QA PASS.
+    const allowed = (await this.mergeCandidates()).some(candidate => candidate.id === taskId)
+    if (!allowed) throw new Error('merge blocked: completed QA PASS is required for this implementation')
+
+    const add = await execCapture('git', ['add', '-A'], { cwd: impl.worktree, timeoutMs: 30_000 })
+    if (add.failed) {
+      await this.addEvent(taskId, 'status', 'merge blocked: staging worktree changes failed')
+      return { merged: false, message: 'could not stage worktree changes' }
+    }
+    // A clean worktree is valid (the agent may have committed its work).
+    // Commit only when there are staged changes, and never ignore git errors.
+    const staged = await execCapture('git', ['diff', '--cached', '--quiet'], { cwd: impl.worktree, timeoutMs: 30_000 })
+    if (staged.code !== 0 && staged.code !== 1) {
+      await this.addEvent(taskId, 'status', 'merge blocked: could not inspect staged changes')
+      return { merged: false, message: 'could not inspect staged worktree changes' }
+    }
+    if (staged.code === 1) {
+      const commit = await execCapture('git', ['commit', '-m', `NEXUS task ${taskId}: implementation work`], { cwd: impl.worktree, timeoutMs: 30_000 })
+      if (commit.failed) {
+        await this.addEvent(taskId, 'status', 'merge blocked: could not commit staged changes')
+        return { merged: false, message: 'could not commit staged worktree changes' }
+      }
+    }
     const res = await mergeWorktreeByPath(impl.worktree)
     await this.addEvent(taskId, 'status', res.merged ? `merged into main checkout (${res.message})` : `merge failed: ${res.message}`)
     if (!res.merged) {
