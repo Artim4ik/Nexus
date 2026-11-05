@@ -131,6 +131,10 @@ export function toggleSkill(item: SkillItem): SkillItem {
     : item.enabled
       ? item.path + DISABLED_SUFFIX
       : item.path.replace(new RegExp(`${DISABLED_SUFFIX}$`), '')
+  // Never overwrite the other state (POSIX rename replaces existing files).
+  // A stale renderer snapshot must not destroy a separately edited skill/prompt.
+  if (!existsSync(item.path)) throw new Error('skill no longer exists; refresh the list')
+  if (existsSync(target)) throw new Error('skill toggle target already exists; resolve the duplicate first')
   renameSync(item.path, target)
   return { ...item, path: target, enabled: !item.enabled }
 }
