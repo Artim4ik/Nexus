@@ -40,6 +40,15 @@ import type { KnowledgeApi } from './knowledge-ipc.js'
 import type { ChatHarnessJob } from '../electron/chatgpt-free/protocol.js'
 import type { WorkspaceAction, RelayReceipt } from '../electron/chatgpt-free/relay-client.js'
 
+export interface StudioPendingEdit {
+  token: string
+  cls: 'benign' | 'consequential' | 'forbidden'
+  reasons: string[]
+  createdAt: string
+  rationale: string
+  operations: Array<{ op: string; path: string }>
+}
+
 export interface UpdateStatus {
   state: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error'
   version?: string
@@ -316,7 +325,13 @@ export interface NexusApi {
     callTool(name: string, args: Record<string, unknown>): Promise<unknown>
     /** safe pipeline: snapshot → classify → (approval in UI) → apply */
     prepareEdit(plan: EditPlan): Promise<StudioSnapshotBundle>
+    /** Consequential edits must pass a native user-approval dialog. */
     applyEdit(bundleToken: string): Promise<{ applied: boolean; error?: string }>
+    listPendingEdits(): Promise<StudioPendingEdit[]>
+    getRawLuauAccess(): Promise<{ enabled: boolean; expiresAt: number }>
+    /** Opens a native OS dialog; access is never granted merely by MCP input. */
+    requestRawLuauAccess(): Promise<{ enabled: boolean; expiresAt: number }>
+    revokeRawLuauAccess(): Promise<{ enabled: boolean; expiresAt: number }>
     rollback(snapshotId: string): Promise<{ restored: number }>
     listSnapshots(): Promise<SnapshotRecord[]>
   }

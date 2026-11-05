@@ -12,6 +12,7 @@ import { openDatabase, type DbBundle } from '../db/index.js'
 import { AgentRegistry } from '../agents/registry.js'
 import { Orchestrator } from '../orchestrator/engine.js'
 import { StudioMcpClient, studioMcpBatPath } from '../mcp/studio-client.js'
+import { assertStudioReadOnlyTool } from '../mcp/studio-tool-policy.js'
 import { prepareEdit, applyEdit, rollbackSnapshot } from '../mcp/safe-edit.js'
 import { analyzeScreenshot, decodeImage } from '../uigen/local-analyzer.js'
 import { analyzeWithVision } from '../uigen/vision-agent.js'
@@ -494,18 +495,97 @@ function registerIpc(): void {
   ipcMain.handle('studio:listTools', () => studio.connection.tools)
   ipcMain.handle('studio:getHierarchy', (_e, path?: string) => studio.getHierarchy(path))
   ipcMain.handle('studio:getInstance', (_e, path: string) => studio.getInstance(path))
-  ipcMain.handle('studio:callTool', (_e, name: string, args: Record<string, unknown>) => studio.callTool(name, args))
+  ipcMain.handle('studio:callTool', (_e, name: string, args: Record<string, unknown>) => {
+    assertStudioReadOnlyTool(name)
+    if (!args || typeof args !== 'object' || Array.isArray(args)) {
+      throw new Error('Studio tool arguments must be a plain object')
+    }
+    return studio.callTool(name, args)
+  })
   ipcMain.handle('studio:prepareEdit', async (_e, plan: EditPlan) => {
     const prepared = await prepareEdit(studio, dbBundle, plan)
     return prepared
   })
-  ipcMain.handle('studio:applyEdit', async (_e, token: string, confirmed: boolean) =>
-    applyEdit(studio, dbBundle, token, { confirmed }))
+  ipcMain.handle('studio:applyEdit', async (_e, token: string) => {
+    const [pending] = await dbBundle.db.select().from(schema.pendingEdits)
+      .where(eq(schema.pendingEdits.token, token)).limit(1)
+    if (!pending) return { applied: false, appliedOps: 0, error: 'unknown edit token' }
+    if (pending.cls === 'consequential') {
+      // Only the native OS dialog can attest an actual human approval.
+      // MCP and renderer-provided booleans must not be trusted.
+      const decision = await dialog.showMessageBox({
+        type: 'warning',
+        title: 'NEXUS — Roblox Studio edit approval',
+        message: 'Apply this consequential Roblox Studio edit?',
+        detail: 'Review the operation list in Integrations before proceeding. NEXUS snapshots current state and checks for drift. A script or agent cannot approve this step for you.',
+        buttons: ['Cancel', 'Approve and apply'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      })
+      if (decision.response !== 1) {
+        return { applied: false, appliedOps: 0, error: 'human confirmation declined' }
+      }
+    }
+    return applyEdit(studio, dbBundle, token, { confirmed: pending.cls === 'consequential' })
+  })
+  ipcMain.handle('studio:listPendingEdits', async () => {
+    const pending = await dbBundle.db.select().from(schema.pendingEdits)
+      .orderBy(desc(schema.pendingEdits.createdAt)).limit(100)
+    return pending.map(row => {
+      const plan = row.plan as EditPlan
+      return {
+        token: row.token,
+        cls: row.cls,
+        reasons: row.reasons,
+        createdAt: row.createdAt,
+        rationale: typeof plan?.rationale === 'string' ? plan.rationale.slice(0, 500) : '',
+        operations: (plan?.ops ?? []).map(op => ({
+          op: op.op,
+          path: op.op === 'create_instance'
+            ? op.parent.path + '.' + op.name
+            : op.target.path,
+        })),
+      }
+    })
+  })
+  ipcMain.handle('studio:getRawLuauAccess', async () => {
+    const [row] = await dbBundle.db.select().from(schema.settings)
+      .where(eq(schema.settings.key, 'studio.rawLuauApprovalUntil')).limit(1)
+    const expiresAt = Number(row?.value ?? 0)
+    return { enabled: Number.isSafeInteger(expiresAt) && expiresAt > Date.now(), expiresAt }
+  })
+  ipcMain.handle('studio:requestRawLuauAccess', async () => {
+    const decision = await dialog.showMessageBox({
+      type: 'warning',
+      title: 'NEXUS — raw Roblox Studio Luau access',
+      message: 'Permit AI agents to execute arbitrary Luau in Roblox Studio?',
+      detail: 'This can change or delete objects in your open place. Allow only when you trust the connected agent and need direct Luau execution. Permission automatically expires after 10 minutes.',
+      buttons: ['Cancel', 'Allow for 10 minutes'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    if (decision.response !== 1) return { enabled: false, expiresAt: 0 }
+    const expiresAt = Date.now() + 10 * 60_000
+    await dbBundle.db.insert(schema.settings)
+      .values({ key: 'studio.rawLuauApprovalUntil', value: String(expiresAt) })
+      .onConflictDoUpdate({ target: schema.settings.key, set: { value: String(expiresAt) } })
+    return { enabled: true, expiresAt }
+  })
+  ipcMain.handle('studio:revokeRawLuauAccess', async () => {
+    await dbBundle.db.insert(schema.settings)
+      .values({ key: 'studio.rawLuauApprovalUntil', value: '0' })
+      .onConflictDoUpdate({ target: schema.settings.key, set: { value: '0' } })
+    return { enabled: false, expiresAt: 0 }
+  })
   ipcMain.handle('studio:rollback', (_e, snapshotId: string) => rollbackSnapshot(studio, dbBundle, snapshotId))
   ipcMain.handle('studio:listSnapshots', async () =>
     dbBundle.db.select().from(schema.snapshots).orderBy(desc(schema.snapshots.createdAt)).all()
       .map((r) => ({
-        id: r.id, planId: r.planId ?? undefined, entries: readJsonColumn(r.entries, []), createdAt: r.createdAt, contentHash: r.contentHash,
+        id: r.id, planId: r.planId ?? undefined, entries: readJsonColumn(r.entries, []),
+        createdAt: r.createdAt, contentHash: r.contentHash,
+        applied: r.applied, rolledBackAt: r.rolledBackAt,
       })))
 
   /* ----- liveops (local-first: works with no hub/Postgres at all) ----- */

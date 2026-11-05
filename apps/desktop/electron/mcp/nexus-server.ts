@@ -42,6 +42,8 @@ export interface NexusServerOptions {
   dbBundle?: DbBundle
   /** Trusted dependency-injection hook for testing owned SQLite lifecycle. */
   openDb?: (path: string) => DbBundle
+  /** Authenticated HTTP: expose only workspace-scoped read-only knowledge. */
+  remoteKnowledgeOnly?: boolean
   studioClient?: StudioMcpClient
   orchestrator?: Orchestrator
   hubSyncApi?: () => HubSyncApi | null
@@ -50,6 +52,19 @@ export interface NexusServerOptions {
 }
 
 type ToolResult = { content: { type: 'text'; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean }
+
+// Remote transport grants a workspace, not the owner's device-wide
+// SQLite tasks/docs, Studio place, Roblox OAuth, or third-party credentials.
+const REMOTE_WORKSPACE_READ_TOOLS = new Set([
+  'nexus_list_folders',
+  'nexus_get_index_status',
+  'nexus_search_knowledge',
+  'nexus_read_source',
+  'nexus_get_project_context',
+  'nexus_get_dependency_graph',
+  'nexus_get_knowledge',
+  'nexus_get_agent_memory',
+])
 
 const MAX_READ_LINES = 400
 
@@ -157,6 +172,11 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
 
   /** Logging + uniform error handling around each tool. */
   const tool = <A>(name: string, fn: (args: A) => Promise<ToolResult> | ToolResult) => async (args: A): Promise<ToolResult> => {
+    // A workspace token is not permission to access the owner's global tasks,
+    // Studio, OAuth secrets, Flokzy account, or machine resources.
+    if (opts.remoteKnowledgeOnly && !REMOTE_WORKSPACE_READ_TOOLS.has(name)) {
+      return fail('This tool is not available to remote workspace-scoped MCP clients.')
+    }
     const t0 = Date.now()
     try {
       const res = await fn(args)
@@ -771,8 +791,18 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
       code: z.string().min(1).describe('Luau code to run.'),
       datamodelType: z.enum(['Edit', 'Client', 'Server']).default('Edit').optional(),
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   }, tool('nexus_studio_execute_luau', async ({ code, datamodelType }: { code: string; datamodelType?: 'Edit' | 'Client' | 'Server' }) => {
+    // Raw Luau is arbitrary code execution in a live Studio place. Permission
+    // must come from a native Electron dialog, never from an MCP tool argument.
+    const db = getDb()
+    if (!db) return fail('Raw Studio Luau requires local NEXUS desktop approval.')
+    const [permit] = await db.db.select().from(settings)
+      .where(eq(settings.key, 'studio.rawLuauApprovalUntil')).limit(1)
+    const expiry = Number(permit?.value ?? 0)
+    if (!Number.isSafeInteger(expiry) || expiry <= Date.now()) {
+      return fail('Raw Studio Luau is disabled. In NEXUS Integrations, explicitly allow it for 10 minutes.')
+    }
     const studio = await connectedStudio()
     if (!studio.canExecuteLuau()) {
       return fail('The connected Studio bridge does not support execute_luau.')
@@ -786,6 +816,8 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     description: 'Apply an EditPlan to Roblox Studio through the safe-edit pipeline (snapshot, drift check, apply, rollback on failure).',
     inputSchema: {
       rationale: z.string().min(1).describe('Rationale for the edit.'),
+      // Legacy clients may send this, but MCP cannot attest human approval.
+      // The value is intentionally ignored for consequential edits.
       confirmed: z.boolean().default(false).optional(),
       ops: z.array(z.object({
         op: z.enum(['set_source', 'set_property', 'create_instance', 'delete_instance']),
@@ -811,7 +843,21 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
       createdAt: new Date().toISOString(),
     }
     const prepared = await prepareEdit(studio, db, plan)
-    const result = await applyEdit(studio, db, prepared.token, { confirmed: args.confirmed ?? false })
+    if (prepared.safety.cls !== 'benign') {
+      // An agent-controlled confirmed=true is NOT human consent. Stage for
+      // trusted local UI review instead of executing consequential changes.
+      return ok({
+        token: prepared.token,
+        safety: prepared.safety,
+        applied: false,
+        appliedOps: 0,
+        requiresHumanApproval: prepared.safety.cls === 'consequential',
+        error: prepared.safety.cls === 'forbidden'
+          ? 'Edit forbidden by safety policy.'
+          : 'Awaiting human approval in NEXUS Integrations.',
+      })
+    }
+    const result = await applyEdit(studio, db, prepared.token, { confirmed: false })
     return ok({ token: prepared.token, safety: prepared.safety, ...result })
   }))
 
