@@ -271,6 +271,37 @@ describe('STEP 0 closed loop', () => {
     }
   }, 45_000)
 
+  it('an unrelated scheduler tick cannot bypass transient retry backoff', async () => {
+    await setAgentRole('research', 'flaky')
+    const orch = makeOrchestrator({ retryBackoffMs: 2_500, maxTransientRetries: 2 })
+    try {
+      const task = await orch.createTask({
+        title: 'hold retry', role: 'research', cwd: repoRoot, prompt: 'rate limit then recover',
+      })
+      await orch.tick()
+      await waitFor(async () => {
+        const current = await orch.getTask(task.id)
+        return current?.status === 'ready' && current.attempt === 1
+      }, 30_000)
+      const dispatched = async () =>
+        (await orch.taskEventLog(task.id)).filter(ev => ev.text.includes('dispatched to flaky')).length
+      expect(await dispatched()).toBe(1)
+
+      // UI refresh / another task finishing can call tick() during backoff.
+      await orch.tick()
+      await orch.tick()
+      await new Promise(resolve => setTimeout(resolve, 100))
+      expect(await dispatched()).toBe(1)
+      expect((await orch.getTask(task.id))?.status).toBe('ready')
+
+      await waitFor(async () => (await orch.getTask(task.id))?.status === 'done', 30_000)
+      expect(await dispatched()).toBe(2)
+    } finally {
+      orch.dispose()
+      await setAgentRole('research', null)
+    }
+  }, 45_000)
+
   it('stopAll cancels running tasks and pauses the queue until resume()', async () => {
     await setAgentRole('research', 'hang')
     try {
