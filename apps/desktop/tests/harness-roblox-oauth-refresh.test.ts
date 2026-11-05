@@ -88,13 +88,44 @@ describe('Roblox OAuth refresh recovery', () => {
     }
   })
 
-  it('clears revoked credentials only for explicit invalid_grant responses', async () => {
+  it.each([
+    { label: 'HTML unauthorized response', body: '<h1>Unauthorized</h1>' },
+    { label: 'JSON invalid_client response', body: JSON.stringify({ error: 'invalid_client' }) },
+  ])('preserves the encrypted session after HTTP 401 $label and allows retry', async ({ body }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'nexus-oauth-ambiguous-401-'))
+    try {
+      const oauth = expiredSession(dir)
+      const path = join(dir, 'roblox-auth.bin')
+      const before = readFileSync(path)
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(new Response(body, { status: 401 }))
+        .mockResolvedValueOnce(new Response(JSON.stringify({
+          access_token: 'recovered-access',
+          refresh_token: 'rotated-refresh',
+          expires_in: 3600,
+        }), { status: 200 }))
+      vi.stubGlobal('fetch', fetchMock)
+
+      await expect(oauth.refreshTokens()).rejects.toThrow('Failed to refresh Roblox tokens (401)')
+      expect(oauth.getStatus()).toMatchObject({ authenticated: true, authMethod: 'oauth' })
+      expect(readFileSync(path)).toEqual(before)
+
+      expect(await oauth.getValidAccessToken()).toBe('recovered-access')
+      const saved = JSON.parse(secureStorage.decryptString(readFileSync(path)))
+      expect(saved.tokens.refreshToken).toBe('rotated-refresh')
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it.each([400, 401])('clears revoked credentials only for explicit HTTP %i invalid_grant responses', async (status) => {
     const dir = mkdtempSync(join(tmpdir(), 'nexus-oauth-revoked-'))
     try {
       const oauth = expiredSession(dir)
       vi.stubGlobal('fetch', vi.fn(async () => new Response(
         JSON.stringify({ error: 'invalid_grant', error_description: 'Refresh token revoked' }),
-        { status: 400, headers: { 'content-type': 'application/json' } },
+        { status, headers: { 'content-type': 'application/json' } },
       )))
 
       expect(await oauth.getValidAccessToken()).toBeNull()
