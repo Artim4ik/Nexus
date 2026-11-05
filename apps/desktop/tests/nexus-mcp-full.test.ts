@@ -16,7 +16,8 @@ import { KnowledgeStore } from '../electron/knowledge/store.js'
 import { createNexusMcpServer } from '../electron/mcp/nexus-server.js'
 import { StudioMcpClient } from '../electron/mcp/studio-client.js'
 import { FlokzyClient } from '../electron/flokzy/client.js'
-import { settings, telemetryEvents } from '../electron/db/schema.js'
+import { settings, telemetryEvents, tasks } from '../electron/db/schema.js'
+import { eq } from 'drizzle-orm'
 
 describe('NEXUS Full MCP Tool Surface for AI CLIs', () => {
   let tmp: string
@@ -200,38 +201,101 @@ describe('NEXUS Full MCP Tool Surface for AI CLIs', () => {
     expect(listText.docs.some((d: any) => d.id === docId)).toBe(true)
   })
 
-  it('creates and approves orchestrator tasks via MCP', async () => {
-    // Create task
-    const createRes = (await client.callTool({
+  it('MCP creates a gated task but cannot claim a human approved it', async () => {
+    const response = await client.callTool({
       name: 'nexus_create_task',
       arguments: {
         title: 'Fix Tutorial Step 4 Drop-off',
         role: 'implementation',
         prompt: 'Investigate remote event latency',
-        acceptanceCriteria: ['Latency < 50ms', 'No dropped packets'],
         needsApproval: true,
       },
-    })) as any
-    const created = JSON.parse(createRes.content[0].text)
-    expect(created.task.title).toBe('Fix Tutorial Step 4 Drop-off')
-    const taskId = created.task.id
+    }) as any
+    const taskId = JSON.parse(response.content[0].text).task.id as string
+    const request = await client.callTool({
+      name: 'nexus_approve_task', arguments: { taskId },
+    }) as any
+    const result = JSON.parse(request.content[0].text)
+    expect(result.approved).toBe(false)
+    expect(result.requiresHumanApproval).toBe(true)
+    expect(result.nextStep).toMatch(/NEXUS Command Center/)
+    const [row] = await bundle.db.select().from(tasks).where(eq(tasks.id, taskId))
+    expect(row?.status).toBe('pending')
+    expect(row?.needsApproval).toBe(true)
+  })
 
-    // Get details
-    const detRes = (await client.callTool({
-      name: 'nexus_get_task_details',
-      arguments: { taskId },
-    })) as any
-    const det = JSON.parse(detRes.content[0].text)
-    expect(det.task.status).toBe('pending')
-    expect(det.task.needsApproval).toBe(true)
+  it('MCP cannot approve an ungated task or an unknown task', async () => {
+    const response = await client.callTool({ name: 'nexus_create_task', arguments: {
+      title: 'Ungated task', role: 'research', prompt: 'Read code', needsApproval: false,
+    } }) as any
+    const taskId = JSON.parse(response.content[0].text).task.id as string
+    const invalid = await client.callTool({
+      name: 'nexus_approve_task', arguments: { taskId },
+    }) as any
+    const missing = await client.callTool({
+      name: 'nexus_approve_task', arguments: { taskId: 'non-existent' },
+    }) as any
+    expect(invalid.isError).toBe(true)
+    expect(missing.isError).toBe(true)
+  })
 
-    // Approve task
-    const appRes = (await client.callTool({
-      name: 'nexus_approve_task',
-      arguments: { taskId },
-    })) as any
-    const app = JSON.parse(appRes.content[0].text)
-    expect(app.approved).toBe(true)
+  it('replaying MCP approval requests never releases a human gate', async () => {
+    const response = await client.callTool({ name: 'nexus_create_task', arguments: {
+      title: 'Manual approval only', role: 'implementation', prompt: 'Apply patch', needsApproval: true,
+    } }) as any
+    const taskId = JSON.parse(response.content[0].text).task.id as string
+    const requests = await Promise.all([
+      client.callTool({ name: 'nexus_approve_task', arguments: { taskId } }),
+      client.callTool({ name: 'nexus_approve_task', arguments: { taskId } }),
+    ]) as any[]
+    for (const request of requests) {
+      const body = JSON.parse(request.content[0].text)
+      expect(body.requiresHumanApproval).toBe(true)
+      expect(body.approved).toBe(false)
+    }
+    const [row] = await bundle.db.select().from(tasks).where(eq(tasks.id, taskId))
+    expect(row?.status).toBe('pending')
+  })
+
+  it('MCP cannot reject a gated task or cancel dependent work', async () => {
+    const first = await client.callTool({ name: 'nexus_create_task', arguments: {
+      title: 'Human-gated parent', role: 'implementation', prompt: 'Change code', needsApproval: true,
+    } }) as any
+    const parentId = JSON.parse(first.content[0].text).task.id as string
+    const second = await client.callTool({ name: 'nexus_create_task', arguments: {
+      title: 'Dependent QA', role: 'qa', prompt: 'Verify change', dependsOn: [parentId],
+    } }) as any
+    const childId = JSON.parse(second.content[0].text).task.id as string
+    const requested = await client.callTool({
+      name: 'nexus_reject_task', arguments: { taskId: parentId },
+    }) as any
+    const body = JSON.parse(requested.content[0].text)
+    expect(body.rejected).toBe(false)
+    expect(body.requiresHumanApproval).toBe(true)
+    const rows = await bundle.db.select().from(tasks)
+    expect(rows.find(row => row.id === parentId)?.status).toBe('pending')
+    expect(rows.find(row => row.id === childId)?.status).toBe('pending')
+  })
+
+  it('a finished dependency cannot turn an MCP request into human approval', async () => {
+    const first = await client.callTool({ name: 'nexus_create_task', arguments: {
+      title: 'Research prerequisite', role: 'research', prompt: 'Research',
+    } }) as any
+    const parentId = JSON.parse(first.content[0].text).task.id as string
+    const second = await client.callTool({ name: 'nexus_create_task', arguments: {
+      title: 'Implementation gate', role: 'implementation', prompt: 'Use research',
+      needsApproval: true, dependsOn: [parentId],
+    } }) as any
+    const taskId = JSON.parse(second.content[0].text).task.id as string
+    await bundle.db.update(tasks).set({ status: 'done' }).where(eq(tasks.id, parentId))
+    const req = await client.callTool({
+      name: 'nexus_approve_task', arguments: { taskId },
+    }) as any
+    const info = JSON.parse(req.content[0].text)
+    expect(info.approved).toBe(false)
+    expect(info.requiresHumanApproval).toBe(true)
+    const [row] = await bundle.db.select().from(tasks).where(eq(tasks.id, taskId))
+    expect(row?.status).toBe('pending')
   })
 
   it('inspects Studio and executes Luau via MCP', async () => {

@@ -380,17 +380,37 @@ export class Orchestrator extends EventEmitter {
   /* ---------------- lifecycle ---------------- */
 
   async approve(id: string): Promise<TaskRecord | null> {
+    const current = await this.getTask(id)
+    if (!current || !current.needsApproval || current.status !== 'awaiting_approval') {
+      throw new Error('task is not awaiting human approval')
+    }
+    // Compare-and-swap prevents concurrent/replayed approval calls from
+    // reopening completed, rejected or already-running tasks.
+    const changed = await this.db.update(tasks).set({ status: 'ready' })
+      .where(and(eq(tasks.id, id), eq(tasks.status, 'awaiting_approval'), eq(tasks.needsApproval, true)))
+      .returning({ id: tasks.id })
+    if (changed.length !== 1) throw new Error('task approval state changed')
     await this.addEvent(id, 'approval', 'approved by user')
-    const t = await this.patchTask(id, { status: 'ready' })
+    const t = await this.getTask(id)
+    if (t) this.emit('task-changed', t)
     await this.tick()
     return t
   }
 
   async reject(id: string): Promise<TaskRecord | null> {
+    const current = await this.getTask(id)
+    if (!current || !current.needsApproval || current.status !== 'awaiting_approval') {
+      throw new Error('task is not awaiting human approval')
+    }
+    const changed = await this.db.update(tasks)
+      .set({ status: 'rejected', finishedAt: new Date().toISOString() })
+      .where(and(eq(tasks.id, id), eq(tasks.status, 'awaiting_approval'), eq(tasks.needsApproval, true)))
+      .returning({ id: tasks.id })
+    if (changed.length !== 1) throw new Error('task approval state changed')
     await this.addEvent(id, 'approval', 'rejected by user')
-    const t = await this.patchTask(id, { status: 'rejected', finishedAt: new Date().toISOString() })
-    // rejected ≠ satisfied: cancel every transitive dependent so nothing
-    // downstream ever builds on rejected work
+    const t = await this.getTask(id)
+    if (t) this.emit('task-changed', t)
+    // Rejected work never satisfies dependencies.
     await this.tick()
     return t
   }

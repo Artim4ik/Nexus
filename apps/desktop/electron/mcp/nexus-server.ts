@@ -635,39 +635,49 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     return ok({ task: { id, title: args.title, role: args.role, status: 'pending', needsApproval: args.needsApproval ?? false } })
   }))
 
-  server.registerTool('nexus_approve_task', {
-    title: 'Approve orchestrator task',
-    description: 'Approve an awaiting-approval task in the orchestrator pipeline to allow execution.',
-    inputSchema: { taskId: z.string().describe('Task ID to approve.') },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }, tool('nexus_approve_task', async ({ taskId }: { taskId: string }) => {
-    const orch = getOrch()
-    if (orch) {
-      const res = await orch.approve(taskId)
-      return ok({ taskId, approved: true, task: res })
+  // These compatibility tools expose approval *requests*, not approval
+  // decisions. An AI/MCP caller cannot attest a human decision by passing a
+  // taskId: actual approve/reject actions only exist in trusted desktop UI.
+  const requestHumanDecision = async (taskId: string, action: 'approve' | 'reject'): Promise<ToolResult> => {
+    // Do not instantiate a new Orchestrator for a read-only MCP request.
+    // Consult the live instance if available, otherwise read its SQLite row.
+    const orch = opts.orchestrator
+    const db = orch ? undefined : getDb()
+    const current = orch
+      ? await orch.getTask(taskId)
+      : db
+        ? (await db.db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1))[0]
+        : undefined
+    if (!current || !current.needsApproval ||
+        (current.status !== 'pending' && current.status !== 'awaiting_approval')) {
+      return fail('Task is not awaiting human approval.')
     }
-    const db = getDb()
-    if (!db) return fail('Local database is not connected for orchestrator tasks.')
-    await db.db.update(tasks).set({ status: 'ready' }).where(eq(tasks.id, taskId))
-    return ok({ taskId, approved: true, status: 'ready' })
-  }))
+    return ok({
+      taskId,
+      requestedAction: action,
+      approved: false,
+      rejected: false,
+      requiresHumanApproval: true,
+      status: current.status,
+      nextStep: 'A human must use Approve or Reject in the local NEXUS Command Center.',
+    })
+  }
+
+  server.registerTool('nexus_approve_task', {
+    title: 'Request human approval of a task',
+    description: 'AI agents cannot approve their own work. Returns the task state and asks a human to approve via NEXUS Command Center.',
+    inputSchema: { taskId: z.string().describe('Task ID requiring human approval.') },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_approve_task', async ({ taskId }: { taskId: string }) =>
+    requestHumanDecision(taskId, 'approve')))
 
   server.registerTool('nexus_reject_task', {
-    title: 'Reject orchestrator task',
-    description: 'Reject an awaiting-approval task in the orchestrator pipeline (cascades cancellation to dependents).',
-    inputSchema: { taskId: z.string().describe('Task ID to reject.') },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  }, tool('nexus_reject_task', async ({ taskId }: { taskId: string }) => {
-    const orch = getOrch()
-    if (orch) {
-      const res = await orch.reject(taskId)
-      return ok({ taskId, rejected: true, task: res })
-    }
-    const db = getDb()
-    if (!db) return fail('Local database is not connected for orchestrator tasks.')
-    await db.db.update(tasks).set({ status: 'rejected', finishedAt: new Date().toISOString() }).where(eq(tasks.id, taskId))
-    return ok({ taskId, rejected: true, status: 'rejected' })
-  }))
+    title: 'Request human rejection of a task',
+    description: 'AI agents cannot reject a human-gated task. Returns the task state and asks a human to reject via NEXUS Command Center.',
+    inputSchema: { taskId: z.string().describe('Task ID requiring a human decision.') },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, tool('nexus_reject_task', async ({ taskId }: { taskId: string }) =>
+    requestHumanDecision(taskId, 'reject')))
 
   server.registerTool('nexus_search_tasks', {
     title: 'Search past orchestrator tasks',
