@@ -90,6 +90,8 @@ export class Orchestrator extends EventEmitter {
   private deps: OrchestratorDeps
   /** Fairness cursor; restored as best effort on each new NEXUS process. */
   private lastScheduledProject?: string
+  /** Retry tasks are stored as ready but must not dispatch before backoff expires. */
+  private retryBackoffTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
   private boundAgentEventHandler?: (payload: { taskId: string; kind: string; ev: AgentEvent }) => void
 
@@ -114,6 +116,8 @@ export class Orchestrator extends EventEmitter {
 
   dispose(): void {
     this.stopped = true
+    for (const timer of this.retryBackoffTimers.values()) clearTimeout(timer)
+    this.retryBackoffTimers.clear()
     if (this.boundAgentEventHandler) {
       this.deps.registry.off('agent-event', this.boundAgentEventHandler)
     }
@@ -396,6 +400,9 @@ export class Orchestrator extends EventEmitter {
   }
 
   async cancel(id: string): Promise<TaskRecord | null> {
+    const waiting = this.retryBackoffTimers.get(id)
+    if (waiting) clearTimeout(waiting)
+    this.retryBackoffTimers.delete(id)
     if (this.deps.registry.isRunning(id)) await this.deps.registry.cancel(id)
     await this.addEvent(id, 'status', 'cancelled by user')
     return this.patchTask(id, { status: 'cancelled', finishedAt: new Date().toISOString() })
@@ -407,6 +414,10 @@ export class Orchestrator extends EventEmitter {
    * starting from scratch.
    */
   async retry(id: string): Promise<TaskRecord | null> {
+    // Explicit user retry supersedes any previous automatic backoff.
+    const waiting = this.retryBackoffTimers.get(id)
+    if (waiting) clearTimeout(waiting)
+    this.retryBackoffTimers.delete(id)
     const task = await this.getTask(id)
     await this.addEvent(id, 'status', 'retry queued')
     const patched = await this.patchTask(id, {
@@ -499,7 +510,9 @@ export class Orchestrator extends EventEmitter {
       // Schedule many logical workers without exceeding actual provider/machine
       // capacity. Dispatch independently runnable projects fairly; a shared
       // mutable resource may be held by only one running task at a time.
-      const scheduled: SchedulableTask[] = all.map((task, sequence) => {
+      const scheduled: SchedulableTask[] = all
+        .filter(task => !this.retryBackoffTimers.has(task.id))
+        .map((task, sequence) => {
         const explicitLocks = [...task.description.matchAll(/\[nexus-lock:([a-zA-Z0-9:_.\/-]{1,120})\]/g)]
           .map((match) => match[1]!)
         const mainCheckoutLock =
@@ -719,8 +732,15 @@ export class Orchestrator extends EventEmitter {
           const attempt = current.attempt + 1
           const delay = Math.min(this.policies.retryBackoffMs * 2 ** (attempt - 1), 5 * 60_000)
           await this.addEvent(taskId, 'status', `transient failure — automatic retry #${attempt} in ${Math.round(delay / 1000)}s`)
+          // Register the hold BEFORE exposing 'ready' to UI listeners that
+          // may call tick(). Otherwise an unrelated completion ignores backoff.
+          const timer = setTimeout(() => {
+            if (this.retryBackoffTimers.get(taskId) !== timer) return
+            this.retryBackoffTimers.delete(taskId)
+            void this.tick()
+          }, delay)
+          this.retryBackoffTimers.set(taskId, timer)
           await this.patchTask(taskId, { status: 'ready', attempt, errorText: errText })
-          setTimeout(() => void this.tick(), delay)
           return
         }
       }
