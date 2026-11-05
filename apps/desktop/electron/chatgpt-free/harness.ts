@@ -22,7 +22,7 @@ export class ChatGptFreeHarness {
    * Fail closed on contention: never steal a possibly live lock or silently drop a write.
    * An orphaned lock requires explicit operator recovery after checking the holder.
    */
-  private transaction<T>(transform:(jobs:ChatHarnessJob[])=>{jobs:ChatHarnessJob[];result:T}):T {
+  private transaction<T>(transform:(jobs:ChatHarnessJob[])=>{jobs:ChatHarnessJob[];result:T}, onFailure?:()=>void):T {
     mkdirSync(dirname(this.storageFile),{recursive:true})
     const lock=this.storageFile+'.lock'
     try {
@@ -34,6 +34,13 @@ export class ChatGptFreeHarness {
       const {jobs,result}=transform(this.load())
       this.save(jobs)
       return result
+    } catch (error) {
+      // Only rollback before a successful save; lock-release errors occur in finally.
+      // Preserve the original failure if cleanup also fails, so callers can investigate.
+      try { onFailure?.() } catch (cleanupError) {
+        throw new AggregateError([error, cleanupError], 'Harness transaction and rollback both failed')
+      }
+      throw error
     } finally {
       rmdirSync(lock)
     }
@@ -73,6 +80,7 @@ export class ChatGptFreeHarness {
   create(input:{title:string;goal:string;projectRoot:string;createFolder:boolean;workerCount:number}):ChatHarnessJob {
     const root=realpathSync(input.projectRoot)
     const id='job-'+randomUUID()
+    let createdWorkspace: string | undefined
     return this.transaction(jobs=>{
       // Acquire the storage mutex before creating task directories: a rejected
       // concurrent create must not leave an untracked workspace behind.
@@ -88,6 +96,7 @@ export class ChatGptFreeHarness {
         }
         workspace=join(taskBase,id)
         mkdirSync(workspace,{recursive:true})
+        createdWorkspace=workspace
         const canonical=realpathSync(workspace)
         const rel=relative(root,canonical)
         if (escapesProjectRoot(rel)) {
@@ -97,6 +106,10 @@ export class ChatGptFreeHarness {
       }
       const job=createHarnessJob(id,input.title,input.goal,root,workspace,input.workerCount)
       return {jobs:[...jobs,job],result:job}
+    },()=>{
+      // UUID workspace belongs solely to this uncommitted create. Do not remove
+      // the shared task base or a workspace after a successful durable save.
+      if(createdWorkspace) rmSync(createdWorkspace,{recursive:true,force:true})
     })
   }
   bind(id:string,roleId:string,url:string):ChatHarnessJob {
