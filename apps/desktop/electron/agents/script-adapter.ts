@@ -53,6 +53,9 @@ export class ScriptAdapter implements AgentAdapter {
       })
 
     let killed = false
+    // Script fixtures may report 'finished' in JSONL before their process exits.
+    // Keep its summary, but finalize once from the actual OS close event.
+    let reportedFinish: Extract<AgentEvent, { type: 'finished' }> | undefined
     const timer = setTimeout(() => {
       killed = true
       killTree(child)
@@ -68,7 +71,12 @@ export class ScriptAdapter implements AgentAdapter {
         buffered = buffered.slice(idx + 1)
         if (!line) continue
         try {
-          onEvent(JSON.parse(line) as AgentEvent)
+          const event = JSON.parse(line) as AgentEvent
+          if (event && typeof event === 'object' && event.type === 'finished') {
+            reportedFinish = event
+          } else {
+            onEvent(event)
+          }
         } catch {
           onEvent({ type: 'stdout', text: line, ts: Date.now() })
         }
@@ -80,7 +88,14 @@ export class ScriptAdapter implements AgentAdapter {
       clearTimeout(timer)
       if (killed) onEvent({ type: 'error', message: 'timeout', ts: Date.now() })
       if (stderr.trim()) onEvent({ type: 'stdout', text: stderr.trim(), ts: Date.now() })
-      onEvent({ type: 'finished', ok: code === 0 && !killed, exitCode: code, ts: Date.now() })
+      onEvent({
+        type: 'finished',
+        ok: code === 0 && !killed && reportedFinish?.ok !== false,
+        exitCode: code,
+        resultText: reportedFinish?.resultText,
+        diff: reportedFinish?.diff,
+        ts: Date.now(),
+      })
     })
     child.on('error', (err) => {
       clearTimeout(timer)
