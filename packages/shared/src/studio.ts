@@ -103,6 +103,9 @@ export const SnapshotRecord = z.object({
     }),
   ),
   createdAt: z.string(),
+  /** State of the corresponding persisted snapshot (optional for prepared snapshots). */
+  applied: z.boolean().optional(),
+  rolledBackAt: z.string().nullable().optional(),
   /** hash of entry contents for verified rollback */
   contentHash: z.string(),
 })
