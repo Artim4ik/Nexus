@@ -40,6 +40,8 @@ export interface NexusServerOptions {
   version?: string
   flokzyClient?: FlokzyClient
   dbBundle?: DbBundle
+  /** Trusted dependency-injection hook for testing owned SQLite lifecycle. */
+  openDb?: (path: string) => DbBundle
   studioClient?: StudioMcpClient
   orchestrator?: Orchestrator
   hubSyncApi?: () => HubSyncApi | null
@@ -64,16 +66,20 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
   const prompts = new PromptRegistry(store)
   const flokzy = opts.flokzyClient ?? new FlokzyClient()
 
+  let ownedDb: DbBundle | undefined
   const getDb = (): DbBundle | undefined => {
     if (opts.dbBundle) return opts.dbBundle
-    if (process.env.NEXUS_DB_PATH) {
-      try {
-        return openDatabase(process.env.NEXUS_DB_PATH)
-      } catch {
-        return undefined
-      }
+    if (ownedDb?.raw.open) return ownedDb
+    const path = process.env.NEXUS_DB_PATH
+    if (!path) return undefined
+    try {
+      // Open at most one SQLite handle per MCP server. A tool call must not
+      // allocate a fresh connection that is never closed.
+      ownedDb = (opts.openDb ?? openDatabase)(path)
+      return ownedDb
+    } catch {
+      return undefined
     }
-    return undefined
   }
 
   let cachedStudio: StudioMcpClient | undefined = opts.studioClient
@@ -97,12 +103,15 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
     return studioConnecting
   }
 
+  let ownedOrch: Orchestrator | undefined
   const getOrch = (): Orchestrator | undefined => {
     if (opts.orchestrator) return opts.orchestrator
+    if (ownedOrch) return ownedOrch
     const bundle = getDb()
     if (!bundle) return undefined
     const registry = new AgentRegistry([])
-    return new Orchestrator({ dbBundle: bundle, registry })
+    ownedOrch = new Orchestrator({ dbBundle: bundle, registry })
+    return ownedOrch
   }
 
   let cachedOpenCloud: RobloxOpenCloudClient | undefined = opts.openCloudClient
@@ -1093,6 +1102,31 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
       text: JSON.stringify({ workspaceId, folders: store.listFolders(workspaceId).map((f) => ({ id: f.id, label: f.label, files: f.file_count, status: f.status, syncPolicy: f.sync_policy })), status: store.status(workspaceId) }, null, 2),
     }],
   }))
+
+  // Own only resources created by this MCP server, not the caller's store,
+  // dbBundle, Studio connection, or Orchestrator. Streamable HTTP creates
+  // many short-lived server instances, so releasing handles is essential.
+  const originalClose = server.close.bind(server)
+  let closePromise: Promise<void> | undefined
+  server.close = () => {
+    if (!closePromise) {
+      closePromise = (async () => {
+        try {
+          await originalClose()
+        } finally {
+          ownedOrch?.dispose()
+          ownedOrch = undefined
+          if (!opts.studioClient && cachedStudio) {
+            await cachedStudio.disconnect().catch(() => undefined)
+            cachedStudio = undefined
+          }
+          ownedDb?.close()
+          ownedDb = undefined
+        }
+      })()
+    }
+    return closePromise
+  }
 
   return server
 }
