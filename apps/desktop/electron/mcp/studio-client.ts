@@ -79,38 +79,46 @@ const TOOL_CANDIDATES = {
 
 export type StudioOperation = keyof typeof TOOL_CANDIDATES
 
+/** Strictly validate numeric constructor arguments before interpolating into Luau. */
+function finiteLuauNumber(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new TypeError('Studio property components must be finite numbers')
+  }
+  return value
+}
+
 /** Serialize a JS value to a valid Luau literal or constructor. */
 export function toLuauValue(val: unknown): string {
   if (val === null || val === undefined) return 'nil'
   if (typeof val === 'boolean') return val ? 'true' : 'false'
-  if (typeof val === 'number') {
-    if (!Number.isFinite(val)) return '0'
-    return String(val)
-  }
-  if (typeof val === 'string') {
-    return JSON.stringify(val)
-  }
+  if (typeof val === 'number') return String(finiteLuauNumber(val))
+  if (typeof val === 'string') return JSON.stringify(val)
   if (Array.isArray(val)) {
     return `{ ${val.map(toLuauValue).join(', ')} }`
   }
   if (typeof val === 'object') {
     const obj = val as Record<string, unknown>
     if ('X' in obj && 'Y' in obj) {
-      const x = obj['X'] as { Scale?: number; Offset?: number }
-      const y = obj['Y'] as { Scale?: number; Offset?: number }
-      if (typeof x === 'object' && typeof y === 'object') {
-        return `UDim2.new(${x?.Scale ?? 0}, ${x?.Offset ?? 0}, ${y?.Scale ?? 0}, ${y?.Offset ?? 0})`
+      const x = obj['X']
+      const y = obj['Y']
+      if (x !== null && y !== null && typeof x === 'object' && typeof y === 'object' &&
+          !Array.isArray(x) && !Array.isArray(y)) {
+        const xDim = x as Record<string, unknown>
+        const yDim = y as Record<string, unknown>
+        return `UDim2.new(${finiteLuauNumber(xDim['Scale'] ?? 0)}, ${finiteLuauNumber(xDim['Offset'] ?? 0)}, ${finiteLuauNumber(yDim['Scale'] ?? 0)}, ${finiteLuauNumber(yDim['Offset'] ?? 0)})`
       }
       if ('Z' in obj) {
-        return `Vector3.new(${obj['X']}, ${obj['Y']}, ${obj['Z']})`
+        return `Vector3.new(${finiteLuauNumber(obj['X'])}, ${finiteLuauNumber(obj['Y'])}, ${finiteLuauNumber(obj['Z'])})`
       }
-      return `Vector2.new(${obj['X']}, ${obj['Y']})`
+      return `Vector2.new(${finiteLuauNumber(obj['X'])}, ${finiteLuauNumber(obj['Y'])})`
     }
     if ('scale' in obj && 'offset' in obj) {
-      return `UDim.new(${obj['scale'] ?? 0}, ${obj['offset'] ?? 0})`
+      return `UDim.new(${finiteLuauNumber(obj['scale'] ?? 0)}, ${finiteLuauNumber(obj['offset'] ?? 0)})`
     }
     if ('R' in obj && 'G' in obj && 'B' in obj) {
-      const r = Number(obj['R']), g = Number(obj['G']), b = Number(obj['B'])
+      const r = finiteLuauNumber(obj['R'])
+      const g = finiteLuauNumber(obj['G'])
+      const b = finiteLuauNumber(obj['B'])
       if (r <= 1 && g <= 1 && b <= 1 && (r > 0 || g > 0 || b > 0)) {
         return `Color3.new(${r}, ${g}, ${b})`
       }
