@@ -13,6 +13,40 @@ const COMMAND = 'codex'
 
 const q = shellQuote
 
+/** Official Codex CLI non-interactive invocation, including session resume. */
+export function buildCodexExecArgs(spec: AgentTaskSpec): string[] {
+  const sandbox = spec.sandbox === 'read-only' ? 'read-only' : 'workspace-write'
+  const args: string[] = spec.resumeSessionId
+    ? ['exec', 'resume', spec.resumeSessionId, '--json', '-C', spec.cwd]
+    : ['exec', '--json', '--sandbox', sandbox, '-C', spec.cwd]
+
+  // The resume subcommand does not consistently support --sandbox.
+  // Config overrides are supported for resumed sessions.
+  for (let i = 0; i < spec.extraArgs.length; i++) {
+    const extra = spec.extraArgs[i]!
+    if (/^(?:--dangerously-bypass-approvals-and-sandbox|--yolo|--dangerously-bypass-hook-trust|--approve-for-me|--not-so-yolo|--sandbox(?:=|$)|--ask-for-approval(?:=|$))/.test(extra) ||
+        extra === '-s') {
+      throw new Error('Unsafe Codex CLI option cannot override the NEXUS sandbox policy')
+    }
+    if (extra === '-c' || extra === '--config') {
+      const config = spec.extraArgs[++i]
+      if (!config || !config.startsWith('mcp_servers.')) {
+        throw new Error('Codex config overrides are restricted to NEXUS MCP server entries')
+      }
+      args.push(extra, config)
+    } else {
+      args.push(extra)
+    }
+  }
+
+  for (const image of spec.images) args.push('--image=' + image)
+  if (spec.resumeSessionId) args.push('-c', 'sandbox_mode="' + sandbox + '"')
+
+  // Explicit stdin prompt marker is supported by exec and exec resume.
+  args.push('-')
+  return args
+}
+
 export class CodexAdapter implements AgentAdapter {
   readonly kind = 'codex'
 
@@ -51,18 +85,7 @@ export class CodexAdapter implements AgentAdapter {
     spec: AgentTaskSpec,
     onEvent: (ev: AgentEvent) => void,
   ): Promise<AgentRunHandle> {
-    const args = [
-      'exec',
-      '--json',
-      '--sandbox', spec.sandbox === 'read-only' ? 'read-only' : 'workspace-write',
-      '-C', spec.cwd,
-    ]
-    if (spec.resumeSessionId) args.push('resume', spec.resumeSessionId)
-    // --image=PATH (not `-i PATH`): -i is variadic and would swallow the
-    // positional prompt as another image file
-    for (const image of spec.images) args.push(`--image=${image}`)
-    for (const extra of spec.extraArgs) args.push(extra)
-
+    const args = buildCodexExecArgs(spec)
     const cmdLine = [COMMAND, ...args.map(q)].join(' ')
     const child: ChildProcess = spawn(cmdLine, {
       shell: true,
