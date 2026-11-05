@@ -42,6 +42,8 @@ export interface NexusServerOptions {
   dbBundle?: DbBundle
   /** Trusted dependency-injection hook for testing owned SQLite lifecycle. */
   openDb?: (path: string) => DbBundle
+  /** Authenticated HTTP: expose only workspace-scoped read-only knowledge. */
+  remoteKnowledgeOnly?: boolean
   studioClient?: StudioMcpClient
   orchestrator?: Orchestrator
   hubSyncApi?: () => HubSyncApi | null
@@ -50,6 +52,19 @@ export interface NexusServerOptions {
 }
 
 type ToolResult = { content: { type: 'text'; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean }
+
+// Remote transport grants a workspace, not the owner's device-wide
+// SQLite tasks/docs, Studio place, Roblox OAuth, or third-party credentials.
+const REMOTE_WORKSPACE_READ_TOOLS = new Set([
+  'nexus_list_folders',
+  'nexus_get_index_status',
+  'nexus_search_knowledge',
+  'nexus_read_source',
+  'nexus_get_project_context',
+  'nexus_get_dependency_graph',
+  'nexus_get_knowledge',
+  'nexus_get_agent_memory',
+])
 
 const MAX_READ_LINES = 400
 
@@ -157,6 +172,11 @@ export function createNexusMcpServer(opts: NexusServerOptions): McpServer {
 
   /** Logging + uniform error handling around each tool. */
   const tool = <A>(name: string, fn: (args: A) => Promise<ToolResult> | ToolResult) => async (args: A): Promise<ToolResult> => {
+    // A workspace token is not permission to access the owner's global tasks,
+    // Studio, OAuth secrets, Flokzy account, or machine resources.
+    if (opts.remoteKnowledgeOnly && !REMOTE_WORKSPACE_READ_TOOLS.has(name)) {
+      return fail('This tool is not available to remote workspace-scoped MCP clients.')
+    }
     const t0 = Date.now()
     try {
       const res = await fn(args)
