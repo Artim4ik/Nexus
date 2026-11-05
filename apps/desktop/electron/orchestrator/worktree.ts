@@ -52,23 +52,34 @@ export async function createWorktree(root: string, taskId: string): Promise<Work
     { cwd: root, timeoutMs: 60_000 },
   )
   if (res.failed) {
-    // Recovery path (crash retry / task retry): the worktree from the
-    // previous run may still be registered. Reuse it when valid — resuming
-    // in the same tree is exactly what a retry wants — else reset it.
-    const list = await execCapture('git', ['worktree', 'list', '--porcelain'], { cwd: root, timeoutMs: 15_000 })
-    const registered = !list.failed && list.stdout.split('\n\n').some((entry) => entry.includes(`worktree ${path}`))
-    if (registered && existsSync(join(path, '.git'))) {
-      console.log(`[worktree] reuse existing worktree for ${branch}`)
-      return { taskId, branch, path }
+    // A crash/retry may leave uncommitted work or local commits behind.
+    // Never force-remove a directory, delete a registered worktree, or
+    // reset an existing branch to HEAD during automatic recovery.
+    if (existsSync(path)) {
+      const currentBranch = await execCapture('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: path, timeoutMs: 10_000 })
+      const commonRoot = await gitToplevel(path)
+      const { resolve } = await import('node:path')
+      const normalized = (value: string) => process.platform === 'win32' ? resolve(value).toLowerCase() : resolve(value)
+      if (!currentBranch.failed && currentBranch.stdout.trim() === branch &&
+          normalized(commonRoot) === normalized(root)) {
+        console.log(`[worktree] preserve and reuse existing worktree for ${branch}`)
+        return { taskId, branch, path }
+      }
+      throw new Error(`worktree recovery blocked: path exists and cannot be verified for ${branch}; files preserved for manual inspection`)
     }
-    console.log(`[worktree] recovery for ${branch}: resetting stale worktree`)
-    await execCapture('git', ['worktree', 'remove', '--force', path], { cwd: root, timeoutMs: 60_000 })
-    await execCapture('git', ['worktree', 'remove', '--force', '--force', path], { cwd: root, timeoutMs: 60_000 })
-    await execCapture('git', ['worktree', 'prune', '--expire', 'now'], { cwd: root, timeoutMs: 15_000 })
-    await execCapture('git', ['branch', '-f', branch, 'HEAD'], { cwd: root, timeoutMs: 15_000 })
-    const retry = await execCapture('git', ['worktree', 'add', path, branch], { cwd: root, timeoutMs: 60_000 })
-    if (retry.failed) {
-      throw new Error(`git worktree add failed: ${retry.stderr.trim() || retry.stdout.trim()}`)
+
+    // Missing directory: prune metadata that Git itself deems stale, but
+    // retain any pre-existing branch and its commits.
+    const prune = await execCapture('git', ['worktree', 'prune', '--expire', 'now'], { cwd: root, timeoutMs: 15_000 })
+    if (prune.failed) throw new Error(`worktree recovery blocked: could not prune stale Git metadata for ${branch}`)
+    const ref = await execCapture('git', ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: root, timeoutMs: 10_000 })
+    const retry = ref.code === 0
+      ? await execCapture('git', ['worktree', 'add', path, branch], { cwd: root, timeoutMs: 60_000 })
+      : ref.code === 1
+        ? await execCapture('git', ['worktree', 'add', '-b', branch, path, 'HEAD'], { cwd: root, timeoutMs: 60_000 })
+        : null
+    if (!retry || retry.failed) {
+      throw new Error(`worktree recovery failed for ${branch}; existing Git branch and files were not reset or deleted`)
     }
   }
   return { taskId, branch, path }
