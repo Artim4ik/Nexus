@@ -228,6 +228,10 @@ export async function rollbackSnapshot(
   const { db } = dbBundle
   const [snap] = await db.select().from(snapshots).where(eq(snapshots.id, snapshotId))
   if (!snap) throw new Error('snapshot not found')
+  // A merely prepared snapshot was never applied and must not overwrite any
+  // newer user edit. A completed rollback must not replay obsolete values.
+  if (!snap.applied) throw new Error('snapshot was never applied; rollback refused')
+  if (snap.rolledBackAt) throw new Error('snapshot was already rolled back')
   // Integrity: stored hash must still match stored entries.
   const entries = snap.entries as SnapshotRecord['entries']
   if (hashEntries(entries) !== snap.contentHash) {
