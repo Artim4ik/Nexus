@@ -73,29 +73,31 @@ export class ChatGptFreeHarness {
   create(input:{title:string;goal:string;projectRoot:string;createFolder:boolean;workerCount:number}):ChatHarnessJob {
     const root=realpathSync(input.projectRoot)
     const id='job-'+randomUUID()
-    let workspace=root
-    if(input.createFolder){
-      const taskBase=join(root,'NEXUS-ChatGPT-Tasks')
-      // Reject a pre-existing junction/symlink before mkdir writes anything.
-      if(existsSync(taskBase)){
-        const preexisting=realpathSync(taskBase)
-        const preRel=relative(root,preexisting)
-        if (escapesProjectRoot(preRel)) {
-          throw Error('NEXUS task directory redirects outside the selected project')
+    return this.transaction(jobs=>{
+      // Acquire the storage mutex before creating task directories: a rejected
+      // concurrent create must not leave an untracked workspace behind.
+      let workspace=root
+      if(input.createFolder){
+        const taskBase=join(root,'NEXUS-ChatGPT-Tasks')
+        if(existsSync(taskBase)){
+          const preexisting=realpathSync(taskBase)
+          const preRel=relative(root,preexisting)
+          if (escapesProjectRoot(preRel)) {
+            throw Error('NEXUS task directory redirects outside the selected project')
+          }
         }
+        workspace=join(taskBase,id)
+        mkdirSync(workspace,{recursive:true})
+        const canonical=realpathSync(workspace)
+        const rel=relative(root,canonical)
+        if (escapesProjectRoot(rel)) {
+          throw Error('Task workspace symlink/junction escapes selected project root')
+        }
+        workspace=canonical
       }
-      workspace=join(taskBase,id)
-      mkdirSync(workspace,{recursive:true})
-      const canonical=realpathSync(workspace)
-      const rel=relative(root,canonical)
-      if (escapesProjectRoot(rel)) {
-        throw Error('Task workspace symlink/junction escapes selected project root')
-      }
-      workspace=canonical
-    }
-    const job=createHarnessJob(id,input.title,input.goal,root,workspace,input.workerCount)
-    this.transaction(jobs=>({jobs:[...jobs,job],result:undefined}))
-    return job
+      const job=createHarnessJob(id,input.title,input.goal,root,workspace,input.workerCount)
+      return {jobs:[...jobs,job],result:job}
+    })
   }
   bind(id:string,roleId:string,url:string):ChatHarnessJob {
     const canonicalUrl=safeChatUrl(url)
