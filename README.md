@@ -1,6 +1,8 @@
 # NEXUS — Collaborative AI Developer OS
 
-Windows desktop application for Roblox development teams: AI-agent orchestration, a shared second brain, LiveOps retention debugging, screenshot-to-UI generation, local video editing, and a visual codebase brain — connected through a self-hosted collaboration hub. Current verification results and remaining failures are listed below.
+Windows desktop application for Roblox development teams: AI-agent orchestration, a shared second brain, LiveOps retention debugging, screenshot-to-UI generation, local video editing, and a visual codebase brain — connected through a self-hosted collaboration hub. Recorded verification results and remaining failures are listed below.
+
+NEXUS is an experimental source release. Review the known limitations in [Status](#status) before choosing an integration. Contributions and reproducible bug reports are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## What's inside
 
@@ -63,7 +65,7 @@ The orchestrator routes **Research** → **Implementation** → **QA** with depe
 
 ## Status
 
-Verified on **2026-10-25** in the current working tree:
+The following results are an **archived verification run from 2026-10-25**. They do not establish the status of the current commit. Check the [GitHub Actions runs](https://github.com/Artim4ik/Nexus/actions) for the revision you intend to use:
 
 | Check | Result |
 |---|---|
@@ -77,3 +79,8 @@ Verified on **2026-10-25** in the current working tree:
 The complete run is **not green**: live video-NL leaves the export format as `landscape` instead of `tiktok`, and recovery emits SQLite rejections after database closure. A verbose desktop rerun again reports 70 passed / 1 failed, with 17 unhandled errors. It confirms two-instance GUI **3/3**, recovery **4/4 assertions** and live Studio stdio **3/3**; passing recovery assertions do not clear the unhandled errors. Hub's separate sync integration block still requires `HUB_TEST_DATABASE_URL` and is not covered by the ordinary run.
 
 See [docs/STATUS.md](docs/STATUS.md) for feature boundaries and [the verification report](docs/verification/2026-10-25/README.md) for every command, exit code and captured output. Builds, installer smoke and two physical PCs were not checked in this run.
+
+## License
+
+Project-owned source code is available under the [MIT License](LICENSE). Third-party dependencies and components retain their own licenses and copyright notices; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+

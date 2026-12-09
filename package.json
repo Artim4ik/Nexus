@@ -33,5 +33,7 @@
   "devDependencies": {
     "embedded-postgres": "18.4.0-beta.17",
     "tsx": "^4.23.15"
-  }
+  },
+  "license": "MIT"
 }
+
