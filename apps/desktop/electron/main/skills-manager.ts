@@ -174,6 +174,9 @@ ${description}
 
 /** Create a new skill/prompt in the chosen agent's folder. */
 export function createSkill(source: SkillSource, name: string, description: string): SkillItem {
+  if (source !== 'claude-skills' && source !== 'codex-prompts' && source !== 'nexus-skills') {
+    throw new Error('unsupported skill creation source')
+  }
   const home = homedir()
   const safe = name.trim().replace(/[^a-zA-Z0-9-_]/g, '-').toLowerCase()
   if (!safe) throw new Error('invalid name')
@@ -181,14 +184,15 @@ export function createSkill(source: SkillSource, name: string, description: stri
     const root = join(home, '.codex', 'prompts')
     mkdirSync(root, { recursive: true })
     const path = join(root, `${safe}.md`)
-    if (existsSync(path)) throw new Error('prompt already exists')
-    writeFileSync(path, `# ${name}\n\n${description}\n\n## Steps\n1. …\n`)
+    if (existsSync(path) || existsSync(join(root, `${safe}.disabled.md`))) throw new Error('prompt already exists (enabled or disabled)')
+    writeFileSync(path, `# ${name}\n\n${description}\n\n## Steps\n1. …\n`, { flag: 'wx' })
     return { id: `codex-prompts:${safe}`, source, name: safe, path, enabled: true, description }
   }
   const root = source === 'claude-skills' ? join(home, '.claude', 'skills') : join(process.cwd(), 'skills')
   const dir = join(root, safe)
-  if (existsSync(dir)) throw new Error('skill already exists')
-  mkdirSync(dir, { recursive: true })
+  if (existsSync(dir) || existsSync(`${dir}.disabled`)) throw new Error('skill already exists (enabled or disabled)')
+  mkdirSync(root, { recursive: true })
+  mkdirSync(dir)
   writeFileSync(join(dir, 'SKILL.md'), SKILL_TEMPLATE(name, description || 'TODO: describe'))
   return { id: `${source}:${safe}`, source, name: safe, path: dir, enabled: true, description }
 }
